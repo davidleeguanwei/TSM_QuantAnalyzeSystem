@@ -308,10 +308,10 @@ def render_strict_walk_forward_tab() -> None:
             holding_days = st.segmented_control(
                 "單梯次持有期 (交易日)",
                 options=[21, 63, 126],
-                default=63,
+                default=21,
                 key="wf_holding_days",
             )
-            holding_days_val = int(holding_days or 63)
+            holding_days_val = int(holding_days or 21)
 
         c_opt1, c_opt2, c_opt3, c_opt4, c_opt5 = st.columns([1.0, 1.0, 1.1, 0.9, 1.0])
         use_regime = c_opt1.toggle("啟用大盤體制濾網", value=True, key="wf_use_regime")

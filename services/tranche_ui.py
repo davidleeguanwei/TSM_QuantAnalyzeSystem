@@ -131,10 +131,10 @@ def render_strategy_tranche_panel(
             holding_days = rc2.segmented_control(
                 "持有期 (交易日)",
                 options=[21, 63, 126],
-                default=63,
+                default=21,
                 key="tranche_holding_days",
             )
-            holding_days_val = int(holding_days or 63)
+            holding_days_val = int(holding_days or 21)
             entry_dt = rc3.date_input("進場日期", value=date.today(), key="tranche_entry_date")
             planned_exit = add_trading_days(entry_dt, holding_days_val)
             st.caption(
