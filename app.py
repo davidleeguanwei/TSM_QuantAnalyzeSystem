@@ -982,10 +982,44 @@ div[data-testid="stTabs"] button[role="tab"] {
     white-space: nowrap;
     flex-shrink: 0;
 }
-/* Ensure wide tables scroll horizontally instead of overflowing the viewport */
+/* Ensure wide st.table & markdown tables scroll cleanly inside the viewport */
 div[data-testid="stTable"] {
+    max-width: 100%;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
+}
+div[data-testid="stTable"] table {
+    width: max-content;
+    min-width: 100%;
+}
+div[data-testid="stTable"] th {
+    white-space: nowrap;
+}
+div[data-testid="stTable"] td {
+    white-space: nowrap;
+    vertical-align: top;
+}
+/* Give the last summary/diagnosis column a comfortable readable width so rows don't stretch vertically */
+div[data-testid="stTable"] td:last-child {
+    white-space: normal !important;
+    min-width: 280px !important;
+    max-width: 460px !important;
+    line-height: 1.45 !important;
+    text-align: left !important;
+}
+/* Keep Markdown report tables strictly inside their container with smooth horizontal scroll */
+div[data-testid="stMarkdownContainer"] {
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+div[data-testid="stMarkdownContainer"] table {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    white-space: nowrap;
 }
 @media (max-width: 768px) {
     .block-container {
@@ -1015,6 +1049,10 @@ div[data-testid="stTable"] {
     }
     div[data-testid="stMetric"] {
         padding: 0.55rem 0.7rem !important;
+    }
+    div[data-testid="stTable"] td:last-child {
+        min-width: 240px !important;
+        max-width: 320px !important;
     }
 }
 </style>
