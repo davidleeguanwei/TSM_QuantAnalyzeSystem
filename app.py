@@ -1021,11 +1021,15 @@ div[data-testid="stMarkdownContainer"] table {
     -webkit-overflow-scrolling: touch;
     white-space: nowrap;
 }
+/* Prevent Streamlit Cloud top toolbar from clipping the main title on both desktop and mobile */
+.block-container,
+div[data-testid="stMainBlockContainer"] {
+    padding-top: 3.5rem !important;
+}
 @media (max-width: 768px) {
     .block-container {
         padding-left: 0.75rem !important;
         padding-right: 0.75rem !important;
-        padding-top: 3.5rem !important;
     }
     h1 {
         font-size: 1.45rem !important;
