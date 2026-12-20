@@ -123,9 +123,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--asset-mode",
         type=str,
-        choices=["STOCK", "ETF"],
-        default="STOCK",
-        help="Dual-track asset mode: STOCK (12-1M/6-1M) or ETF (3M/6M/12M).",
+        choices=["AUTO", "STOCK", "ETF"],
+        default="AUTO",
+        help="Dual-track asset mode: AUTO (rule-based ETF vs STOCK split, zero AI), STOCK (12-1M/6-1M), or ETF (3M/6M/12M).",
     )
     parser.add_argument(
         "--max-single-weight",

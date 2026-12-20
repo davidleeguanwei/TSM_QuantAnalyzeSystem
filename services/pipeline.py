@@ -144,6 +144,36 @@ def load_latest_quant_results(
     return latest, load_quant_results(latest)
 
 
+_KNOWN_US_ETFS = frozenset(
+    {
+        "SPY", "VOO", "IVV", "QQQ", "QQQM", "VTI", "VT", "IWM", "DIA", "MDY",
+        "GLD", "IAU", "SLV", "GDX", "USO", "DBC", "UNG",
+        "TLT", "IEF", "SHY", "SGOV", "BIL", "BND", "AGG", "LQD", "HYG", "TIP", "MUB",
+        "VNQ", "XLF", "XLK", "XLE", "XLV", "XLI", "XLP", "XLY", "XLU", "XLB", "XLC", "XLRE",
+        "SMH", "SOXX", "ARKK", "JEPI", "JEPQ", "SCHD", "VIG", "VYM", "VXUS", "VWO",
+        "EEM", "EFA", "EWJ", "EWT", "FXI", "KWEB", "CONY", "MSTY", "TSLY", "NVDY",
+        "TQQQ", "SQQQ", "SOXL", "UPRO", "SPXU", "UVXY", "VIXY",
+    }
+)
+
+
+def infer_asset_mode(ticker: str, name: str = "", market: MarketType = "US") -> AssetModeType:
+    """Deterministic zero-AI rule to classify ETF vs. STOCK for AUTO dual-track screening."""
+    sym = ticker.strip().upper()
+    base = sym.replace(".TW", "").replace(".TWO", "")
+    if market == "TW":
+        return "ETF" if base.startswith("00") else "STOCK"
+    if base in _KNOWN_US_ETFS:
+        return "ETF"
+    upper_name = (name or "").upper()
+    if any(
+        kw in upper_name
+        for kw in (" ETF", "ETF ", "EXCHANGE TRADED", "INDEX FUND", "TRUST", "SPDR", "ISHARES", "VANGUARD", "INVESCO QQQ")
+    ):
+        return "ETF"
+    return "STOCK"
+
+
 async def run_screening_pipeline_async(
     tickers: List[str],
     market: MarketType,
@@ -153,7 +183,7 @@ async def run_screening_pipeline_async(
     reports_dir: Optional[Path] = None,
     progress_callback: Optional[Callable[[float, str], None]] = None,
     quant_results_out: Optional[List[QuantCheckResult]] = None,
-    asset_mode: AssetModeType = "STOCK",
+    asset_mode: str = "STOCK",
     enforce_liquidity_guard: bool = False,
     enforce_fdr: bool = False,
     regime_state_out: Optional[List[MarketRegimeState]] = None,
@@ -221,18 +251,57 @@ async def run_screening_pipeline_async(
 
     # Stage 2 deterministic dual-track quantitative screening
     _report_progress(0.45, f"Step 2/3：執行 {len(bundles_by_ticker)} 檔 ({asset_mode}) 雙軌 Submartingale 統計檢定...")
-    quant_cfg = QuantConfig(
-        asset_mode=asset_mode,
-        significance_level=significance_level,
-        enforce_liquidity_guard=enforce_liquidity_guard,
-        enforce_fdr=enforce_fdr,
-        max_single_weight=max_single_weight,
-    )
-    quant_results = evaluate_batch(
-        list(bundles_by_ticker.values()),
-        config=quant_cfg,
-        market_regime=detected_regime.regime if detected_regime is not None else None,
-    )
+    regime_code = detected_regime.regime if detected_regime is not None else None
+    if str(asset_mode).upper() == "AUTO":
+        etf_bundles = [
+            b for b in bundles_by_ticker.values() if infer_asset_mode(b.ticker, b.name, market) == "ETF"
+        ]
+        stock_bundles = [
+            b for b in bundles_by_ticker.values() if infer_asset_mode(b.ticker, b.name, market) == "STOCK"
+        ]
+        quant_results: List[QuantCheckResult] = []
+        if etf_bundles:
+            quant_results.extend(
+                evaluate_batch(
+                    etf_bundles,
+                    config=QuantConfig(
+                        asset_mode="ETF",
+                        significance_level=significance_level,
+                        enforce_liquidity_guard=enforce_liquidity_guard,
+                        enforce_fdr=enforce_fdr,
+                        max_single_weight=max_single_weight,
+                    ),
+                    market_regime=regime_code,
+                )
+            )
+        if stock_bundles:
+            quant_results.extend(
+                evaluate_batch(
+                    stock_bundles,
+                    config=QuantConfig(
+                        asset_mode="STOCK",
+                        significance_level=significance_level,
+                        enforce_liquidity_guard=enforce_liquidity_guard,
+                        enforce_fdr=enforce_fdr,
+                        max_single_weight=max_single_weight,
+                    ),
+                    market_regime=regime_code,
+                )
+            )
+        quant_results.sort(key=lambda q: (q.is_statistically_submartingale, q.quant_score), reverse=True)
+    else:
+        quant_cfg = QuantConfig(
+            asset_mode=asset_mode,  # type: ignore[arg-type]
+            significance_level=significance_level,
+            enforce_liquidity_guard=enforce_liquidity_guard,
+            enforce_fdr=enforce_fdr,
+            max_single_weight=max_single_weight,
+        )
+        quant_results = evaluate_batch(
+            list(bundles_by_ticker.values()),
+            config=quant_cfg,
+            market_regime=regime_code,
+        )
 
     if quant_results_out is not None:
         quant_results_out.extend(quant_results)
@@ -303,7 +372,7 @@ def run_screening_pipeline(
     reports_dir: Optional[Path] = None,
     progress_callback: Optional[Callable[[float, str], None]] = None,
     quant_results_out: Optional[List[QuantCheckResult]] = None,
-    asset_mode: AssetModeType = "STOCK",
+    asset_mode: str = "STOCK",
     enforce_liquidity_guard: bool = False,
     enforce_fdr: bool = False,
     regime_state_out: Optional[List[MarketRegimeState]] = None,

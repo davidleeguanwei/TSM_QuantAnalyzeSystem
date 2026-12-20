@@ -1098,12 +1098,12 @@ def main() -> None:
 
                 asset_mode_choice = st.segmented_control(
                     "量化軌道模式",
-                    options=["STOCK", "ETF"],
-                    default="STOCK",
-                    help="STOCK: 個股 12-1M/6-1M（跳過近1月反轉）；ETF: 3M/6M/12M 多尺度動能共振",
+                    options=["AUTO", "STOCK", "ETF"],
+                    default="AUTO",
+                    help="AUTO: 零 AI 自動依代號與名稱分流（ETF 採 3M/6M/12M、個股採 12-1M/6-1M）；或手動強制單一模式",
                     key="live_asset_mode_choice",
                 )
-                asset_mode = asset_mode_choice or "STOCK"
+                asset_mode = asset_mode_choice or "AUTO"
 
             with top_c2:
                 p_value_limit = st.slider(
@@ -1257,18 +1257,24 @@ def main() -> None:
         quant_results: List[QuantCheckResult] = st.session_state["quant_results"]
 
         _render_live_screening_tab(reports, quant_results)
+        _raw_mode = st.session_state.get("asset_mode", "AUTO")
+        _resolved_mode = (
+            _raw_mode
+            if _raw_mode in ("STOCK", "ETF")
+            else ("ETF" if (quant_results and all(q.asset_mode == "ETF" for q in quant_results)) else "STOCK")
+        )
         render_live_detailed_analysis_report(
             quant_results=quant_results,
             reports=reports,
             market=market_code,
-            asset_mode=st.session_state.get("asset_mode", "STOCK"),
+            asset_mode=_resolved_mode,
             regime_state=st.session_state.get("regime_state"),
         )
         render_strategy_tranche_panel(
             quant_results=quant_results,
             reports=reports,
             market_code=market_code,
-            asset_mode=st.session_state.get("asset_mode", "STOCK"),
+            asset_mode=_resolved_mode,
             regime_state=st.session_state.get("regime_state"),
         )
 

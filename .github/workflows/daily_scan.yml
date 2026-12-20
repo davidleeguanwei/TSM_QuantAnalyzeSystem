@@ -16,11 +16,12 @@ on:
           - US
           - TW
       asset_mode:
-        description: 'Quant asset mode (ETF or STOCK)'
+        description: 'Quant asset mode (AUTO = zero-AI auto split ETF vs STOCK)'
         required: true
-        default: 'ETF'
+        default: 'AUTO'
         type: choice
         options:
+          - AUTO
           - ETF
           - STOCK
 
@@ -57,7 +58,7 @@ jobs:
           APP_PUBLIC_URL: ${{ secrets.APP_PUBLIC_URL }}
         run: |
           MARKET="${{ inputs.market || 'ALL' }}"
-          MODE="${{ inputs.asset_mode || 'ETF' }}"
+          MODE="${{ inputs.asset_mode || 'AUTO' }}"
           if [ "$MARKET" = "ALL" ]; then
             WATCHLIST="configs/daily_watchlist.txt"
           elif [ "$MARKET" = "US" ]; then
