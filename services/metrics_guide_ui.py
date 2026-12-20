@@ -10,6 +10,26 @@ from __future__ import annotations
 import streamlit as st
 
 # ---------------------------------------------------------------------------
+# Shared: Tab 1 (即時選股掃描) vs. Tab 2 (嚴格雙軌 Walk-Forward) 流程與衡量差別
+# ---------------------------------------------------------------------------
+
+_TAB1_VS_TAB2_DIFF_MD = r"""
+#### 🔎 即時選股掃描（Tab 1）vs. 嚴格雙軌 Walk-Forward（Tab 2）差別說明
+
+**核心原則：兩頁針對「單一標的當下有沒有通過 7 大關」呼叫的是 100% 完全相同的量化引擎程式碼（`quant_filter.py` ＋ `regime_filter.py`），沒有兩套標準；差別只在「衡量層級與時間維度」：**
+
+- **📈 即時選股掃描（Tab 1）＝「今天單一時點 × 逐檔獨立體檢」**
+  1. **判斷流程**：只取**今天最新收盤日 (`T0`)** → 檢查今日大盤體制 → 對名單內**每一檔標的各自獨立**跑 7 大關 → 算出今日每檔 `✅ 通過 / ❌ 淘汰` 與今日建議權重 %（若手動開啟 AI 開關，才對過關股追加 AI 新聞／基本面審查）。
+  2. **回答的問題**：「**今天當下**，名單裡哪幾檔符合下鞅條件？各自該買幾 %？」
+
+- **🛡️ 嚴格雙軌 Walk-Forward（Tab 2）＝「過去 5 年每月重複執行 Tab 1 × 整體組合歷史驗收」**
+  1. **判斷流程**：將過去數年（自動多抓 1 年暖機期）切分為每 `21` 個交易日一次再平衡 → **每個月重複執行與 Tab 1 完全相同的 7 大關＋大盤體制篩選** → 隔日 `T0+1` 開盤價扣摩擦買進、持有滿 `21 / 63 / 126` 日於 `T1` 開盤價扣摩擦賣出 → 串接成 5 年「整體組合淨值曲線」→ 最後以 **樣本外 (OOS)** 做頂部紅／黃／綠統計判決。
+  2. **回答的問題**：「**這整份候選標的池**在過去數年照這套 7 大關規則輪動下來，整體淨值有沒有顯著賺錢、勝過死抱大盤或降低回撤？」
+
+> **💡 正確搭配方式**：先用 **Tab 2（整組候選池一起測）＋ Tab 4（DCA 公平對決）** 驗收您的跨資產名單長期有效，再把該名單放入 **Tab 1（或每日 09:00 排程）** 取得當日進場權重訊號。
+"""
+
+# ---------------------------------------------------------------------------
 # Tab 1 (即時選股掃描) & Tab 3 (既有持倉下鞅現況體檢) — Live Screening / Quant Guide
 # ---------------------------------------------------------------------------
 
@@ -417,9 +437,11 @@ def render_live_screening_guide(
 ) -> None:
     """Render customized metric guide for Tab 1 (Live Screening) & Tab 3 (Holdings Quant Check)."""
     with st.expander(title, expanded=False, key=f"{key_prefix}_expander"):
-        t_regime, t_quant, t_glossary = st.tabs(
-            ["🌐 大盤體制診斷", "🔬 7 道量化檢定與評分", "🔤 符號與專業術語字典"]
+        t_diff, t_regime, t_quant, t_glossary = st.tabs(
+            ["🔎 與嚴格雙軌之差別", "🌐 大盤體制診斷", "🔬 7 道量化檢定與評分", "🔤 符號與專業術語字典"]
         )
+        with t_diff:
+            st.markdown(_TAB1_VS_TAB2_DIFF_MD)
         with t_regime:
             st.markdown(_REGIME_GUIDE_MD)
         with t_quant:
@@ -444,6 +466,8 @@ def render_walk_forward_guide(
             ]
         )
         with t_rules:
+            st.markdown(_TAB1_VS_TAB2_DIFF_MD)
+            st.divider()
             st.markdown(_WF_TRADING_RULES_MD)
         with t_verdict:
             st.markdown(_WF_VERDICT_AND_MDD_MD)
