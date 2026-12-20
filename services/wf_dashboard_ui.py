@@ -28,6 +28,7 @@ from services.pipeline import load_watchlist_file, parse_watchlist_text
 from services.report_formatter import generate_live_screening_markdown_report
 from services.tw_fetcher import fetch_tw_stock
 from services.us_fetcher import fetch_us_stock
+from services.watchlist_sync import DAILY_WATCHLIST_PATH, update_daily_watchlist
 
 PRESET_WATCHLISTS: Dict[str, tuple[MarketType, AssetModeType, Path]] = {
     "US 跨資產 ETF (軌道 A)": ("US", "ETF", BASE_DIR / "configs" / "us_etf_watchlist.txt"),
@@ -348,12 +349,69 @@ def render_strict_walk_forward_tab() -> None:
             key="wf_max_single_weight_pct",
         )
 
-        run_wf_btn = st.button(
+        c_act1, c_act2 = st.columns([2.1, 1.3], vertical_alignment="center")
+        run_wf_btn = c_act1.button(
             "執行防作弊 Walk-Forward 統計驗證",
             type="primary",
             width="stretch",
             key="wf_run_btn",
         )
+        save_daily_btn = c_act2.button(
+            "⭐ 覆蓋為每日自動掃描觀察名單",
+            width="stretch",
+            help="將目前上方輸入框內的標的清單直接覆蓋至 configs/daily_watchlist.txt；若已設定 GITHUB_TOKEN 也會自動同步至 GitHub，供隔天 09:00 自動掃描使用。",
+            key="wf_save_daily_watchlist_btn",
+        )
+
+        cur_daily = load_watchlist_file(DAILY_WATCHLIST_PATH) if DAILY_WATCHLIST_PATH.exists() else []
+        if cur_daily:
+            st.caption(f"📌 目前每日 09:00 自動掃描觀察名單（共 {len(cur_daily)} 檔）：`{', '.join(cur_daily)}`")
+
+    if save_daily_btn:
+        parsed_daily = parse_watchlist_text(wf_tickers_text)
+        if not parsed_daily:
+            st.warning("驗證標的池為空，無法覆蓋每日觀察名單。")
+        else:
+            gh_token = os.getenv("GITHUB_TOKEN", "").strip()
+            if not gh_token:
+                try:
+                    gh_token = str(st.secrets.get("GITHUB_TOKEN", "")).strip()
+                except Exception:
+                    gh_token = ""
+            try:
+                sync_res = update_daily_watchlist(
+                    tickers=parsed_daily,
+                    market=wf_market,
+                    source_note=f"嚴格雙軌頁面一鍵覆蓋 ({preset_key})",
+                    github_token=gh_token,
+                )
+                joined = ", ".join(sync_res["tickers"])
+                if sync_res["github_synced"]:
+                    commit_link = sync_res.get("commit_url")
+                    link_md = f"（[查看 GitHub Commit]({commit_link})）" if commit_link else ""
+                    st.success(
+                        f"✅ 已覆蓋每日自動掃描觀察名單（共 {len(sync_res['tickers'])} 檔：`{joined}`）並成功同步至 GitHub！{link_md} "
+                        "下一個交易日 09:00 自動掃描將直接套用此清單。"
+                    )
+                elif not sync_res["has_token"]:
+                    if _is_cloud_environment():
+                        st.warning(
+                            f"⚠️ 已暫時更新本頁名單（`{joined}`），但因為尚未在 Streamlit Cloud Secrets 設定 `GITHUB_TOKEN`，"
+                            "尚未自動推送回 GitHub Repo（隔天 09:00 排程仍會讀 GitHub 上的舊名單）。\n\n"
+                            "👉 若要啟用雲端一鍵同步：請在 GitHub 建立僅限本 Repo `Contents: Read and write` 的 Fine-Grained Token，"
+                            "貼到 Streamlit Cloud `Manage app → Settings → Secrets` 新增一行 `GITHUB_TOKEN = \"github_pat_...\"` 即可永久生效！"
+                        )
+                    else:
+                        st.success(
+                            f"✅ 已覆蓋本機 `configs/daily_watchlist.txt`（共 {len(sync_res['tickers'])} 檔：`{joined}`）！"
+                            "若要讓雲端 09:00 GitHub Actions 同步生效，請 `git push` 或於 `.env` 設定 `GITHUB_TOKEN` 以啟用自動推送。"
+                        )
+                else:
+                    st.warning(
+                        f"⚠️ 已覆蓋本機觀察名單（`{joined}`），但同步至 GitHub 時發生錯誤：{sync_res.get('github_error')}"
+                    )
+            except Exception as exc:
+                st.error(f"覆蓋每日觀察名單失敗：{exc}")
 
     render_walk_forward_guide(key_prefix="tab2_wf_guide")
     _render_top100_discovery_section()
