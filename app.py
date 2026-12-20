@@ -1025,7 +1025,7 @@ div[data-testid="stMarkdownContainer"] table {
     .block-container {
         padding-left: 0.75rem !important;
         padding-right: 0.75rem !important;
-        padding-top: 1rem !important;
+        padding-top: 3.5rem !important;
     }
     h1 {
         font-size: 1.45rem !important;
