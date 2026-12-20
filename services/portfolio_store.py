@@ -663,11 +663,25 @@ def save_ledger(
     validate: bool = True,
     allow_margin: bool = False,
 ) -> List[HistoricalLedgerEvent]:
-    """Validate (optional) and persist historical ledger events to JSON."""
+    """Validate (optional) and persist historical ledger events to JSON (+ auto-sync to GitHub when configured)."""
     final_events = validate_ledger_events(events, allow_margin=allow_margin) if validate else sort_ledger_events(events)
     ledger_path.parent.mkdir(parents=True, exist_ok=True)
     serialized = [ev.model_dump() for ev in final_events]
-    ledger_path.write_text(json.dumps(serialized, ensure_ascii=False, indent=2), encoding="utf-8")
+    content_text = json.dumps(serialized, ensure_ascii=False, indent=2)
+    ledger_path.write_text(content_text, encoding="utf-8")
+
+    # Auto-sync to private GitHub repo ONLY when writing the production default ledger path
+    try:
+        if ledger_path.resolve() == DEFAULT_LEDGER_PATH.resolve():
+            from services.watchlist_sync import sync_repo_file_to_github
+
+            sync_repo_file_to_github(
+                rel_path="data/historical_ledger.json",
+                content_text=content_text,
+                commit_message=f"chore(ledger): sync historical ledger ({len(final_events)} events)",
+            )
+    except Exception:
+        pass
     return final_events
 
 

@@ -94,11 +94,26 @@ def load_tranches(path: Path = DEFAULT_TRANCHES_PATH) -> List[StrategyTranche]:
 
 
 def save_tranches(tranches: List[StrategyTranche], path: Path = DEFAULT_TRANCHES_PATH) -> List[StrategyTranche]:
-    """Persist strategy tranches sorted by entry_date descending."""
+    """Persist strategy tranches sorted by entry_date descending (+ auto-sync to GitHub when configured)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     ordered = sorted(tranches, key=lambda t: (t.status != "OPEN", t.planned_exit_date, t.entry_date))
     payload = [t.model_dump(mode="json") for t in ordered]
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    content_text = json.dumps(payload, ensure_ascii=False, indent=2)
+    path.write_text(content_text, encoding="utf-8")
+
+    # Auto-sync to private GitHub repo ONLY when writing the production default tranches path
+    try:
+        if path.resolve() == DEFAULT_TRANCHES_PATH.resolve():
+            from services.watchlist_sync import sync_repo_file_to_github
+
+            open_cnt = sum(1 for t in ordered if t.status == "OPEN")
+            sync_repo_file_to_github(
+                rel_path="data/active_tranches.json",
+                content_text=content_text,
+                commit_message=f"chore(tranches): sync active tranches ({open_cnt} open, {len(ordered)} total)",
+            )
+    except Exception:
+        pass
     return ordered
 
 

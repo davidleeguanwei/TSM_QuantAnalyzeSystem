@@ -52,6 +52,7 @@ from services.portfolio_store import (
 from services.report_formatter import generate_historical_portfolio_markdown_report
 from services.tw_fetcher import fetch_tw_stock
 from services.us_fetcher import fetch_us_stock
+from services.watchlist_sync import LAST_SYNC_STATUS, resolve_github_token
 
 REGIME_DISPLAY_LABELS: Dict[str, str] = {
     "BULL": "BULL (多頭擴張)",
@@ -226,6 +227,23 @@ def _render_ledger_management_section(events: List[HistoricalLedgerEvent], allow
         key="hp_ledger_expander",
     ):
         st.caption(f"目前帳本共 **{len(events)}** 筆真實歷史紀錄（操作新增、匯入或刪除時會維持展開狀態）。")
+        _gh_tok = resolve_github_token()
+        _last_sync = LAST_SYNC_STATUS.get("data/historical_ledger.json")
+        if _gh_tok:
+            if _last_sync and _last_sync.get("ok"):
+                st.caption(
+                    f"☁️ **私人 GitHub 雲端自動備份：已啟用**（最近同步成功：`{_last_sync.get('synced_at')}`，每次異動自動 commit 保留永久版本紀錄）"
+                )
+            elif _last_sync and _last_sync.get("error"):
+                st.warning(f"⚠️ 帳本已儲存於本機，但上次 GitHub 雲端同步失敗：{_last_sync.get('error')}")
+            else:
+                st.caption(
+                    "☁️ **私人 GitHub 雲端自動備份：已就緒**（新增、編輯、刪除或匯入帳本時將自動同步回私人 Repo，不怕雲端重啟遺失）"
+                )
+        else:
+            st.caption(
+                "💾 目前僅儲存於本機檔案（若於 Streamlit Cloud 使用，請確認已於 Secrets 設定 `GITHUB_TOKEN` 以啟用自動備份）。"
+            )
         col_form, col_csv = st.columns([1.35, 1.0])
 
         with col_form:

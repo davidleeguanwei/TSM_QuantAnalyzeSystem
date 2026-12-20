@@ -24,6 +24,72 @@ DEFAULT_GITHUB_REPO = "davidleeguanwei/TSM_QuantAnalyzeSystem"
 DEFAULT_GITHUB_BRANCH = "main"
 REPO_WATCHLIST_REL_PATH = "configs/daily_watchlist.txt"
 
+# In-memory tracker of most recent GitHub sync status per repo-relative path
+LAST_SYNC_STATUS: Dict[str, Dict[str, Any]] = {}
+
+
+def resolve_github_token(explicit_token: Optional[str] = None) -> str:
+    """Resolve GITHUB_TOKEN from explicit arg, env var, or Streamlit secrets (safe outside Streamlit)."""
+    if explicit_token is not None:
+        return explicit_token.strip()
+    env_tok = os.getenv("GITHUB_TOKEN", "").strip()
+    if env_tok:
+        return env_tok
+    try:
+        import streamlit as st
+
+        return str(st.secrets.get("GITHUB_TOKEN", "")).strip()
+    except Exception:
+        return ""
+
+
+def sync_repo_file_to_github(
+    rel_path: str,
+    content_text: str,
+    commit_message: str,
+    github_token: Optional[str] = None,
+    github_repo: Optional[str] = None,
+    github_branch: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Safely push a UTF-8 text/JSON file to the private GitHub repository if GITHUB_TOKEN is set.
+
+    Never raises: returns a structured status dict and caches it in `LAST_SYNC_STATUS[rel_path]`.
+    """
+    token = resolve_github_token(github_token)
+    ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    if not token:
+        status = {
+            "ok": False,
+            "skipped": True,
+            "has_token": False,
+            "commit_url": None,
+            "error": None,
+            "synced_at": ts,
+        }
+        LAST_SYNC_STATUS[rel_path] = status
+        return status
+
+    repo = (github_repo or os.getenv("GITHUB_REPO", DEFAULT_GITHUB_REPO)).strip()
+    branch = (github_branch or os.getenv("GITHUB_BRANCH", DEFAULT_GITHUB_BRANCH)).strip()
+    res = _sync_file_to_github(
+        content_text=content_text,
+        github_token=token,
+        repo=repo,
+        branch=branch,
+        rel_path=rel_path,
+        commit_message=commit_message,
+    )
+    status = {
+        "ok": bool(res.get("ok")),
+        "skipped": False,
+        "has_token": True,
+        "commit_url": res.get("commit_url"),
+        "error": res.get("error"),
+        "synced_at": ts,
+    }
+    LAST_SYNC_STATUS[rel_path] = status
+    return status
+
 
 def format_daily_watchlist_content(
     tickers: List[str],

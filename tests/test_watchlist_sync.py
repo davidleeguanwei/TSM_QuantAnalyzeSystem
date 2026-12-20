@@ -65,3 +65,17 @@ def test_update_daily_watchlist_syncs_to_github_with_token(tmp_path: Path) -> No
 def test_update_daily_watchlist_rejects_empty_list(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         update_daily_watchlist([], local_path=tmp_path / "daily_watchlist.txt", github_token="")
+
+
+def test_sync_repo_file_to_github_records_status_and_handles_missing_token() -> None:
+    from services.watchlist_sync import LAST_SYNC_STATUS, sync_repo_file_to_github
+
+    res = sync_repo_file_to_github(
+        rel_path="data/historical_ledger.json",
+        content_text="[]",
+        commit_message="test",
+        github_token="",
+    )
+    assert res["ok"] is False
+    assert res["skipped"] is True
+    assert LAST_SYNC_STATUS["data/historical_ledger.json"]["skipped"] is True
