@@ -60,17 +60,22 @@ def _fetch_yf_history(std_ticker: str, lookback_days: int = 365) -> pd.DataFrame
     reraise=True,
 )
 def _fetch_finmind_stock_info() -> pd.DataFrame:
-    """Fetch TaiwanStockInfo table from FinMind."""
+    """Fetch TaiwanStockInfo table from FinMind (skipped when FINMIND_TOKEN is unset to save RAM)."""
+    if not settings.FINMIND_TOKEN:
+        return pd.DataFrame()
     from FinMind.data import DataLoader
 
     dl = DataLoader()
-    if settings.FINMIND_TOKEN:
-        dl.login_by_token(api_token=settings.FINMIND_TOKEN)
+    dl.login_by_token(api_token=settings.FINMIND_TOKEN)
     return dl.taiwan_stock_info()
 
 
 def _get_tw_stock_info_map() -> Dict[str, Tuple[str, str]]:
-    """Return cached mapping of raw Taiwan stock code -> (suffix, chinese_name)."""
+    """Return cached mapping of raw Taiwan stock code -> (suffix, chinese_name).
+
+    Skips heavy FinMind DataLoader import when FINMIND_TOKEN is unset to keep memory
+    usage well within Streamlit Community Cloud's 1 GB container limit.
+    """
     global _TW_STOCK_INFO_CACHE
     if _TW_STOCK_INFO_CACHE is not None:
         return _TW_STOCK_INFO_CACHE
@@ -90,6 +95,16 @@ def _get_tw_stock_info_map() -> Dict[str, Tuple[str, str]]:
                     mapping[code] = (suffix, name)
     except Exception as exc:
         logger.warning("FinMind TaiwanStockInfo lookup failed; will fall back to yfinance: %s", exc)
+
+    if not mapping:
+        try:
+            from services.fx_fetcher import _load_tw_stock_name_map
+
+            for code, zh_name in _load_tw_stock_name_map().items():
+                if code and zh_name and code not in mapping:
+                    mapping[code] = (".TW", zh_name)
+        except Exception as exc:
+            logger.debug("Lightweight TWSE/TPEx name map unavailable: %s", exc)
 
     _TW_STOCK_INFO_CACHE = mapping
     return mapping

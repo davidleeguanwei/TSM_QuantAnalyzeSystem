@@ -1213,67 +1213,70 @@ def main() -> None:
                 all_reports: List[FinalStockReport] = []
                 all_quant_results: List[QuantCheckResult] = []
                 regime_states: list = []
-                if market_code == "ALL":
-                    tw_tickers = [t for t in tickers if t.replace(".TW", "").replace(".TWO", "").isdigit()]
-                    us_tickers = [t for t in tickers if t not in tw_tickers]
-                    if tw_tickers:
-                        all_reports.extend(
-                            run_screening_pipeline(
-                                tickers=tw_tickers,
-                                market="TW",
-                                top_n_for_ai=top_n_for_ai,
-                                significance_level=p_value_limit,
-                                progress_callback=_on_progress,
-                                quant_results_out=all_quant_results,
-                                asset_mode=asset_mode,  # type: ignore[arg-type]
-                                enforce_liquidity_guard=enforce_liq,
-                                enforce_fdr=enforce_fdr,
-                                regime_state_out=regime_states,
-                                max_single_weight=float(live_max_single_weight_pct) / 100.0,
+                try:
+                    if market_code == "ALL":
+                        tw_tickers = [t for t in tickers if t.replace(".TW", "").replace(".TWO", "").isdigit()]
+                        us_tickers = [t for t in tickers if t not in tw_tickers]
+                        if tw_tickers:
+                            all_reports.extend(
+                                run_screening_pipeline(
+                                    tickers=tw_tickers,
+                                    market="TW",
+                                    top_n_for_ai=top_n_for_ai,
+                                    significance_level=p_value_limit,
+                                    progress_callback=_on_progress,
+                                    quant_results_out=all_quant_results,
+                                    asset_mode=asset_mode,  # type: ignore[arg-type]
+                                    enforce_liquidity_guard=enforce_liq,
+                                    enforce_fdr=enforce_fdr,
+                                    regime_state_out=regime_states,
+                                    max_single_weight=float(live_max_single_weight_pct) / 100.0,
+                                )
                             )
-                        )
-                    if us_tickers:
-                        all_reports.extend(
-                            run_screening_pipeline(
-                                tickers=us_tickers,
-                                market="US",
-                                top_n_for_ai=top_n_for_ai,
-                                significance_level=p_value_limit,
-                                progress_callback=_on_progress,
-                                quant_results_out=all_quant_results,
-                                asset_mode=asset_mode,  # type: ignore[arg-type]
-                                enforce_liquidity_guard=enforce_liq,
-                                enforce_fdr=enforce_fdr,
-                                regime_state_out=regime_states,
-                                max_single_weight=float(live_max_single_weight_pct) / 100.0,
+                        if us_tickers:
+                            all_reports.extend(
+                                run_screening_pipeline(
+                                    tickers=us_tickers,
+                                    market="US",
+                                    top_n_for_ai=top_n_for_ai,
+                                    significance_level=p_value_limit,
+                                    progress_callback=_on_progress,
+                                    quant_results_out=all_quant_results,
+                                    asset_mode=asset_mode,  # type: ignore[arg-type]
+                                    enforce_liquidity_guard=enforce_liq,
+                                    enforce_fdr=enforce_fdr,
+                                    regime_state_out=regime_states,
+                                    max_single_weight=float(live_max_single_weight_pct) / 100.0,
+                                )
                             )
+                        all_reports.sort(key=lambda r: r.final_composite_score, reverse=True)
+                        all_quant_results.sort(key=lambda q: q.quant_score, reverse=True)
+                    else:
+                        all_reports = run_screening_pipeline(
+                            tickers=tickers,
+                            market=market_code,  # type: ignore[arg-type]
+                            top_n_for_ai=top_n_for_ai,
+                            significance_level=p_value_limit,
+                            progress_callback=_on_progress,
+                            quant_results_out=all_quant_results,
+                            asset_mode=asset_mode,  # type: ignore[arg-type]
+                            enforce_liquidity_guard=enforce_liq,
+                            enforce_fdr=enforce_fdr,
+                            regime_state_out=regime_states,
+                            max_single_weight=float(live_max_single_weight_pct) / 100.0,
                         )
-                    all_reports.sort(key=lambda r: r.final_composite_score, reverse=True)
-                    all_quant_results.sort(key=lambda q: q.quant_score, reverse=True)
-                else:
-                    all_reports = run_screening_pipeline(
-                        tickers=tickers,
-                        market=market_code,  # type: ignore[arg-type]
-                        top_n_for_ai=top_n_for_ai,
-                        significance_level=p_value_limit,
-                        progress_callback=_on_progress,
-                        quant_results_out=all_quant_results,
-                        asset_mode=asset_mode,  # type: ignore[arg-type]
-                        enforce_liquidity_guard=enforce_liq,
-                        enforce_fdr=enforce_fdr,
-                        regime_state_out=regime_states,
-                        max_single_weight=float(live_max_single_weight_pct) / 100.0,
-                    )
 
-                st.session_state["reports"] = all_reports
-                st.session_state["quant_results"] = all_quant_results
-                st.session_state["scanned_count"] = len(tickers)
-                st.session_state["report_source"] = f"線上即時掃描 ({market_code} / {asset_mode})"
-                st.session_state["regime_state"] = regime_states[0] if regime_states else None
-                st.session_state["asset_mode"] = asset_mode
-                st.success(
-                    f"掃描完成！共體檢 {len(all_quant_results)} 檔標的，產出 {len(all_reports)} 份通過初篩與 AI 評估報告。"
-                )
+                    st.session_state["reports"] = all_reports
+                    st.session_state["quant_results"] = all_quant_results
+                    st.session_state["scanned_count"] = len(tickers)
+                    st.session_state["report_source"] = f"線上即時掃描 ({market_code} / {asset_mode})"
+                    st.session_state["regime_state"] = regime_states[0] if regime_states else None
+                    st.session_state["asset_mode"] = asset_mode
+                    st.success(
+                        f"掃描完成！共體檢 {len(all_quant_results)} 檔標的，產出 {len(all_reports)} 份通過初篩與 AI 評估報告。"
+                    )
+                except Exception as exc:
+                    st.error(f"線上掃描發生錯誤：{exc}", title="掃描失敗")
 
         if load_btn:
             path, loaded = load_latest_reports(market=market_code)
