@@ -1,0 +1,20 @@
+[
+  {
+    "ticker": "2330.TW",
+    "market": "TW",
+    "sample_days": 242,
+    "annualized_log_return": 0.33987644208910545,
+    "annualized_volatility": 0.3579576521225732,
+    "t_statistic": 0.928533684620388,
+    "p_value": 0.17703185533194957,
+    "sharpe_ratio": 0.9075834534132546,
+    "max_drawdown": -0.2263055970042828,
+    "is_statistically_submartingale": false,
+    "quant_score": 42.62,
+    "rejection_reasons": [
+      "統計顯著性不足 (隨機漫步/波動雜訊過大)",
+      "反向情境警訊：近60日動能背離 (高檔見頂反轉)",
+      "反向情境警訊：近期波動率突增 (>1.4x 崩盤前兆)"
+    ]
+  }
+]

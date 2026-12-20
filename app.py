@@ -1,0 +1,1296 @@
+"""Stage 4 Streamlit interactive dashboard for Submartingale Dual-Market Screener."""
+
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+from typing import List, Optional
+
+import numpy as np
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+
+from config import BASE_DIR, settings
+from engines.ai_evaluator import compute_dynamic_pillar_weights
+from engines.backtester import (
+    BacktestConfig,
+    BacktestSummaryReport,
+    run_backtest,
+)
+from models.schemas import (
+    FinalStockReport,
+    NewsAuditItem,
+    PillarScoreBreakdown,
+    PointInTimeFundamentals,
+    QuantCheckResult,
+    StockRawBundle,
+)
+from services.cache import load_cached_bundle
+from services.pipeline import (
+    load_latest_quant_results,
+    load_latest_reports,
+    load_watchlist_file,
+    parse_watchlist_text,
+    run_screening_pipeline,
+)
+from services.dca_dashboard_ui import render_dca_benchmark_tab
+from services.metrics_guide_ui import render_live_screening_guide
+from services.portfolio_ui import render_historical_portfolio_tab
+from services.tranche_ui import render_strategy_tranche_panel
+from services.wf_dashboard_ui import (
+    render_live_detailed_analysis_report,
+    render_strict_walk_forward_tab,
+)
+
+TW_WATCHLIST_PATH = BASE_DIR / "configs" / "tw_watchlist.txt"
+US_WATCHLIST_PATH = BASE_DIR / "configs" / "us_watchlist.txt"
+
+VERDICT_BADGES = {
+    "STRONG": "🟢 STRONG",
+    "MODERATE": "🔵 MODERATE",
+    "NEUTRAL": "⚪ NEUTRAL",
+    "WEAK": "🟡 WEAK",
+    "BROKEN": "🔴 BROKEN",
+}
+
+SOURCE_TIER_LABELS = {
+    "TIER1_INSTITUTIONAL": "🏛️ 一級權威 (TIER1)",
+    "TIER2_FINANCIAL_MEDIA": "📰 二級財經媒體 (TIER2)",
+    "TIER2_OPINION_BLOG": "📝 二級專欄 (TIER2)",
+    "UNKNOWN": "❓ 未知來源 (UNKNOWN)",
+}
+
+CONTENT_TYPE_LABELS = {
+    "OBJECTIVE_FACT": "✅ 客觀事實",
+    "SUBJECTIVE_OPINION": "⚠️ 主觀情緒雜訊",
+    "MIXED": "🔀 事實與評論混合",
+}
+
+
+def _load_default_watchlist_str(market_choice: str) -> str:
+    if market_choice == "TW" and TW_WATCHLIST_PATH.exists():
+        return ", ".join(load_watchlist_file(TW_WATCHLIST_PATH))
+    if market_choice == "US" and US_WATCHLIST_PATH.exists():
+        return ", ".join(load_watchlist_file(US_WATCHLIST_PATH))
+    tw = load_watchlist_file(TW_WATCHLIST_PATH) if TW_WATCHLIST_PATH.exists() else []
+    us = load_watchlist_file(US_WATCHLIST_PATH) if US_WATCHLIST_PATH.exists() else []
+    return ", ".join(tw[:5] + us[:5])
+
+
+def _find_cached_bundle_for_ticker(ticker: str) -> Optional[StockRawBundle]:
+    """Load today's cached bundle, or fallback to the most recent cached JSON for this ticker."""
+    today_bundle = load_cached_bundle(ticker)
+    if today_bundle is not None:
+        return today_bundle
+    cache_dir = settings.CACHE_DIR
+    if not cache_dir.exists():
+        return None
+    safe_ticker = ticker.strip().upper().replace("/", "_").replace("\\", "_")
+    matches = sorted(cache_dir.glob(f"{safe_ticker}_*.json"), key=lambda p: p.name, reverse=True)
+    if not matches:
+        return None
+    try:
+        return StockRawBundle.model_validate_json(matches[0].read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def _build_drift_cone_figure(report: FinalStockReport, bundle: Optional[StockRawBundle]) -> go.Figure:
+    """Plot 1-year Adjusted Close + 60D MA + Theoretical Expected Drift Cone."""
+    fig = go.Figure()
+
+    if bundle is not None and bundle.prices:
+        sorted_prices = sorted(bundle.prices, key=lambda p: p.date)
+        dates = [p.date for p in sorted_prices]
+        closes = np.array([p.close for p in sorted_prices], dtype=float)
+        ma60 = pd.Series(closes).rolling(window=60).mean()
+
+        n = len(closes)
+        t_years = np.arange(n, dtype=float) / 252.0
+        mu = report.quant.annualized_log_return
+        sigma = report.quant.annualized_volatility
+
+        p0 = closes[0]
+        expected_drift = p0 * np.exp(mu * t_years)
+        upper_band = p0 * np.exp(mu * t_years + sigma * np.sqrt(t_years))
+        lower_band = p0 * np.exp(mu * t_years - sigma * np.sqrt(t_years))
+
+        fig.add_trace(
+            go.Scatter(
+                x=dates,
+                y=upper_band,
+                mode="lines",
+                line=dict(width=0),
+                showlegend=False,
+                hoverinfo="skip",
+            )
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=dates,
+                y=lower_band,
+                mode="lines",
+                line=dict(width=0),
+                fill="tonexty",
+                fillcolor="rgba(46, 134, 222, 0.14)",
+                name="理論漂移區間 (±1σ)",
+            )
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=dates,
+                y=expected_drift,
+                mode="lines",
+                line=dict(color="#2e86de", dash="dash", width=2),
+                name="理論期望漂移軌道 (E[S_t])",
+            )
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=dates,
+                y=ma60,
+                mode="lines",
+                line=dict(color="#f39c12", width=1.8),
+                name="60 日移動平均線",
+            )
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=dates,
+                y=closes,
+                mode="lines",
+                line=dict(color="#10ac84", width=2.4),
+                name="還原權息收盤價",
+            )
+        )
+    else:
+        # Render theoretical drift trajectory when historical OHLCV cache is absent
+        days = np.arange(0, 252, dtype=float)
+        t_years = days / 252.0
+        mu = report.quant.annualized_log_return
+        sigma = report.quant.annualized_volatility
+        expected = 100.0 * np.exp(mu * t_years)
+        upper = 100.0 * np.exp(mu * t_years + sigma * np.sqrt(t_years))
+        lower = 100.0 * np.exp(mu * t_years - sigma * np.sqrt(t_years))
+
+        fig.add_trace(go.Scatter(x=days, y=upper, mode="lines", line=dict(width=0), showlegend=False))
+        fig.add_trace(
+            go.Scatter(
+                x=days,
+                y=lower,
+                mode="lines",
+                line=dict(width=0),
+                fill="tonexty",
+                fillcolor="rgba(46, 134, 222, 0.14)",
+                name="理論漂移區間 (±1σ)",
+            )
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=days,
+                y=expected,
+                mode="lines",
+                line=dict(color="#2e86de", dash="dash", width=2),
+                name="標準化理論漂移軌道 (基準=100)",
+            )
+        )
+
+    fig.update_layout(
+        title=f"{report.ticker} ({report.name}) 還原股價與 Submartingale 理論漂移軌道",
+        xaxis_title="交易日期",
+        yaxis_title="還原股價",
+        hovermode="x unified",
+        template="plotly_white",
+        height=420,
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+    )
+    return fig
+
+
+def _style_verdict_column(val: str) -> str:
+    if "STRONG" in val:
+        return "background-color: #d4edda; color: #155724; font-weight: bold;"
+    if "BROKEN" in val:
+        return "background-color: #f8d7da; color: #721c24; font-weight: bold;"
+    if "MODERATE" in val:
+        return "background-color: #d1ecf1; color: #0c5460; font-weight: bold;"
+    if "NEUTRAL" in val:
+        return "background-color: #e2e3e5; color: #383d41; font-weight: bold;"
+    return "background-color: #fff3cd; color: #856404;"
+
+
+def _render_fundamentals_panel(
+    fundamentals: Optional[PointInTimeFundamentals],
+    pillar_scores: Optional[PillarScoreBreakdown] = None,
+) -> None:
+    """Render structured Point-in-Time Fundamentals & anti-chasing health check panel."""
+    st.markdown("##### 📊 基本面與防追高體檢指標（Point-in-Time Fundamentals）")
+    if fundamentals is None:
+        st.caption("（無基本面與估值快照資料，已按其餘有效支柱權重進行評估）")
+    else:
+        c1, c2, c3, c4 = st.columns(4)
+        rev_yoy_str = f"{fundamentals.latest_revenue_yoy:+.1%}" if fundamentals.latest_revenue_yoy is not None else "N/A"
+        rev_acc_delta = (
+            f"增速 {fundamentals.revenue_acceleration:+.1%} ({'加速' if fundamentals.revenue_acceleration > 0 else '減速'})"
+            if fundamentals.revenue_acceleration is not None
+            else "無前期增速對照"
+        )
+        c1.metric("最新季營收 YoY", rev_yoy_str, rev_acc_delta)
+
+        fcf_margin_str = f"{fundamentals.fcf_margin:.1%}" if fundamentals.fcf_margin is not None else "N/A"
+        if fundamentals.fcf_is_positive_and_growing is True:
+            fcf_status = "🟢 FCF 為正且成長"
+        elif fundamentals.fcf_is_positive_and_growing is False:
+            fcf_status = "🔴 FCF 轉負或衰退"
+        else:
+            fcf_status = "無 FCF 成長對照"
+        c2.metric("自由現金流利潤率", fcf_margin_str, fcf_status)
+
+        eps_surp_str = (
+            f"{fundamentals.earnings_surprise_pct:+.2f}%"
+            if fundamentals.earnings_surprise_pct is not None
+            else "N/A"
+        )
+        pe_str = f"{fundamentals.ttm_pe_at_t0:.1f}x" if fundamentals.ttm_pe_at_t0 is not None else "N/A"
+        pe_pct_str = (
+            f"近1年百分位 {fundamentals.pe_1y_percentile:.0f}%"
+            + (" ⚠️高位" if fundamentals.pe_1y_percentile > 90.0 else "")
+            if fundamentals.pe_1y_percentile is not None
+            else "無 P/E 百分位"
+        )
+        c3.metric("TTM 本益比 / EPS 驚奇", f"{pe_str} ({eps_surp_str})", pe_pct_str)
+
+        ma200_str = (
+            f"{fundamentals.ma200_extension_pct:+.1%}"
+            if fundamentals.ma200_extension_pct is not None
+            else "N/A"
+        )
+        crowd_flags = []
+        if fundamentals.ma200_extension_pct is not None and fundamentals.ma200_extension_pct > 0.35:
+            crowd_flags.append("⚠️ >35% 過熱")
+        if fundamentals.insider_net_sell_90d_flag is True:
+            crowd_flags.append("⚠️ 內部人淨賣出")
+        elif fundamentals.insider_net_sell_90d_flag is False:
+            crowd_flags.append("無顯著內部人賣壓")
+        c4.metric("200日年線乖離率", ma200_str, " | ".join(crowd_flags) if crowd_flags else "無籌碼訊號")
+
+    if pillar_scores is not None:
+        norm_weights = compute_dynamic_pillar_weights(pillar_scores)
+        pillar_labels = [
+            ("fundamental_quality_score", "支柱一・造血品質"),
+            ("expectation_news_score", "支柱二・預期差與新聞"),
+            ("valuation_margin_score", "支柱三・估值安全邊際"),
+            ("crowding_extension_score", "支柱四・籌碼與乖離"),
+        ]
+        parts = []
+        for field_name, label in pillar_labels:
+            score_val = getattr(pillar_scores, field_name, None)
+            if score_val is not None:
+                eff_w = norm_weights.get(field_name, 0.0) * 100.0
+                parts.append(f"{label} ({eff_w:.0f}%): `{score_val:.1f}`")
+            else:
+                parts.append(f"{label}: `N/A (權重已動態重分配)`")
+        if pillar_scores.weighted_ai_score is not None:
+            parts.append(f"**加權總分**: `{pillar_scores.weighted_ai_score:.1f} / 100`")
+        if parts:
+            st.markdown("**四大支柱加權得分拆解**：" + " ｜ ".join(parts))
+
+
+def _render_news_audit_items(news_audits: List[NewsAuditItem]) -> None:
+    """Render structured Fact vs. Opinion Triaging audit cards for news articles."""
+    for idx, audit in enumerate(news_audits, start=1):
+        tier_label = SOURCE_TIER_LABELS.get(audit.source_tier, audit.source_tier)
+        type_label = CONTENT_TYPE_LABELS.get(audit.content_type, audit.content_type)
+        bias_tag = " ｜ 🚩 **標題黨 / 情緒煽動警訊**" if audit.manipulation_or_bias_flag else ""
+        st.markdown(f"**{idx}. {audit.title}**")
+        st.markdown(f"  - **[來源等級]**：{tier_label} ｜ **[文獻性質]**：{type_label}{bias_tag}")
+        if audit.extracted_facts:
+            facts_str = "；".join(audit.extracted_facts)
+            st.markdown(f"  - **[抽離出的純客觀事實]**：{facts_str}")
+        else:
+            st.markdown("  - **[抽離出的純客觀事實]**：`（無實質客觀事實，已隔離其主觀情緒推論）`")
+
+
+def _style_quant_diagnosis_column(val: str) -> str:
+    if "通過" in val:
+        return "background-color: #d4edda; color: #155724; font-weight: bold;"
+    return "background-color: #f8d7da; color: #721c24;"
+
+
+def _render_quant_diagnostics_table(quant_results: List[QuantCheckResult]) -> None:
+    """Render full-watchlist quantitative health check and regime-shift diagnostic table."""
+    st.subheader("📋 全體觀察名單量化體檢與反向情境診斷總表")
+    if not quant_results:
+        st.caption("尚無量化體檢資料。")
+        return
+
+    diag_rows = []
+    for q in quant_results:
+        if q.is_statistically_submartingale or not q.rejection_reasons:
+            diagnosis = "🟢 通過統計下鞅初篩"
+        else:
+            diagnosis = "🔴 " + "；".join(q.rejection_reasons)
+        diag_rows.append(
+            {
+                "代號": q.ticker,
+                "市場": q.market,
+                "年化對數報酬率": q.annualized_log_return,
+                "t 統計量": q.t_statistic,
+                "單尾 p-value": q.p_value,
+                "最大回撤": q.max_drawdown,
+                "量化得分": q.quant_score,
+                "診斷結果 / 反向情境原因": diagnosis,
+            }
+        )
+
+    df_diag = pd.DataFrame(diag_rows)
+    styled_diag = (
+        df_diag.style.map(_style_quant_diagnosis_column, subset=["診斷結果 / 反向情境原因"])
+        .format(
+            {
+                "年化對數報酬率": "{:.2%}",
+                "t 統計量": "{:.2f}",
+                "單尾 p-value": "{:.4f}",
+                "最大回撤": "{:.2%}",
+                "量化得分": "{:.2f}",
+            }
+        )
+    )
+    st.table(
+        styled_diag,
+        border="horizontal",
+        width="stretch",
+        hide_index=True,
+        alt="全體觀察名單量化體檢與反向情境診斷總表（自動換行展開）",
+    )
+
+
+DEFAULT_BACKTEST_DATES = [
+    "2024-06-30",
+    "2024-09-30",
+    "2024-12-31",
+    "2025-03-31",
+    "2025-06-30",
+    "2025-09-30",
+    "2025-12-31",
+    "2026-03-31",
+    "2026-06-30",
+]
+
+
+def _build_backtest_winrate_chart(report: BacktestSummaryReport) -> go.Figure:
+    """Plot per-cutoff win rate comparison across All / Quant-Only / Quant+AI / BROKEN."""
+    fig = go.Figure()
+    dates = [item.eval_date for item in report.per_date_summary]
+
+    fig.add_trace(
+        go.Bar(
+            name="全樣本 (All)",
+            x=dates,
+            y=[item.overall_win_rate * 100.0 for item in report.per_date_summary],
+            marker_color="#95a5a6",
+        )
+    )
+    fig.add_trace(
+        go.Bar(
+            name="純量化基準組 (Quant-Only)",
+            x=dates,
+            y=[item.quant_only_win_rate * 100.0 for item in report.per_date_summary],
+            marker_color="#2e86de",
+        )
+    )
+    if report.hybrid_signals > 0:
+        fig.add_trace(
+            go.Bar(
+                name="量化+AI 混合組 (Quant + AI)",
+                x=dates,
+                y=[item.hybrid_win_rate * 100.0 for item in report.per_date_summary],
+                marker_color="#10ac84",
+            )
+        )
+    if report.broken_verdict_signals > 0:
+        fig.add_trace(
+            go.Bar(
+                name="AI 避險攔截組 (BROKEN)",
+                x=dates,
+                y=[item.broken_verdict_win_rate * 100.0 for item in report.per_date_summary],
+                marker_color="#ee5253",
+            )
+        )
+
+    fig.add_hline(y=50.0, line_dash="dot", line_color="#636e72", annotation_text="50% 基準線")
+    fig.update_layout(
+        title="各歷史切點 (T0) 樣本外勝率對比",
+        xaxis_title="歷史評估切點 T0",
+        yaxis_title="勝率 (%)",
+        yaxis_range=[0, 105],
+        barmode="group",
+        template="plotly_white",
+        height=390,
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+    )
+    return fig
+
+
+def _build_backtest_return_chart(report: BacktestSummaryReport) -> go.Figure:
+    """Plot per-cutoff mean realized out-of-sample log return comparison."""
+    fig = go.Figure()
+    dates = [item.eval_date for item in report.per_date_summary]
+
+    fig.add_trace(
+        go.Scatter(
+            name="全樣本平均對數報酬",
+            x=dates,
+            y=[item.mean_realized_log_return * 100.0 for item in report.per_date_summary],
+            mode="lines+markers",
+            line=dict(color="#95a5a6", dash="dash", width=2),
+        )
+    )
+    fig.add_trace(
+        go.Scatter(
+            name="純量化基準組 (Quant-Only)",
+            x=dates,
+            y=[item.quant_only_mean_log_return * 100.0 for item in report.per_date_summary],
+            mode="lines+markers",
+            line=dict(color="#2e86de", width=2.5),
+        )
+    )
+    if report.hybrid_signals > 0:
+        fig.add_trace(
+            go.Scatter(
+                name="量化+AI 混合組 (Quant + AI)",
+                x=dates,
+                y=[item.hybrid_mean_log_return * 100.0 for item in report.per_date_summary],
+                mode="lines+markers",
+                line=dict(color="#10ac84", width=3),
+            )
+        )
+    if report.broken_verdict_signals > 0:
+        fig.add_trace(
+            go.Scatter(
+                name="AI 避險攔截組 (BROKEN)",
+                x=dates,
+                y=[item.broken_verdict_mean_log_return * 100.0 for item in report.per_date_summary],
+                mode="lines+markers",
+                line=dict(color="#ee5253", dash="dot", width=2.2),
+            )
+        )
+
+    fig.add_hline(y=0.0, line_dash="solid", line_color="#2d3436", line_width=1)
+    fig.update_layout(
+        title="各歷史切點 (T0) 平均樣本外對數報酬率",
+        xaxis_title="歷史評估切點 T0",
+        yaxis_title="平均對數報酬率 (%)",
+        template="plotly_white",
+        height=390,
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+    )
+    return fig
+
+
+def _render_live_screening_tab(
+    reports: List[FinalStockReport],
+    quant_results: List[QuantCheckResult],
+) -> None:
+    """Render Tab 1: Live Submartingale screening leaderboard, deep dive, and full quant diagnostics."""
+    display_quant = quant_results if quant_results else [r.quant for r in reports]
+    if not reports and not display_quant:
+        st.info("👆 請於上方參數設定區點擊 **「🚀 立即執行線上掃描」** 或 **「📂 載入最近一次歷史報告」** 開始分析。")
+        return
+
+    if st.session_state.get("report_source"):
+        st.caption(f"資料來源：{st.session_state['report_source']}")
+
+    # 1. Top KPI Summary Cards
+    strong_count = sum(1 for r in reports if r.ai_eval.submartingale_verdict == "STRONG")
+    passed_quant_count = sum(1 for q in display_quant if q.is_statistically_submartingale)
+
+    kpi1, kpi2, kpi3, kpi4 = st.columns(4)
+    kpi1.metric("掃描標的總數", st.session_state.get("scanned_count", len(display_quant)))
+    kpi2.metric("通過量化檢定家數", passed_quant_count)
+    kpi3.metric("AI 判定 STRONG 家數", strong_count)
+    if reports:
+        top_report = reports[0]
+        kpi4.metric(
+            "最高綜合得分標的",
+            f"{top_report.ticker} ({top_report.final_composite_score:.1f})",
+        )
+    else:
+        kpi4.metric("最高綜合得分標的", "無")
+
+    if reports:
+        # 2. Submartingale Leaderboard Table
+        st.subheader("🏆 Submartingale 潛力股排行榜總表")
+        rows = []
+        for rank, r in enumerate(reports, start=1):
+            rows.append(
+                {
+                    "排名": rank,
+                    "代號": r.ticker,
+                    "名稱": r.name,
+                    "市場": r.market,
+                    "綜合總分": r.final_composite_score,
+                    "量化分數": r.quant.quant_score,
+                    "AI延續評分 (1-10)": r.ai_eval.drift_continuation_score,
+                    "AI判定狀態": VERDICT_BADGES.get(r.ai_eval.submartingale_verdict, r.ai_eval.submartingale_verdict),
+                    "年化對數報酬率": r.quant.annualized_log_return,
+                    "單尾 p-value": r.quant.p_value,
+                    "夏普比率": r.quant.sharpe_ratio,
+                    "最大回撤": r.quant.max_drawdown,
+                }
+            )
+
+        df_board = pd.DataFrame(rows)
+        styled_df = (
+            df_board.style.map(_style_verdict_column, subset=["AI判定狀態"])
+            .format(
+                {
+                    "綜合總分": "{:.2f}",
+                    "量化分數": "{:.2f}",
+                    "年化對數報酬率": "{:.2%}",
+                    "單尾 p-value": "{:.4f}",
+                    "夏普比率": "{:.2f}",
+                    "最大回撤": "{:.2%}",
+                }
+            )
+        )
+        st.dataframe(styled_df, use_container_width=True, hide_index=True)
+
+        # 3. Single-Stock Deep Dive Drawer
+        st.subheader("🔍 單一標的深度剖析")
+        options = [f"{r.ticker} - {r.name} (總分: {r.final_composite_score:.2f})" for r in reports]
+        selected_idx = st.selectbox(
+            "選擇標的檢視量化漂移圖表與 AI 資訊集推論報告",
+            options=range(len(options)),
+            format_func=lambda i: options[i],
+        )
+        selected = reports[selected_idx]
+        cached_bundle = _find_cached_bundle_for_ticker(selected.ticker)
+
+        col_left, col_right = st.columns([1.2, 1.0])
+        with col_left:
+            fig = _build_drift_cone_figure(selected, cached_bundle)
+            st.plotly_chart(fig, use_container_width=True)
+
+        with col_right:
+            verdict_badge = VERDICT_BADGES.get(
+                selected.ai_eval.submartingale_verdict,
+                selected.ai_eval.submartingale_verdict,
+            )
+            st.markdown(f"### {selected.ticker} {selected.name} ｜ {verdict_badge}")
+            st.markdown(
+                f"**綜合總分**：`{selected.final_composite_score:.2f}`　｜　"
+                f"**量化分數**：`{selected.quant.quant_score:.2f}`　｜　"
+                f"**AI 延續信心**：`{selected.ai_eval.drift_continuation_score}/10`"
+            )
+            st.info(selected.ai_eval.reasoning_summary)
+
+            st.markdown("#### ✅ 正向基本面催化劑")
+            if selected.ai_eval.fundamental_catalysts:
+                for item in selected.ai_eval.fundamental_catalysts:
+                    st.markdown(f"- {item}")
+            else:
+                st.markdown("- （無明確基本面催化劑）")
+
+            st.markdown("#### ⚠️ 結構性潛在風險")
+            if selected.ai_eval.structural_risks:
+                for item in selected.ai_eval.structural_risks:
+                    st.markdown(f"- {item}")
+            else:
+                st.markdown("- （近期無顯著結構性風險揭露）")
+
+            with st.expander("📰 檢視近 30 天基本面體檢、新聞審計與原始資訊集 (F_t)"):
+                _render_fundamentals_panel(selected.fundamentals, selected.ai_eval.pillar_scores)
+                st.divider()
+                if selected.ai_eval.news_audits:
+                    st.markdown("##### 🔎 AI 文獻客觀度與情緒雜訊審計 (Fact vs. Opinion Triaging)")
+                    _render_news_audit_items(selected.ai_eval.news_audits)
+                    st.divider()
+                if cached_bundle and cached_bundle.news_snippets:
+                    st.markdown("##### 📄 原始新聞摘要")
+                    for snippet in cached_bundle.news_snippets:
+                        st.markdown(f"- {snippet}")
+                elif not selected.ai_eval.news_audits:
+                    st.caption("本地快取中尚無此標的之新聞摘要紀錄。")
+    else:
+        st.warning("本次掃描無標的同時通過所有統計下鞅初篩條件，請檢視下方全體觀察名單量化體檢與反向情境診斷總表。")
+
+    # 4. Always show full-watchlist quant health check & regime-shift diagnostic table
+    st.divider()
+    _render_quant_diagnostics_table(display_quant)
+
+
+def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None:
+    """Render Tab 2: Zero-lookahead point-in-time historical backtesting & ablation analysis."""
+    st.subheader("🧪 零前視偏差歷史回測驗證 (Point-in-Time Backtest)")
+    st.caption(
+        "嚴格切斷所有晚於歷史切點 T0 的價格與新聞數據，並在 AI 模式下啟用實體代號、西元/民國年份與股價盲測遮罩，"
+        "驗證 Submartingale 篩選策略在真實樣本外持有期的正漂移與避險表現。"
+    )
+
+    cfg_col1, cfg_col2 = st.columns([1.15, 1.0])
+    with cfg_col1:
+        default_idx = 0 if default_market_code != "US" else 1
+        bt_market_label = st.radio(
+            "回測目標市場",
+            options=["台股 (TW)", "美股 (US)"],
+            index=default_idx,
+            horizontal=True,
+            key="bt_market_radio",
+        )
+        bt_market = "TW" if bt_market_label == "台股 (TW)" else "US"
+        bt_watchlist_text = st.text_area(
+            "回測觀察名單 (逗號或換行分隔)",
+            value=_load_default_watchlist_str(bt_market),
+            height=115,
+            key=f"bt_watchlist_{bt_market}",
+        )
+
+    with cfg_col2:
+        selected_dates = st.multiselect(
+            "歷史評估切點 T0 (季底預設清單)",
+            options=DEFAULT_BACKTEST_DATES,
+            default=["2025-03-31", "2025-06-30"],
+            key="bt_eval_dates_select",
+        )
+        custom_dates_str = st.text_input(
+            "或補充自訂切點 (YYYY-MM-DD，逗號分隔)",
+            value="",
+            placeholder="例如：2024-11-29, 2025-09-30",
+            key="bt_custom_dates",
+        )
+
+        sub_c1, sub_c2 = st.columns(2)
+        with sub_c1:
+            holding_days = st.slider(
+                "樣本外持有交易日數 (H)",
+                min_value=20,
+                max_value=252,
+                value=126,
+                step=1,
+                key="bt_holding_days",
+            )
+        with sub_c2:
+            quant_threshold = st.slider(
+                "基準組量化門檻分數",
+                min_value=50.0,
+                max_value=90.0,
+                value=70.0,
+                step=5.0,
+                key="bt_quant_threshold",
+            )
+
+        enable_ai_blind = st.checkbox(
+            "啟用 AI 盲測評估 (Blind Anonymization，會呼叫 Tavily 與 Gemini API)",
+            value=False,
+            key="bt_enable_ai",
+        )
+        bt_top_n: Optional[int] = None
+        if enable_ai_blind:
+            bt_top_n = st.slider(
+                "每個切點進入 AI 盲測的 Top N 數量",
+                min_value=1,
+                max_value=15,
+                value=5,
+                step=1,
+                key="bt_top_n",
+            )
+
+    run_bt_btn = st.button(
+        "🧪 執行零前視偏差歷史回測",
+        type="primary",
+        use_container_width=True,
+        key="bt_run_btn",
+    )
+
+    if run_bt_btn:
+        bt_tickers = parse_watchlist_text(bt_watchlist_text)
+        eval_dates: List[str] = list(selected_dates)
+        invalid_date_err: Optional[str] = None
+        if custom_dates_str.strip():
+            for token in custom_dates_str.split(","):
+                cleaned = token.strip()
+                if not cleaned:
+                    continue
+                try:
+                    date.fromisoformat(cleaned)
+                    if cleaned not in eval_dates:
+                        eval_dates.append(cleaned)
+                except ValueError:
+                    invalid_date_err = f"日期格式錯誤：`{cleaned}`（請使用 YYYY-MM-DD）"
+                    break
+
+        if invalid_date_err:
+            st.error(invalid_date_err)
+        elif not bt_tickers:
+            st.warning("請輸入至少一檔回測股票代號。")
+        elif not eval_dates:
+            st.warning("請至少選擇或輸入一個歷史評估切點 T0。")
+        else:
+            bt_progress = st.progress(0.0, text="初始化零前視偏差回測引擎...")
+
+            def _on_bt_progress(pct: float, msg: str) -> None:
+                bt_progress.progress(pct, text=msg)
+
+            bt_config = BacktestConfig(
+                tickers=bt_tickers,
+                market=bt_market,  # type: ignore[arg-type]
+                evaluation_dates=sorted(eval_dates),
+                holding_days=holding_days,
+                enable_ai_blind_test=enable_ai_blind,
+                quant_score_threshold=quant_threshold,
+                significance_level=p_value_limit,
+                top_n_per_date=bt_top_n,
+            )
+            bt_report = run_backtest(bt_config, progress_callback=_on_bt_progress)
+            st.session_state["backtest_report"] = bt_report
+            st.session_state["backtest_meta"] = {
+                "market": bt_market,
+                "holding_days": holding_days,
+                "quant_threshold": quant_threshold,
+                "enable_ai": enable_ai_blind,
+                "eval_dates": sorted(eval_dates),
+            }
+            st.success(f"歷史回測完成！共驗證 {bt_report.total_signals} 筆樣本外交易紀錄。")
+
+    bt_report: Optional[BacktestSummaryReport] = st.session_state.get("backtest_report")
+    if bt_report is None:
+        st.info("👆 設定觀察名單與歷史切點 T0 後，點擊 **「🧪 執行零前視偏差歷史回測」** 檢視樣本外勝率、平均報酬與避險效果。")
+        return
+
+    if bt_report.total_signals == 0:
+        st.warning("所選切點與持有期下尚無足夠歷史資料或驗證點 T1 尚未到達，請調整較早的切點日期或縮短持有期 H。")
+        return
+
+    meta = st.session_state.get("backtest_meta", {})
+    st.caption(
+        f"回測條件：市場 `{meta.get('market', '-')}` ｜ 持有期 `H={meta.get('holding_days', 126)}` 交易日 ｜ "
+        f"量化基準門檻 `>={meta.get('quant_threshold', 70.0):.0f}` ｜ "
+        f"AI 盲測 `{'啟用' if meta.get('enable_ai') else '關閉 (純量化)'}`"
+    )
+
+    # 1. KPI Summary Cards
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("總驗證樣本數", bt_report.total_signals, f"整體勝率 {bt_report.overall_win_rate:.1%}")
+    k2.metric(
+        "純量化基準組勝率",
+        f"{bt_report.quant_only_win_rate:.1%}",
+        f"平均對數報酬 {bt_report.quant_only_mean_log_return:+.2%} (n={bt_report.quant_only_signals})",
+    )
+    if bt_report.hybrid_signals > 0:
+        win_delta = bt_report.hybrid_win_rate - bt_report.quant_only_win_rate
+        k3.metric(
+            "量化+AI 混合組勝率",
+            f"{bt_report.hybrid_win_rate:.1%}",
+            f"{win_delta:+.1%} vs 純量化 (n={bt_report.hybrid_signals})",
+        )
+    else:
+        k3.metric("量化+AI 混合組勝率", "N/A", "尚未啟用 AI 盲測或無通過樣本")
+
+    if bt_report.broken_verdict_signals > 0:
+        k4.metric(
+            "BROKEN 避險攔截勝率",
+            f"{bt_report.broken_verdict_win_rate:.1%}",
+            f"攔截 {bt_report.broken_verdict_signals} 筆 | 報酬 {bt_report.broken_verdict_mean_log_return:+.2%}",
+            delta_color="inverse",
+        )
+    else:
+        k4.metric("BROKEN 避險攔截組", "0 筆", "無觸發結構性破壞攔截")
+
+    # 2. Ablation Comparison Table
+    st.subheader("📊 對照組績效比較表 (Ablation Comparison)")
+    ablation_rows = [
+        {
+            "分組": "全市場樣本 (All Evaluated)",
+            "樣本數": bt_report.total_signals,
+            "勝率 (S_T1 > S_T0)": bt_report.overall_win_rate,
+            "平均樣本外對數報酬": bt_report.mean_realized_log_return,
+            "等效簡單報酬率": float(np.exp(bt_report.mean_realized_log_return) - 1.0),
+        },
+        {
+            "分組": f"純量化基準組 (Quant-Only >= {meta.get('quant_threshold', 70.0):.0f})",
+            "樣本數": bt_report.quant_only_signals,
+            "勝率 (S_T1 > S_T0)": bt_report.quant_only_win_rate,
+            "平均樣本外對數報酬": bt_report.quant_only_mean_log_return,
+            "等效簡單報酬率": float(np.exp(bt_report.quant_only_mean_log_return) - 1.0),
+        },
+        {
+            "分組": "量化＋AI 混合組 (Quant + AI Filter)",
+            "樣本數": bt_report.hybrid_signals,
+            "勝率 (S_T1 > S_T0)": bt_report.hybrid_win_rate,
+            "平均樣本外對數報酬": bt_report.hybrid_mean_log_return,
+            "等效簡單報酬率": float(np.exp(bt_report.hybrid_mean_log_return) - 1.0),
+        },
+        {
+            "分組": "AI 判定 STRONG 子集合",
+            "樣本數": bt_report.strong_verdict_signals,
+            "勝率 (S_T1 > S_T0)": bt_report.strong_verdict_win_rate,
+            "平均樣本外對數報酬": bt_report.strong_verdict_mean_log_return,
+            "等效簡單報酬率": float(np.exp(bt_report.strong_verdict_mean_log_return) - 1.0),
+        },
+        {
+            "分組": "AI 判定 BROKEN 避險攔截組",
+            "樣本數": bt_report.broken_verdict_signals,
+            "勝率 (S_T1 > S_T0)": bt_report.broken_verdict_win_rate,
+            "平均樣本外對數報酬": bt_report.broken_verdict_mean_log_return,
+            "等效簡單報酬率": float(np.exp(bt_report.broken_verdict_mean_log_return) - 1.0),
+        },
+    ]
+    ablation_df = pd.DataFrame(ablation_rows)
+    st.dataframe(
+        ablation_df.style.format(
+            {
+                "勝率 (S_T1 > S_T0)": "{:.2%}",
+                "平均樣本外對數報酬": "{:+.2%}",
+                "等效簡單報酬率": "{:+.2%}",
+            }
+        ),
+        use_container_width=True,
+        hide_index=True,
+    )
+
+    # 3. Per-Date Visualization Charts
+    if bt_report.per_date_summary:
+        ch_left, ch_right = st.columns(2)
+        with ch_left:
+            st.plotly_chart(_build_backtest_winrate_chart(bt_report), use_container_width=True)
+        with ch_right:
+            st.plotly_chart(_build_backtest_return_chart(bt_report), use_container_width=True)
+
+    # 4. Individual Trade Records Table
+    st.subheader("📋 歷史切點樣本外驗證明細")
+    filter_col1, filter_col2 = st.columns(2)
+    available_dates = sorted({r.eval_date for r in bt_report.records})
+    with filter_col1:
+        date_filter = st.multiselect(
+            "依切點 T0 篩選",
+            options=available_dates,
+            default=available_dates,
+            key="bt_table_date_filter",
+        )
+    with filter_col2:
+        verdict_filter = st.multiselect(
+            "依 AI 判定狀態篩選",
+            options=["STRONG", "MODERATE", "NEUTRAL", "WEAK", "BROKEN", "無新聞 (中性維持)", "AI 降級 (維持量化)", "未啟用 AI"],
+            default=["STRONG", "MODERATE", "NEUTRAL", "WEAK", "BROKEN", "無新聞 (中性維持)", "AI 降級 (維持量化)", "未啟用 AI"],
+            key="bt_table_verdict_filter",
+        )
+
+    filtered_records = []
+    trade_rows = []
+    for rec in bt_report.records:
+        if rec.ai_verdict:
+            verdict_key = rec.ai_verdict
+            verdict_display = VERDICT_BADGES.get(rec.ai_verdict, rec.ai_verdict)
+        elif rec.ai_reasoning.startswith("AI 評估服務暫時無法回應"):
+            verdict_key = "AI 降級 (維持量化)"
+            verdict_display = "⚠️ AI 降級 (維持量化)"
+        elif rec.ai_reasoning:
+            verdict_key = "無新聞 (中性維持)"
+            verdict_display = "⚪ 無新聞 (中性維持)"
+        else:
+            verdict_key = "未啟用 AI"
+            verdict_display = "—"
+
+        if rec.eval_date not in date_filter or verdict_key not in verdict_filter:
+            continue
+        filtered_records.append((rec, verdict_display))
+        trade_rows.append(
+            {
+                "切點 T0": rec.eval_date,
+                "結算日 T1": rec.exit_date,
+                "代號": rec.ticker,
+                "名稱": rec.name,
+                "T0 還原價": rec.price_at_t0,
+                "T1 還原價": rec.price_at_t1,
+                "樣本外對數報酬": rec.realized_log_return,
+                "是否正報酬": "✅ 勝" if rec.is_winner else "❌ 負",
+                "量化分數": rec.quant_score,
+                "AI 讀到的新聞篇數": rec.news_count,
+                "AI 判定": verdict_display,
+                "綜合分數": rec.final_composite_score,
+                "AI 判斷理由": rec.ai_reasoning or "—",
+            }
+        )
+
+    if trade_rows:
+        df_trades = pd.DataFrame(trade_rows)
+        st.table(
+            df_trades.style.format(
+                {
+                    "T0 還原價": "{:.2f}",
+                    "T1 還原價": "{:.2f}",
+                    "樣本外對數報酬": "{:+.2%}",
+                    "量化分數": "{:.2f}",
+                    "綜合分數": "{:.2f}",
+                }
+            ),
+            border="horizontal",
+            width="stretch",
+            hide_index=True,
+            alt="歷史切點樣本外驗證明細與 AI 判斷理由（自動換行展開）",
+        )
+
+        # Transparent AI blind-test evidence drawer (news count, masked snippets, reasoning)
+        ai_evidence_records = [
+            (rec, v_disp)
+            for rec, v_disp in filtered_records
+            if rec.ai_verdict is not None or rec.ai_reasoning or rec.news_snippets_preview
+        ]
+        if ai_evidence_records:
+            with st.expander(
+                f"📰 檢視 AI 盲測新聞證據與判斷理由明細（共 {len(ai_evidence_records)} 筆）",
+                expanded=False,
+            ):
+                for rec, v_disp in ai_evidence_records:
+                    st.markdown(
+                        f"**[{rec.eval_date}] {rec.ticker} ({rec.name})** ｜ "
+                        f"AI 判定：{v_disp} ｜ "
+                        f"AI 讀到的新聞篇數：`{rec.news_count}` 篇 ｜ "
+                        f"量化 `{rec.quant_score:.2f}` → 綜合 `{rec.final_composite_score:.2f}`"
+                    )
+                    st.markdown(f"- **AI 判斷理由**：{rec.ai_reasoning or '（無）'}")
+                    _render_fundamentals_panel(rec.fundamentals, rec.pillar_scores)
+                    if rec.news_audits:
+                        st.markdown("- **文獻客觀度審計 (Fact vs. Opinion Triaging)**：")
+                        _render_news_audit_items(rec.news_audits)
+                    st.markdown("- **遮罩後新聞摘要預覽**：")
+                    if rec.news_snippets_preview:
+                        for idx_snip, snippet in enumerate(rec.news_snippets_preview, start=1):
+                            st.markdown(f"  {idx_snip}. {snippet}")
+                    else:
+                        st.caption("  （此歷史切點無有效公開新聞，已啟用無新聞中性防呆機制）")
+                    st.divider()
+    else:
+        st.info("目前篩選條件下無對應交易明細。")
+
+
+def _inject_mobile_rwd_css() -> None:
+    """Inject lightweight responsive CSS so Streamlit layout stays clean and readable on phones."""
+    st.markdown(
+        """
+<style>
+/* Scrollable tab bar on narrow screens so tab titles never wrap into broken vertical stacks */
+div[data-testid="stTabs"] div[role="tablist"] {
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: thin;
+    -webkit-overflow-scrolling: touch;
+}
+div[data-testid="stTabs"] button[role="tab"] {
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+/* Ensure wide tables scroll horizontally instead of overflowing the viewport */
+div[data-testid="stTable"] {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+@media (max-width: 768px) {
+    .block-container {
+        padding-left: 0.75rem !important;
+        padding-right: 0.75rem !important;
+        padding-top: 1rem !important;
+    }
+    h1 {
+        font-size: 1.45rem !important;
+        line-height: 1.3 !important;
+    }
+    h2, h3 {
+        font-size: 1.15rem !important;
+    }
+    /* Stack multi-column blocks cleanly on mobile */
+    div[data-testid="stHorizontalBlock"] {
+        flex-wrap: wrap !important;
+        gap: 0.5rem !important;
+    }
+    div[data-testid="stHorizontalBlock"] > div[data-testid="column"] {
+        min-width: 100% !important;
+        flex: 1 1 100% !important;
+    }
+    /* Comfortable mobile touch targets */
+    button[kind="primary"], button[kind="secondary"] {
+        min-height: 44px !important;
+    }
+    div[data-testid="stMetric"] {
+        padding: 0.55rem 0.7rem !important;
+    }
+}
+</style>
+""",
+        unsafe_allow_html=True,
+    )
+
+
+def main() -> None:
+    st.set_page_config(
+        page_title="Submartingale 雙市場量化與 AI 選股儀表板",
+        page_icon="📈",
+        layout="wide",
+        initial_sidebar_state="collapsed",
+    )
+    _inject_mobile_rwd_css()
+
+    st.title("📈 Submartingale 雙市場（台/美股）量化與 AI 選股儀表板")
+    st.caption("結合計量統計單尾 t 檢定與 LLM 資訊集 (F_t) 基本面延續性評估")
+
+    if "reports" not in st.session_state:
+        st.session_state["reports"] = []
+    if "quant_results" not in st.session_state:
+        st.session_state["quant_results"] = []
+    if "scanned_count" not in st.session_state:
+        st.session_state["scanned_count"] = 0
+    if "report_source" not in st.session_state:
+        st.session_state["report_source"] = ""
+    if "backtest_report" not in st.session_state:
+        st.session_state["backtest_report"] = None
+    if "backtest_meta" not in st.session_state:
+        st.session_state["backtest_meta"] = {}
+    if "regime_state" not in st.session_state:
+        st.session_state["regime_state"] = None
+    if "asset_mode" not in st.session_state:
+        st.session_state["asset_mode"] = "STOCK"
+
+    # Deep-link support from Telegram mobile notifications (?market=US&autoload=1)
+    qp_market = str(st.query_params.get("market", "")).upper()
+    qp_autoload = str(st.query_params.get("autoload", "")) == "1"
+    default_market_label = {"TW": "台股 (TW)", "US": "美股 (US)", "ALL": "雙市場混合 (ALL)"}.get(
+        qp_market, "台股 (TW)"
+    )
+    if qp_autoload and not st.session_state.get("_deep_link_autoloaded"):
+        st.session_state["_deep_link_autoloaded"] = True
+        target_mkt = qp_market if qp_market in ("TW", "US", "ALL") else "TW"
+        path, loaded = load_latest_reports(market=target_mkt)
+        q_path, loaded_q = load_latest_quant_results(market=target_mkt)
+        if path is not None or q_path is not None:
+            st.session_state["reports"] = loaded
+            resolved_q = loaded_q if loaded_q else [r.quant for r in loaded]
+            st.session_state["quant_results"] = resolved_q
+            st.session_state["scanned_count"] = len(resolved_q) or len(loaded)
+            src_name = Path(path).name if path is not None else Path(q_path).name  # type: ignore[arg-type]
+            st.session_state["report_source"] = f"手機通知自動載入：{src_name}"
+
+    # --- Main Tabbed View ---
+    tab_live, tab_strict_wf, tab_portfolio, tab_dca, tab_backtest = st.tabs(
+        [
+            "📈 即時選股掃描與詳細報表",
+            "🛡️ 嚴格雙軌 Walk-Forward 驗證報表",
+            "📊 歷史投資績效分析",
+            "💰 定期定額 (DCA) 基準回測",
+            "🧪 單點事件歷史回測 (Legacy)",
+        ]
+    )
+
+    with tab_live:
+        with st.container(border=True):
+            st.markdown("##### ⚙️ 市場與掃描參數設定")
+            top_c1, top_c2, top_c3 = st.columns([1.2, 1.15, 1.0])
+            with top_c1:
+                market_choice = st.segmented_control(
+                    "目標市場",
+                    options=["台股 (TW)", "美股 (US)", "雙市場混合 (ALL)"],
+                    default=default_market_label,
+                    key="live_market_choice",
+                )
+                market_label = market_choice or "台股 (TW)"
+                market_code = {"台股 (TW)": "TW", "美股 (US)": "US", "雙市場混合 (ALL)": "ALL"}[market_label]
+
+                asset_mode_choice = st.segmented_control(
+                    "量化軌道模式",
+                    options=["STOCK", "ETF"],
+                    default="STOCK",
+                    help="STOCK: 個股 12-1M/6-1M（跳過近1月反轉）；ETF: 3M/6M/12M 多尺度動能共振",
+                    key="live_asset_mode_choice",
+                )
+                asset_mode = asset_mode_choice or "STOCK"
+
+            with top_c2:
+                p_value_limit = st.slider(
+                    "單尾 HAC t 檢定 p-value 上限",
+                    min_value=0.01,
+                    max_value=0.10,
+                    value=0.05,
+                    step=0.005,
+                    format="%.3f",
+                    key="live_p_value_limit",
+                )
+                top_n_for_ai = st.slider(
+                    "進入 AI 深度評估的 Top N 數量",
+                    min_value=3,
+                    max_value=20,
+                    value=10,
+                    step=1,
+                    key="live_top_n_for_ai",
+                )
+
+            with top_c3:
+                enforce_liq = st.toggle("啟用流動性濾網 (近20日均成交額)", value=True, key="live_enforce_liq")
+                enforce_fdr = st.toggle("啟用 BH-FDR 多重檢定校正", value=False, key="live_enforce_fdr")
+                live_max_single_weight_pct = st.number_input(
+                    "單檔建議權重上限 (%)",
+                    min_value=5,
+                    max_value=100,
+                    value=25,
+                    step=5,
+                    help="預設 25%（多檔分散風控）；若僅評估單一或少數標的，可依需求調高上限",
+                    key="live_max_single_weight_pct",
+                )
+
+            wl_c1, wl_c2 = st.columns([1.45, 1.0], vertical_alignment="bottom")
+            with wl_c1:
+                default_watchlist = _load_default_watchlist_str(market_code)
+                watchlist_text = st.text_area(
+                    "觀察名單 (Watchlist，逗號或換行分隔)",
+                    value=default_watchlist,
+                    height=115,
+                    key=f"live_watchlist_{market_code}",
+                )
+            with wl_c2:
+                uploaded = st.file_uploader(
+                    "或匯入自訂名單 (.txt / .csv)",
+                    type=["txt", "csv"],
+                    key="live_watchlist_upload",
+                )
+                if uploaded is not None:
+                    watchlist_text = uploaded.read().decode("utf-8", errors="ignore")
+
+                btn_c1, btn_c2 = st.columns(2)
+                run_btn = btn_c1.button("🚀 立即執行線上掃描", width="stretch", type="primary", key="live_run_btn")
+                load_btn = btn_c2.button("📂 載入最近一次歷史報告", width="stretch", key="live_load_btn")
+
+        render_live_screening_guide(key_prefix="tab1_live_guide")
+
+        # --- Action Handlers ---
+        if run_btn:
+            tickers = parse_watchlist_text(watchlist_text)
+            if not tickers:
+                st.warning("請輸入至少一檔股票代號再開始掃描。")
+            else:
+                progress_bar = st.progress(0.0, text="初始化掃描管線...")
+
+                def _on_progress(pct: float, msg: str) -> None:
+                    progress_bar.progress(pct, text=msg)
+
+                all_reports: List[FinalStockReport] = []
+                all_quant_results: List[QuantCheckResult] = []
+                regime_states: list = []
+                if market_code == "ALL":
+                    tw_tickers = [t for t in tickers if t.replace(".TW", "").replace(".TWO", "").isdigit()]
+                    us_tickers = [t for t in tickers if t not in tw_tickers]
+                    if tw_tickers:
+                        all_reports.extend(
+                            run_screening_pipeline(
+                                tickers=tw_tickers,
+                                market="TW",
+                                top_n_for_ai=top_n_for_ai,
+                                significance_level=p_value_limit,
+                                progress_callback=_on_progress,
+                                quant_results_out=all_quant_results,
+                                asset_mode=asset_mode,  # type: ignore[arg-type]
+                                enforce_liquidity_guard=enforce_liq,
+                                enforce_fdr=enforce_fdr,
+                                regime_state_out=regime_states,
+                                max_single_weight=float(live_max_single_weight_pct) / 100.0,
+                            )
+                        )
+                    if us_tickers:
+                        all_reports.extend(
+                            run_screening_pipeline(
+                                tickers=us_tickers,
+                                market="US",
+                                top_n_for_ai=top_n_for_ai,
+                                significance_level=p_value_limit,
+                                progress_callback=_on_progress,
+                                quant_results_out=all_quant_results,
+                                asset_mode=asset_mode,  # type: ignore[arg-type]
+                                enforce_liquidity_guard=enforce_liq,
+                                enforce_fdr=enforce_fdr,
+                                regime_state_out=regime_states,
+                                max_single_weight=float(live_max_single_weight_pct) / 100.0,
+                            )
+                        )
+                    all_reports.sort(key=lambda r: r.final_composite_score, reverse=True)
+                    all_quant_results.sort(key=lambda q: q.quant_score, reverse=True)
+                else:
+                    all_reports = run_screening_pipeline(
+                        tickers=tickers,
+                        market=market_code,  # type: ignore[arg-type]
+                        top_n_for_ai=top_n_for_ai,
+                        significance_level=p_value_limit,
+                        progress_callback=_on_progress,
+                        quant_results_out=all_quant_results,
+                        asset_mode=asset_mode,  # type: ignore[arg-type]
+                        enforce_liquidity_guard=enforce_liq,
+                        enforce_fdr=enforce_fdr,
+                        regime_state_out=regime_states,
+                        max_single_weight=float(live_max_single_weight_pct) / 100.0,
+                    )
+
+                st.session_state["reports"] = all_reports
+                st.session_state["quant_results"] = all_quant_results
+                st.session_state["scanned_count"] = len(tickers)
+                st.session_state["report_source"] = f"線上即時掃描 ({market_code} / {asset_mode})"
+                st.session_state["regime_state"] = regime_states[0] if regime_states else None
+                st.session_state["asset_mode"] = asset_mode
+                st.success(
+                    f"掃描完成！共體檢 {len(all_quant_results)} 檔標的，產出 {len(all_reports)} 份通過初篩與 AI 評估報告。"
+                )
+
+        if load_btn:
+            path, loaded = load_latest_reports(market=market_code)
+            quant_path, loaded_quant = load_latest_quant_results(market=market_code)
+            if path is None and quant_path is None:
+                st.info(f"在 `data/reports/` 中尚未找到 `{market_code}` 的歷史報告檔案。")
+            else:
+                st.session_state["reports"] = loaded
+                resolved_quant = loaded_quant if loaded_quant else [r.quant for r in loaded]
+                st.session_state["quant_results"] = resolved_quant
+                st.session_state["scanned_count"] = len(resolved_quant) or len(loaded)
+                source_name = Path(path).name if path is not None else Path(quant_path).name  # type: ignore[arg-type]
+                st.session_state["report_source"] = f"歷史報告：{source_name}"
+                st.success(
+                    f"已載入歷史報告：`{source_name}`（最終報告 {len(loaded)} 檔，量化體檢 {len(resolved_quant)} 檔）"
+                )
+
+        reports: List[FinalStockReport] = st.session_state["reports"]
+        quant_results: List[QuantCheckResult] = st.session_state["quant_results"]
+
+        _render_live_screening_tab(reports, quant_results)
+        render_live_detailed_analysis_report(
+            quant_results=quant_results,
+            reports=reports,
+            market=market_code,
+            asset_mode=st.session_state.get("asset_mode", "STOCK"),
+            regime_state=st.session_state.get("regime_state"),
+        )
+        render_strategy_tranche_panel(
+            quant_results=quant_results,
+            reports=reports,
+            market_code=market_code,
+            asset_mode=st.session_state.get("asset_mode", "STOCK"),
+            regime_state=st.session_state.get("regime_state"),
+        )
+
+    with tab_strict_wf:
+        render_strict_walk_forward_tab()
+
+    with tab_portfolio:
+        render_historical_portfolio_tab()
+
+    with tab_dca:
+        render_dca_benchmark_tab()
+
+    with tab_backtest:
+        _render_backtest_tab(default_market_code=market_code, p_value_limit=p_value_limit)
+
+    # 4. Fixed Compliance Disclaimer Footer
+    st.divider()
+    st.caption(
+        "*免責聲明：本系統產出之統計檢定與 AI 評估報告僅供量化研究與資訊整理參考，"
+        "不構成任何形式之投資買賣建議。*"
+    )
+
+
+if __name__ == "__main__":
+    main()

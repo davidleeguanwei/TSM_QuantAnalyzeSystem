@@ -1,0 +1,10 @@
+# 軌道 A：跨資產與指數 ETF 觀察名單（美股 + 台股高流動性核心 ETF）
+# US Multi-Asset ETFs (Equity, Tech, Small-Cap, Treasury, Gold, Intl, Defensive/Energy)
+SPY
+QQQ
+IWM
+TLT
+GLD
+EFA
+XLV
+XLE

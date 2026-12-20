@@ -1,0 +1,22 @@
+# 軌道 B：美股反倖存者偏差平衡觀察名單（涵蓋成長贏家、傳統藍籌與近年弱勢/盤整股）
+NVDA
+MSFT
+AAPL
+AMZN
+META
+AVGO
+GOOGL
+LLY
+JPM
+COST
+V
+UNH
+# 刻意納入近年弱勢、盤整或景氣循環對照股，避免事後贏家偏差
+INTC
+BA
+PFE
+DIS
+NKE
+F
+T
+XOM

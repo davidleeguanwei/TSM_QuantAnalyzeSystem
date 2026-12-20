@@ -1,0 +1,22 @@
+[
+  {
+    "ticker": "NVDA",
+    "market": "US",
+    "sample_days": 251,
+    "annualized_log_return": -0.3151152005581507,
+    "annualized_volatility": 0.5164306130757966,
+    "t_statistic": -0.6077529962512895,
+    "p_value": 0.7280474034556916,
+    "sharpe_ratio": -0.6876339077637722,
+    "max_drawdown": -0.4752967870961032,
+    "is_statistically_submartingale": false,
+    "quant_score": 13.82,
+    "rejection_reasons": [
+      "負向漂移 (偏向 Supermartingale 下跌)",
+      "統計顯著性不足 (隨機漫步/波動雜訊過大)",
+      "反向情境警訊：近60日動能背離 (高檔見頂反轉)",
+      "反向情境警訊：近期波動率突增 (>1.4x 崩盤前兆)",
+      "下檔風險過高 (歷史最大回撤超過 35%)"
+    ]
+  }
+]

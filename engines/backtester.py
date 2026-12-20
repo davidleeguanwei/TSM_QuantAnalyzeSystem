@@ -1,0 +1,1219 @@
+"""Zero-lookahead point-in-time historical backtesting engine (specs/05_BACKTEST_ENGINE.md)."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+from datetime import date, datetime, timedelta
+from email.utils import parsedate_to_datetime
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Sequence
+
+import numpy as np
+from pydantic import BaseModel, Field
+from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
+
+from config import settings
+from engines.ai_evaluator import evaluate_and_build_report, is_fallback_evaluation
+from engines.quant_filter import QuantConfig, evaluate_submartingale
+from models.exceptions import InsufficientDataError, InvalidPriceDataError
+from models.schemas import (
+    MarketType,
+    NewsAuditItem,
+    PillarScoreBreakdown,
+    PointInTimeFundamentals,
+    PricePoint,
+    StockRawBundle,
+    VerdictType,
+)
+from services.cache import load_cached_bundle, save_cached_bundle
+from services.fundamental_fetcher import fetch_point_in_time_fundamentals
+from services.tw_fetcher import fetch_tw_stock
+from services.us_fetcher import fetch_us_stock
+from services.web_searcher import (
+    MAX_SNIPPET_LENGTH,
+    _create_tavily_client,
+    build_search_queries,
+    classify_source_tier,
+    format_news_snippet,
+)
+
+logger = logging.getLogger(__name__)
+
+MIN_TRADING_DAYS = 60
+DEFAULT_LOOKBACK_DAYS = 365
+DEFAULT_HOLDING_DAYS = 126
+DEFAULT_NEWS_LOOKBACK_DAYS = 30
+DEFAULT_QUANT_THRESHOLD = 70.0
+_ENTITY_SENTINEL = "\x00ENTITY_PLACEHOLDER\x00"
+
+_EN_CORP_SUFFIX_RE = re.compile(
+    r"(?:\b(?:and|&)\s+)?\b(?:corporation|corp\.?|incorporated|inc\.?|limited|ltd\.?|company|co\.?|holdings?|plc|n\.v\.|nv)\b\.?",
+    flags=re.IGNORECASE,
+)
+_EN_GENERIC_NAME_WORDS: set[str] = {
+    "and",
+    "the",
+    "for",
+    "with",
+    "group",
+    "global",
+    "worldwide",
+    "international",
+    "american",
+    "united",
+    "national",
+    "taiwan",
+    "china",
+    "tech",
+    "technology",
+    "technologies",
+    "systems",
+    "motors",
+    "energy",
+    "bank",
+    "banking",
+    "financial",
+    "capital",
+    "partners",
+    "semiconductor",
+    "manufacturing",
+    "wholesale",
+    "pharma",
+    "pharmaceutical",
+    "pharmaceuticals",
+    "therapeutics",
+    "sciences",
+    "biosciences",
+    "health",
+    "healthcare",
+    "services",
+    "solutions",
+    "industries",
+    "products",
+    "communications",
+    "networks",
+    "software",
+    "electronics",
+    "micro",
+    "devices",
+    "labs",
+    "laboratories",
+    "retail",
+    "stores",
+    "foods",
+    "brands",
+    "ventures",
+    "enterprises",
+    "resources",
+    "materials",
+    "logistics",
+    "media",
+    "entertainment",
+    "trust",
+    "fund",
+}
+_ZH_CORP_SUFFIX_RE = re.compile(r"(?:股份有限公司|有限公司|控股公司|控股)$")
+
+_ROC_YEAR_WITH_PREFIX_RE = re.compile(r"民國\s*(?:1\d{2}|[89]\d)\s*年?")
+_ROC_YEAR_RE = re.compile(r"(?<!\d)(?:1\d{2}|[89]\d)\s*年")
+_WESTERN_YEAR_RE = re.compile(r"(?<!\d)(?:19\d{2}|20\d{2})(?!\d)")
+
+_ZH_LABELED_PRICE_RE = re.compile(
+    r"(股價|收盤價|開盤價|目標價|均價|收在|漲至|跌至|報價)"
+    r"(?:\s*(?:來到|升至|跌破|突破|站上|約|達|為|至)?\s*)"
+    r"(?:NT\$|US\$|TWD\s*|USD\s*|\$)?\s*\d[\d,]*(?:\.\d+)?(?:\s*(?:元|塊|美元))?"
+)
+_CURRENCY_PRICE_RE = re.compile(
+    r"(?:NT\$|US\$|USD\s+|TWD\s+|\$)\s*\d[\d,]*(?:\.\d+)?"
+    r"(?![\d,]|\.\d|\s*(?:billion|million|trillion|bn|mn|[BMK]\b|億|萬|兆))"
+    r"(?:\s*(?:元|美元))?",
+    flags=re.IGNORECASE,
+)
+
+
+class BacktestConfig(BaseModel):
+    """Configuration for zero-lookahead point-in-time historical backtesting."""
+
+    tickers: List[str]
+    market: MarketType
+    evaluation_dates: List[str] = Field(
+        ...,
+        min_length=1,
+        description="Historical evaluation dates T0 in YYYY-MM-DD format.",
+    )
+    holding_days: int = Field(default=DEFAULT_HOLDING_DAYS, ge=1)
+    enable_ai_blind_test: bool = Field(default=True)
+    lookback_days: int = Field(default=DEFAULT_LOOKBACK_DAYS, ge=MIN_TRADING_DAYS)
+    history_years: int = Field(default=3, ge=1)
+    quant_score_threshold: float = Field(default=DEFAULT_QUANT_THRESHOLD, ge=0.0, le=100.0)
+    significance_level: float = Field(default=0.05, gt=0.0, lt=1.0)
+    top_n_per_date: Optional[int] = Field(default=None, ge=1)
+
+
+class HistoricalSliceResult(BaseModel):
+    """Strict point-in-time price slice at T0 paired with realized out-of-sample T1 outcome."""
+
+    eval_date: str
+    anchor_date: str
+    exit_date: str
+    price_at_t0: float
+    price_at_t1: float
+    realized_log_return: float
+    is_winner: bool
+    bundle: StockRawBundle
+
+
+class BacktestTradeRecord(BaseModel):
+    """Single ticker evaluation record at historical checkpoint T0 with realized exit at T1."""
+
+    eval_date: str
+    exit_date: str
+    ticker: str
+    name: str = ""
+    price_at_t0: float
+    price_at_t1: float
+    realized_log_return: float
+    is_winner: bool
+    quant_score: float
+    is_statistically_submartingale: bool = False
+    ai_verdict: Optional[VerdictType] = None
+    ai_drift_score: Optional[int] = None
+    final_composite_score: float
+    news_count: int = 0
+    news_snippets_preview: List[str] = Field(default_factory=list)
+    news_audits: List[NewsAuditItem] = Field(default_factory=list)
+    fundamentals: Optional[PointInTimeFundamentals] = None
+    pillar_scores: Optional[PillarScoreBreakdown] = None
+    ai_reasoning: str = ""
+
+
+class PerDateBacktestSummary(BaseModel):
+    """Aggregated backtest statistics for a single historical evaluation date T0."""
+
+    eval_date: str
+    total_signals: int
+    overall_win_rate: float
+    mean_realized_log_return: float
+    quant_only_signals: int = 0
+    quant_only_win_rate: float = 0.0
+    quant_only_mean_log_return: float = 0.0
+    hybrid_signals: int = 0
+    hybrid_win_rate: float = 0.0
+    hybrid_mean_log_return: float = 0.0
+    broken_verdict_signals: int = 0
+    broken_verdict_win_rate: float = 0.0
+    broken_verdict_mean_log_return: float = 0.0
+
+
+class BacktestSummaryReport(BaseModel):
+    """Summary backtest report including Quant-Only vs Quant+AI ablation metrics."""
+
+    total_signals: int
+    overall_win_rate: float
+    mean_realized_log_return: float
+    strong_verdict_win_rate: float
+    broken_verdict_win_rate: float
+    quant_only_signals: int = 0
+    quant_only_win_rate: float = 0.0
+    quant_only_mean_log_return: float = 0.0
+    hybrid_signals: int = 0
+    hybrid_win_rate: float = 0.0
+    hybrid_mean_log_return: float = 0.0
+    strong_verdict_signals: int = 0
+    strong_verdict_mean_log_return: float = 0.0
+    broken_verdict_signals: int = 0
+    broken_verdict_mean_log_return: float = 0.0
+    records: List[BacktestTradeRecord] = Field(default_factory=list)
+    per_date_summary: List[PerDateBacktestSummary] = Field(default_factory=list)
+
+
+def _dedupe_and_sort_prices(prices: Sequence[PricePoint]) -> List[PricePoint]:
+    """Return PricePoints sorted strictly ascending by YYYY-MM-DD with duplicates removed."""
+    by_date: Dict[str, PricePoint] = {}
+    for point in prices:
+        by_date[point.date] = point
+    return [by_date[d] for d in sorted(by_date.keys())]
+
+
+def slice_historical_bundle(
+    full_bundle: StockRawBundle,
+    eval_date: str,
+    holding_days: int = DEFAULT_HOLDING_DAYS,
+    lookback_days: int = DEFAULT_LOOKBACK_DAYS,
+    min_trading_days: int = MIN_TRADING_DAYS,
+    reference_today: Optional[date] = None,
+) -> Optional[HistoricalSliceResult]:
+    """Strictly slice historical prices at T0 with zero lookahead and resolve exit price at T1.
+
+    - Input window for Stage 2 quant engine is strictly constrained to [T0 - lookback_days, T0].
+    - Exit T1 is the `holding_days`-th trading day strictly after T0.
+    - Returns None if history before T0 has fewer than `min_trading_days` rows or T1 has not arrived.
+    """
+    t0_date = date.fromisoformat(eval_date)
+    today = reference_today or date.today()
+    sorted_prices = _dedupe_and_sort_prices(full_bundle.prices)
+
+    past_prices = [p for p in sorted_prices if p.date <= eval_date]
+    future_prices = [p for p in sorted_prices if p.date > eval_date]
+
+    window_start_str = (t0_date - timedelta(days=lookback_days)).isoformat()
+    window_prices = [p for p in past_prices if p.date >= window_start_str]
+
+    if len(window_prices) < min_trading_days:
+        logger.debug(
+            "Skipping %s at %s: only %d trading days in lookback window (need %d).",
+            full_bundle.ticker,
+            eval_date,
+            len(window_prices),
+            min_trading_days,
+        )
+        return None
+
+    if len(future_prices) < holding_days:
+        logger.debug(
+            "Skipping %s at %s: only %d future trading days available (need %d).",
+            full_bundle.ticker,
+            eval_date,
+            len(future_prices),
+            holding_days,
+        )
+        return None
+
+    anchor_point = window_prices[-1]
+    exit_point = future_prices[holding_days - 1]
+    exit_dt = date.fromisoformat(exit_point.date)
+
+    if exit_dt > today:
+        logger.debug(
+            "Skipping %s at %s: exit date %s is after reference today %s.",
+            full_bundle.ticker,
+            eval_date,
+            exit_point.date,
+            today.isoformat(),
+        )
+        return None
+
+    if anchor_point.close <= 0.0 or exit_point.close <= 0.0:
+        logger.warning(
+            "Skipping %s at %s: non-positive anchor/exit close price (%.4f -> %.4f).",
+            full_bundle.ticker,
+            eval_date,
+            anchor_point.close,
+            exit_point.close,
+        )
+        return None
+
+    realized_log_return = float(np.log(exit_point.close / anchor_point.close))
+    is_winner = bool(exit_point.close > anchor_point.close)
+
+    # Strict anti-lookahead bundle: never leak future prices, live news, or future fetched_at
+    sliced_bundle = StockRawBundle(
+        ticker=full_bundle.ticker,
+        name=full_bundle.name,
+        market=full_bundle.market,
+        prices=window_prices,
+        news_snippets=[],
+        fetched_at=datetime(t0_date.year, t0_date.month, t0_date.day),
+    )
+
+    if max(p.date for p in sliced_bundle.prices) > eval_date:
+        raise RuntimeError(f"Look-ahead bias guard triggered for {full_bundle.ticker} at {eval_date}!")
+
+    return HistoricalSliceResult(
+        eval_date=eval_date,
+        anchor_date=anchor_point.date,
+        exit_date=exit_point.date,
+        price_at_t0=float(anchor_point.close),
+        price_at_t1=float(exit_point.close),
+        realized_log_return=realized_log_return,
+        is_winner=is_winner,
+        bundle=sliced_bundle,
+    )
+
+
+def _extract_ticker_variants(ticker: str) -> List[str]:
+    """Extract full ticker and stripped raw Taiwan code (longest first)."""
+    cleaned = ticker.strip()
+    if not cleaned:
+        return []
+    variants = [cleaned]
+    stripped = re.sub(r"\.(TWO|TW)$", "", cleaned, flags=re.IGNORECASE)
+    if stripped and stripped.upper() != cleaned.upper():
+        variants.append(stripped)
+    # Deduplicate case-insensitively while preserving longest first
+    unique: Dict[str, str] = {}
+    for v in variants:
+        if v:
+            unique[v.upper()] = v
+    return sorted(unique.values(), key=len, reverse=True)
+
+
+def _extract_name_variants(
+    name: str,
+    extra_names: Optional[Sequence[str]] = None,
+) -> List[str]:
+    """Dynamically extract full names, suffix-stripped names, and core brand stems (Longest-First)."""
+    raw_names: List[str] = []
+    if name:
+        raw_names.append(name)
+    if extra_names:
+        raw_names.extend(n for n in extra_names if n)
+
+    candidates: List[str] = []
+    for raw in raw_names:
+        cleaned = " ".join(str(raw).split()).strip()
+        if not cleaned:
+            continue
+        candidates.append(cleaned)
+
+        zh_short = _ZH_CORP_SUFFIX_RE.sub("", cleaned).strip()
+        if zh_short and len(zh_short) >= 2:
+            candidates.append(zh_short)
+
+        en_short = _EN_CORP_SUFFIX_RE.sub("", cleaned).strip(" ,.-&")
+        en_short = re.sub(r"(?:\s+(?:and|&))+$", "", en_short, flags=re.IGNORECASE).strip(" ,.-&")
+        en_short = " ".join(en_short.split())
+        if en_short and len(en_short) >= 2:
+            candidates.append(en_short)
+
+            # Extract all distinctive brand/surname stems from ASCII names (excluding generic stopwords)
+            if en_short.isascii():
+                words = re.findall(r"[A-Za-z][A-Za-z0-9'-]*", en_short)
+                for token in words:
+                    if len(token) >= 4 and token.lower() not in _EN_GENERIC_NAME_WORDS:
+                        candidates.append(token)
+
+    unique: Dict[str, str] = {}
+    for c in candidates:
+        if len(c) >= 2:
+            unique[c.lower()] = c
+    return sorted(unique.values(), key=len, reverse=True)
+
+
+def _build_token_pattern(token: str) -> str:
+    """Build a boundary-safe regex pattern for an ASCII or CJK entity token."""
+    escaped = re.escape(token)
+    if token.isascii():
+        return rf"(?<![A-Za-z0-9]){escaped}(?![A-Za-z0-9])"
+    return escaped
+
+
+def anonymize_text(
+    text: str,
+    ticker: str,
+    name: str,
+    alias: str = "ASSET_X",
+    mask_prices: bool = True,
+    extra_names: Optional[Sequence[str]] = None,
+) -> str:
+    """Mask company names (longest-first with optional corporate suffixes), tickers, years, and prices.
+
+    Example:
+        anonymize_text("台積電 (2330) 在 2025 年營收大增", ticker="2330.TW", name="台積電")
+        -> "目標公司 (ASSET_X) 在 [YEAR] 年營收大增"
+    """
+    if not text:
+        return text
+
+    masked = text
+    # Strictly sorted Longest-First so full names like "Eli Lilly and Company" match before "Eli Lilly"/"Lilly"
+    name_variants = _extract_name_variants(name, extra_names=extra_names)
+    ticker_variants = _extract_ticker_variants(ticker)
+
+    optional_corp_suffix = (
+        r"(?:\s*(?:(?:and|&)\s+)?(?:corporation|corp\.?|incorporated|inc\.?|limited|ltd\.?|"
+        r"company|co\.?|holdings?|plc|n\.v\.|nv)\b\.?)?"
+    )
+    name_group = "|".join(_build_token_pattern(v) for v in name_variants)
+    name_with_suffix_group = f"(?:{name_group}){optional_corp_suffix}" if name_group else ""
+    ticker_group = "|".join(_build_token_pattern(v) for v in ticker_variants)
+
+    # 1a. Mask combined "Company Name [Corp Suffix] (TICKER)" and "TICKER (Company Name [Corp Suffix])" first
+    if name_with_suffix_group and ticker_group:
+        combined_name_ticker = re.compile(
+            rf"(?:{name_with_suffix_group})\s*[（(]\s*(?:(?:TWSE|TPEx|NYSE|NASDAQ|TPE)\s*[:：]\s*)?(?:{ticker_group})\s*[）)]",
+            flags=re.IGNORECASE,
+        )
+        masked = combined_name_ticker.sub(_ENTITY_SENTINEL, masked)
+
+        combined_ticker_name = re.compile(
+            rf"(?:{ticker_group})\s*[（(]\s*(?:{name_with_suffix_group})\s*[）)]",
+            flags=re.IGNORECASE,
+        )
+        masked = combined_ticker_name.sub(_ENTITY_SENTINEL, masked)
+
+    # 1b. Mask standalone company names (Longest-First + optional corporate suffix) BEFORE bare tickers
+    if name_with_suffix_group:
+        masked = re.sub(name_with_suffix_group, _ENTITY_SENTINEL, masked, flags=re.IGNORECASE)
+
+    # 1c. Mask standalone parenthesized tickers such as "(2330)" or "(NASDAQ: NVDA)"
+    if ticker_group:
+        paren_ticker = re.compile(
+            rf"[（(]\s*(?:(?:TWSE|TPEx|NYSE|NASDAQ|TPE)\s*[:：]\s*)?(?:{ticker_group})\s*[）)]",
+            flags=re.IGNORECASE,
+        )
+        masked = paren_ticker.sub(_ENTITY_SENTINEL, masked)
+
+    # 1d. Mask standalone tickers / raw codes
+    if ticker_group:
+        masked = re.sub(ticker_group, _ENTITY_SENTINEL, masked, flags=re.IGNORECASE)
+
+    # Collapse any adjacent duplicate sentinels (e.g. "目標公司 (ASSET_X) 目標公司 (ASSET_X)")
+    masked = re.sub(rf"{re.escape(_ENTITY_SENTINEL)}(?:\s*{re.escape(_ENTITY_SENTINEL)})+", _ENTITY_SENTINEL, masked)
+
+    # Replace temporary sentinel with canonical blinded entity label
+    masked = masked.replace(_ENTITY_SENTINEL, f"目標公司 ({alias})")
+
+    # 2. Mask ROC years (e.g. 民國114年, 113年) and Western years (e.g. 2024, 2025)
+    masked = _ROC_YEAR_WITH_PREFIX_RE.sub("[YEAR]", masked)
+    masked = _ROC_YEAR_RE.sub("[YEAR]", masked)
+    masked = _WESTERN_YEAR_RE.sub("[YEAR]", masked)
+
+    # 3. Mask explicit absolute stock prices (without touching revenue growth percentages/billions)
+    if mask_prices:
+        masked = _ZH_LABELED_PRICE_RE.sub(r"\1 [PRICE]", masked)
+        masked = _CURRENCY_PRICE_RE.sub("[PRICE]", masked)
+
+    return masked
+
+
+def assert_no_entity_leakage(
+    text: str,
+    ticker: str,
+    name: str,
+    extra_names: Optional[Sequence[str]] = None,
+    check_years: bool = False,
+) -> None:
+    """Runtime anti-leakage scanner: raise ValueError if any ticker, core name stem, or year leaks."""
+    if not text:
+        return
+
+    leaked: List[str] = []
+    tokens = _extract_name_variants(name, extra_names=extra_names) + _extract_ticker_variants(ticker)
+    for token in tokens:
+        pattern = _build_token_pattern(token)
+        if re.search(pattern, text, flags=re.IGNORECASE):
+            leaked.append(token)
+
+    if check_years and _WESTERN_YEAR_RE.search(text):
+        leaked.extend(_WESTERN_YEAR_RE.findall(text))
+
+    if leaked:
+        unique_leaked = list(dict.fromkeys(leaked))
+        raise ValueError(
+            f"Blind backtest entity leakage detected for {ticker}: residual tokens {unique_leaked}"
+        )
+
+
+_EN_MONTH_MAP: Dict[str, int] = {
+    "jan": 1,
+    "january": 1,
+    "feb": 2,
+    "february": 2,
+    "mar": 3,
+    "march": 3,
+    "apr": 4,
+    "april": 4,
+    "may": 5,
+    "jun": 6,
+    "june": 6,
+    "jul": 7,
+    "july": 7,
+    "aug": 8,
+    "august": 8,
+    "sep": 9,
+    "sept": 9,
+    "september": 9,
+    "oct": 10,
+    "october": 10,
+    "nov": 11,
+    "november": 11,
+    "dec": 12,
+    "december": 12,
+}
+
+_URL_DATE_RE = re.compile(r"(?<!\d)(20\d{2})[-/](0?[1-9]|1[0-2])[-/](0?[1-9]|[12]\d|3[01])(?!\d)")
+_TEXT_ISO_DATE_RE = re.compile(r"(?<!\d)(20\d{2})[-/](0?[1-9]|1[0-2])[-/](0?[1-9]|[12]\d|3[01])(?!\d)")
+_TEXT_EN_DATE_RE = re.compile(
+    r"\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|"
+    r"Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
+    r"\.?\s+(\d{1,2}),?\s+(20\d{2})\b",
+    flags=re.IGNORECASE,
+)
+_TEXT_ZH_DATE_RE = re.compile(r"(20\d{2})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日")
+
+
+def _extract_dates_from_text(text: str) -> List[date]:
+    """Extract all valid calendar dates (ISO, English Month DD YYYY, or Chinese YYYY年M月D日)."""
+    if not text:
+        return []
+    found: List[date] = []
+    for y, m, d in _TEXT_ISO_DATE_RE.findall(text):
+        try:
+            found.append(date(int(y), int(m), int(d)))
+        except ValueError:
+            continue
+    for month_str, d, y in _TEXT_EN_DATE_RE.findall(text):
+        month_num = _EN_MONTH_MAP.get(month_str.lower())
+        if month_num:
+            try:
+                found.append(date(int(y), month_num, int(d)))
+            except ValueError:
+                continue
+    for y, m, d in _TEXT_ZH_DATE_RE.findall(text):
+        try:
+            found.append(date(int(y), int(m), int(d)))
+        except ValueError:
+            continue
+    return found
+
+
+def _resolve_item_published_date(
+    item: Dict[str, Any],
+    window_start_date: date,
+    t0_date: date,
+) -> Optional[date]:
+    """Resolve publication date from published_date, URL, or article text with zero-lookahead guard.
+
+    Tavily `topic="general"` frequently omits `published_date` even when bounded by
+    `start_date`/`end_date`. When `published_date` is absent, we fall back to explicit dates
+    in the URL or title/content while strictly rejecting any article mentioning dates > T0.
+    """
+    explicit = _parse_published_date(item.get("published_date"))
+    if explicit is not None:
+        return explicit
+
+    # Fallback 1: explicit date embedded in URL path (e.g. /2024/05/31/...)
+    url = str(item.get("url") or "")
+    url_match = _URL_DATE_RE.search(url)
+    if url_match:
+        try:
+            return date(int(url_match.group(1)), int(url_match.group(2)), int(url_match.group(3)))
+        except ValueError:
+            pass
+
+    # Fallback 2: explicit dates in title/content (reject if ANY date > t0_date)
+    combined_text = f"{item.get('title', '')}\n{item.get('content', '')}"
+    text_dates = _extract_dates_from_text(combined_text)
+    if any(dt > t0_date for dt in text_dates):
+        return max(text_dates)  # Will be rejected by pub_date > t0_date guardrail
+    in_window = [dt for dt in text_dates if window_start_date <= dt <= t0_date]
+    if in_window:
+        return max(in_window)
+
+    # Strict zero-lookahead guardrail: never blindly stamp undated articles with t0_date.
+    # Undated articles must be dropped to prevent evergreen/updated pages from leaking post-T0 info.
+    return None
+
+
+def _parse_published_date(published_date: Optional[str]) -> Optional[date]:
+    """Strictly parse Tavily published_date string into a date object; return None on failure."""
+    if not published_date:
+        return None
+    raw = str(published_date).strip()
+    if not raw:
+        return None
+
+    iso_match = re.search(r"(\d{4})[-/](\d{1,2})[-/](\d{1,2})", raw)
+    if iso_match:
+        try:
+            return date(
+                int(iso_match.group(1)),
+                int(iso_match.group(2)),
+                int(iso_match.group(3)),
+            )
+        except ValueError:
+            return None
+
+    try:
+        dt = parsedate_to_datetime(raw)
+        if dt is not None:
+            return dt.date()
+    except (TypeError, ValueError):
+        return None
+
+    return None
+
+
+@retry(
+    stop=stop_after_attempt(3),
+    wait=wait_exponential(multiplier=2, min=2, max=8),
+    retry=retry_if_exception_type(Exception),
+    reraise=True,
+)
+def _execute_historical_tavily_search(
+    client: Any,
+    query: str,
+    start_date: str,
+    end_date: str,
+    max_results: int = 4,
+) -> Dict[str, Any]:
+    """Execute a date-bounded Tavily search strictly within [start_date, end_date]."""
+    return client.search(
+        query=query,
+        search_depth="advanced",
+        topic="general",
+        start_date=start_date,
+        end_date=end_date,
+        max_results=max_results,
+    )
+
+
+def fetch_historical_blind_news(
+    ticker: str,
+    name: str,
+    market: MarketType,
+    eval_date: str,
+    alias: str = "ASSET_X",
+    lookback_days: int = DEFAULT_NEWS_LOOKBACK_DAYS,
+    max_results_per_query: int = 4,
+    api_key: Optional[str] = None,
+    client: Any = None,
+) -> List[str]:
+    """Fetch [T0 - 30d, T0] news via Tavily, drop any undated or > T0 articles, and anonymize text."""
+    t0_date = date.fromisoformat(eval_date)
+    window_start_date = t0_date - timedelta(days=lookback_days)
+    start_date_str = window_start_date.strftime("%Y-%m-%d")
+    end_date_str = t0_date.strftime("%Y-%m-%d")
+
+    tavily_client = client or _create_tavily_client(api_key=api_key)
+    queries = build_search_queries(ticker=ticker, name=name, market=market)
+
+    seen_urls: set[str] = set()
+    blind_snippets: List[str] = []
+
+    for query in queries:
+        response = _execute_historical_tavily_search(
+            client=tavily_client,
+            query=query,
+            start_date=start_date_str,
+            end_date=end_date_str,
+            max_results=max_results_per_query,
+        )
+        results = response.get("results", []) if isinstance(response, dict) else []
+        for item in results:
+            pub_date = _resolve_item_published_date(
+                item,
+                window_start_date=window_start_date,
+                t0_date=t0_date,
+            )
+            # Hard timestamp guardrail: reject unparseable, future (> T0), or out-of-window articles
+            if pub_date is None or pub_date > t0_date or pub_date < window_start_date:
+                continue
+
+            url = (item.get("url") or "").strip()
+            if url:
+                if url in seen_urls:
+                    continue
+                seen_urls.add(url)
+
+            raw_snippet = format_news_snippet(
+                title=item.get("title", ""),
+                content=item.get("content", ""),
+                published_date=pub_date.isoformat(),
+                max_length=MAX_SNIPPET_LENGTH,
+                source_tier=classify_source_tier(url),
+            )
+            blind_snippet = anonymize_text(
+                raw_snippet,
+                ticker=ticker,
+                name=name,
+                alias=alias,
+                mask_prices=True,
+            )
+            blind_snippets.append(blind_snippet)
+
+    return blind_snippets
+
+
+def _compute_group_stats(records: Sequence[BacktestTradeRecord]) -> tuple[int, float, float]:
+    """Return (count, win_rate, mean_realized_log_return) for a subset of trade records."""
+    count = len(records)
+    if count == 0:
+        return 0, 0.0, 0.0
+    win_rate = float(sum(1 for r in records if r.is_winner) / count)
+    mean_ret = float(np.mean([r.realized_log_return for r in records]))
+    return count, win_rate, mean_ret
+
+
+def summarize_backtest_records(
+    records: Sequence[BacktestTradeRecord],
+    quant_score_threshold: float = DEFAULT_QUANT_THRESHOLD,
+) -> BacktestSummaryReport:
+    """Aggregate BacktestTradeRecords into overall, per-date, and ablation comparison statistics."""
+    record_list = list(records)
+
+    total_signals, overall_win_rate, mean_realized_log_return = _compute_group_stats(record_list)
+
+    quant_only = [
+        r
+        for r in record_list
+        if r.is_statistically_submartingale and r.quant_score >= quant_score_threshold
+    ]
+    q_count, q_win, q_ret = _compute_group_stats(quant_only)
+
+    hybrid = [
+        r
+        for r in record_list
+        if (r.ai_verdict is not None or bool(r.ai_reasoning))
+        and r.final_composite_score >= quant_score_threshold
+        and r.ai_verdict != "BROKEN"
+    ]
+    h_count, h_win, h_ret = _compute_group_stats(hybrid)
+
+    strong = [r for r in record_list if r.ai_verdict == "STRONG"]
+    s_count, s_win, s_ret = _compute_group_stats(strong)
+
+    broken = [r for r in record_list if r.ai_verdict == "BROKEN"]
+    b_count, b_win, b_ret = _compute_group_stats(broken)
+
+    # Group per evaluation date T0
+    by_date: Dict[str, List[BacktestTradeRecord]] = {}
+    for rec in record_list:
+        by_date.setdefault(rec.eval_date, []).append(rec)
+
+    per_date_summary: List[PerDateBacktestSummary] = []
+    for eval_date in sorted(by_date.keys()):
+        date_recs = by_date[eval_date]
+        d_total, d_win, d_ret = _compute_group_stats(date_recs)
+        dq_cnt, dq_win, dq_ret = _compute_group_stats(
+            [
+                r
+                for r in date_recs
+                if r.is_statistically_submartingale and r.quant_score >= quant_score_threshold
+            ]
+        )
+        dh_cnt, dh_win, dh_ret = _compute_group_stats(
+            [
+                r
+                for r in date_recs
+                if (r.ai_verdict is not None or bool(r.ai_reasoning))
+                and r.final_composite_score >= quant_score_threshold
+                and r.ai_verdict != "BROKEN"
+            ]
+        )
+        db_cnt, db_win, db_ret = _compute_group_stats(
+            [r for r in date_recs if r.ai_verdict == "BROKEN"]
+        )
+        per_date_summary.append(
+            PerDateBacktestSummary(
+                eval_date=eval_date,
+                total_signals=d_total,
+                overall_win_rate=d_win,
+                mean_realized_log_return=d_ret,
+                quant_only_signals=dq_cnt,
+                quant_only_win_rate=dq_win,
+                quant_only_mean_log_return=dq_ret,
+                hybrid_signals=dh_cnt,
+                hybrid_win_rate=dh_win,
+                hybrid_mean_log_return=dh_ret,
+                broken_verdict_signals=db_cnt,
+                broken_verdict_win_rate=db_win,
+                broken_verdict_mean_log_return=db_ret,
+            )
+        )
+
+    return BacktestSummaryReport(
+        total_signals=total_signals,
+        overall_win_rate=overall_win_rate,
+        mean_realized_log_return=mean_realized_log_return,
+        strong_verdict_win_rate=s_win,
+        broken_verdict_win_rate=b_win,
+        quant_only_signals=q_count,
+        quant_only_win_rate=q_win,
+        quant_only_mean_log_return=q_ret,
+        hybrid_signals=h_count,
+        hybrid_win_rate=h_win,
+        hybrid_mean_log_return=h_ret,
+        strong_verdict_signals=s_count,
+        strong_verdict_mean_log_return=s_ret,
+        broken_verdict_signals=b_count,
+        broken_verdict_mean_log_return=b_ret,
+        records=record_list,
+        per_date_summary=per_date_summary,
+    )
+
+
+def _fetch_full_history_bundle(
+    ticker: str,
+    market: MarketType,
+    required_lookback_days: int,
+    earliest_needed_date: str,
+    cache_dir: Path,
+) -> StockRawBundle:
+    """Fetch multi-year adjusted price history once per ticker with dedicated backtest cache."""
+    cached = load_cached_bundle(ticker, cache_dir=cache_dir)
+    if cached is not None and cached.prices:
+        earliest_cached = min(p.date for p in cached.prices)
+        if earliest_cached <= earliest_needed_date:
+            return cached
+
+    fetcher = fetch_tw_stock if market == "TW" else fetch_us_stock
+    bundle = fetcher(
+        ticker=ticker,
+        lookback_days=required_lookback_days,
+        fetch_news=False,
+        use_cache=False,
+        cache_dir=cache_dir,
+    )
+    save_cached_bundle(bundle, cache_dir=cache_dir)
+    return bundle
+
+
+async def run_backtest_async(
+    config: BacktestConfig,
+    historical_bundles: Optional[Dict[str, StockRawBundle]] = None,
+    tavily_client: Any = None,
+    cache_dir: Optional[Path] = None,
+    reference_today: Optional[date] = None,
+    progress_callback: Optional[Callable[[float, str], None]] = None,
+) -> BacktestSummaryReport:
+    """Execute zero-lookahead point-in-time historical backtest across all evaluation dates."""
+
+    def _report_progress(pct: float, msg: str) -> None:
+        if progress_callback is not None:
+            progress_callback(max(0.0, min(1.0, pct)), msg)
+
+    if not config.tickers or not config.evaluation_dates:
+        _report_progress(1.0, "無有效回測標的或切點。")
+        return summarize_backtest_records([], quant_score_threshold=config.quant_score_threshold)
+
+    today = reference_today or date.today()
+    sorted_eval_dates = sorted(set(config.evaluation_dates))
+    earliest_t0 = date.fromisoformat(sorted_eval_dates[0])
+    earliest_needed_date = (earliest_t0 - timedelta(days=config.lookback_days)).isoformat()
+    required_lookback_days = max(
+        config.history_years * 365,
+        (today - earliest_t0).days + config.lookback_days + 30,
+    )
+    bt_cache_dir = cache_dir or (settings.CACHE_DIR / "backtest_history")
+
+    # Step 1: Load or fetch multi-year full adjusted history once per ticker
+    bundles_by_ticker: Dict[str, StockRawBundle] = {}
+    if historical_bundles is not None:
+        for ticker in config.tickers:
+            bundle = historical_bundles.get(ticker)
+            if bundle is None:
+                # Try case-insensitive match or stripped TW code fallback
+                for key, val in historical_bundles.items():
+                    if key.upper() == ticker.upper() or val.ticker.upper() == ticker.upper():
+                        bundle = val
+                        break
+            if bundle is not None:
+                bundles_by_ticker[bundle.ticker] = bundle
+    else:
+        total_tickers = len(config.tickers)
+        _report_progress(0.05, f"下載 {total_tickers} 檔 {config.market} 歷史還原權息資料（本地快取復用）...")
+        for idx, ticker in enumerate(config.tickers, start=1):
+            try:
+                bundle = await asyncio.to_thread(
+                    _fetch_full_history_bundle,
+                    ticker,
+                    config.market,
+                    required_lookback_days,
+                    earliest_needed_date,
+                    bt_cache_dir,
+                )
+                bundles_by_ticker[bundle.ticker] = bundle
+            except (InsufficientDataError, InvalidPriceDataError) as exc:
+                logger.warning("Skipping %s in backtest history fetch: %s", ticker, exc)
+            except Exception as exc:
+                logger.warning("Failed to fetch full history for %s: %s", ticker, exc)
+            _report_progress(
+                0.05 + 0.30 * (idx / total_tickers),
+                f"已載入歷史行情 {idx}/{total_tickers} ({ticker})",
+            )
+
+    if not bundles_by_ticker:
+        _report_progress(1.0, "無法取得有效歷史股價資料，回測結束。")
+        return summarize_backtest_records([], quant_score_threshold=config.quant_score_threshold)
+
+    # Step 2: Walk-forward evaluation at each historical cutoff T0
+    quant_cfg = QuantConfig(significance_level=config.significance_level)
+    all_records: List[BacktestTradeRecord] = []
+    total_dates = len(sorted_eval_dates)
+
+    for d_idx, eval_date in enumerate(sorted_eval_dates, start=1):
+        base_pct = 0.35 + 0.60 * ((d_idx - 1) / total_dates)
+        _report_progress(
+            base_pct,
+            f"執行歷史切點 T0={eval_date} ({d_idx}/{total_dates}) 時間切片與量化檢定...",
+        )
+
+        # Slice strictly at T0 and run Stage 2 quant_filter
+        sliced_items: List[tuple[HistoricalSliceResult, Any]] = []
+        for bundle in bundles_by_ticker.values():
+            slice_res = slice_historical_bundle(
+                full_bundle=bundle,
+                eval_date=eval_date,
+                holding_days=config.holding_days,
+                lookback_days=config.lookback_days,
+                reference_today=today,
+            )
+            if slice_res is None:
+                continue
+
+            try:
+                quant_res = evaluate_submartingale(slice_res.bundle, config=quant_cfg)
+            except InvalidPriceDataError as exc:
+                logger.warning("Quant check skipped for %s at %s: %s", bundle.ticker, eval_date, exc)
+                continue
+
+            sliced_items.append((slice_res, quant_res))
+
+        # Sort descending by quant_score so top candidates are prioritized for blind AI testing
+        sliced_items.sort(key=lambda pair: pair[1].quant_score, reverse=True)
+
+        # Determine which candidates undergo blind AI evaluation (to avoid wasting API quota)
+        ai_candidate_tickers: set[str] = set()
+        if config.enable_ai_blind_test:
+            qualifying = [
+                pair[1].ticker
+                for pair in sliced_items
+                if pair[1].quant_score >= config.quant_score_threshold
+                or pair[1].is_statistically_submartingale
+            ]
+            if config.top_n_per_date is not None:
+                qualifying = qualifying[: config.top_n_per_date]
+            ai_candidate_tickers = set(qualifying)
+
+        alias_counter = 0
+        for slice_res, quant_res in sliced_items:
+            ai_verdict: Optional[VerdictType] = None
+            ai_drift_score: Optional[int] = None
+            final_composite_score = float(quant_res.quant_score)
+            news_count = 0
+            news_snippets_preview: List[str] = []
+            news_audits: List[NewsAuditItem] = []
+            pit_fundamentals: Optional[PointInTimeFundamentals] = None
+            pillar_scores: Optional[PillarScoreBreakdown] = None
+            ai_reasoning = ""
+
+            if config.enable_ai_blind_test and quant_res.ticker in ai_candidate_tickers:
+                alias_counter += 1
+                alias = f"ASSET_{alias_counter:02d}"
+                _report_progress(
+                    base_pct + 0.60 * (0.5 / total_dates),
+                    f"T0={eval_date} 盲測基本面體檢與 AI 評估 {alias} (對應標的已遮罩)...",
+                )
+                try:
+                    pit_fundamentals = await asyncio.to_thread(
+                        fetch_point_in_time_fundamentals,
+                        slice_res.bundle.ticker,
+                        slice_res.bundle.market,
+                        eval_date,
+                        slice_res.bundle.prices,
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "Point-in-time fundamentals fetch failed for %s at %s: %s",
+                        slice_res.bundle.ticker,
+                        eval_date,
+                        exc,
+                    )
+                    pit_fundamentals = None
+
+                try:
+                    blind_news = await asyncio.to_thread(
+                        fetch_historical_blind_news,
+                        slice_res.bundle.ticker,
+                        slice_res.bundle.name,
+                        slice_res.bundle.market,
+                        eval_date,
+                        alias,
+                        DEFAULT_NEWS_LOOKBACK_DAYS,
+                        4,
+                        None,
+                        tavily_client,
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "Historical blind news failed for %s at %s; continuing with empty F_t: %s",
+                        slice_res.bundle.ticker,
+                        eval_date,
+                        exc,
+                    )
+                    blind_news = []
+
+                news_count = len(blind_news)
+                news_snippets_preview = list(blind_news)
+
+                if news_count == 0:
+                    # No-news neutral guardrail: skip LLM to avoid blind-guessing WEAK penalty
+                    ai_verdict = None
+                    ai_drift_score = None
+                    final_composite_score = float(quant_res.quant_score)
+                    ai_reasoning = (
+                        f"無新聞（中性維持量化分數）：歷史切點 {eval_date} 前 "
+                        f"{DEFAULT_NEWS_LOOKBACK_DAYS} 天內無有效公開新聞，跳過 AI 評分以免誤判為 WEAK。"
+                    )
+                else:
+                    # Re-sanitize all blind news snippets and enforce runtime zero-leakage guard before LLM
+                    sanitized_news = [
+                        anonymize_text(
+                            s,
+                            ticker=slice_res.bundle.ticker,
+                            name=slice_res.bundle.name,
+                            alias=alias,
+                            mask_prices=True,
+                        )
+                        for s in blind_news
+                    ]
+                    for s in sanitized_news:
+                        assert_no_entity_leakage(
+                            s,
+                            ticker=slice_res.bundle.ticker,
+                            name=slice_res.bundle.name,
+                            check_years=True,
+                        )
+                    news_snippets_preview = sanitized_news
+
+                    # De-identify absolute FCF dollar amount before passing into blind AI prompt
+                    blind_fundamentals = (
+                        pit_fundamentals.model_copy(update={"free_cash_flow_ttm": None})
+                        if pit_fundamentals is not None
+                        else None
+                    )
+                    blind_bundle = slice_res.bundle.model_copy(
+                        update={
+                            "ticker": alias,
+                            "name": f"目標公司 ({alias})",
+                            "news_snippets": sanitized_news,
+                            "fundamentals": blind_fundamentals,
+                        }
+                    )
+                    blind_quant = quant_res.model_copy(update={"ticker": alias})
+
+                    final_report = await evaluate_and_build_report(
+                        bundle=blind_bundle,
+                        quant=blind_quant,
+                    )
+                    # Pass all NewsAuditItem titles & extracted facts through the same anonymizer
+                    news_audits = [
+                        audit.model_copy(
+                            update={
+                                "title": anonymize_text(
+                                    audit.title,
+                                    ticker=slice_res.bundle.ticker,
+                                    name=slice_res.bundle.name,
+                                    alias=alias,
+                                    mask_prices=True,
+                                ),
+                                "extracted_facts": [
+                                    anonymize_text(
+                                        f,
+                                        ticker=slice_res.bundle.ticker,
+                                        name=slice_res.bundle.name,
+                                        alias=alias,
+                                        mask_prices=True,
+                                    )
+                                    for f in audit.extracted_facts
+                                ],
+                            }
+                        )
+                        for audit in final_report.ai_eval.news_audits
+                    ]
+                    pillar_scores = final_report.ai_eval.pillar_scores
+                    if is_fallback_evaluation(final_report.ai_eval):
+                        # Fallback guardrail: preserve pure quant_score and do not label as WEAK
+                        ai_verdict = None
+                        ai_drift_score = None
+                        final_composite_score = float(quant_res.quant_score)
+                        ai_reasoning = final_report.ai_eval.reasoning_summary
+                    else:
+                        ai_verdict = final_report.ai_eval.submartingale_verdict
+                        ai_drift_score = final_report.ai_eval.drift_continuation_score
+                        final_composite_score = final_report.final_composite_score
+                        ai_reasoning = final_report.ai_eval.reasoning_summary
+
+            all_records.append(
+                BacktestTradeRecord(
+                    eval_date=eval_date,
+                    exit_date=slice_res.exit_date,
+                    ticker=slice_res.bundle.ticker,
+                    name=slice_res.bundle.name,
+                    price_at_t0=slice_res.price_at_t0,
+                    price_at_t1=slice_res.price_at_t1,
+                    realized_log_return=slice_res.realized_log_return,
+                    is_winner=slice_res.is_winner,
+                    quant_score=quant_res.quant_score,
+                    is_statistically_submartingale=quant_res.is_statistically_submartingale,
+                    ai_verdict=ai_verdict,
+                    ai_drift_score=ai_drift_score,
+                    final_composite_score=final_composite_score,
+                    news_count=news_count,
+                    news_snippets_preview=news_snippets_preview,
+                    news_audits=news_audits,
+                    fundamentals=pit_fundamentals,
+                    pillar_scores=pillar_scores,
+                    ai_reasoning=ai_reasoning,
+                )
+            )
+
+    report = summarize_backtest_records(
+        all_records,
+        quant_score_threshold=config.quant_score_threshold,
+    )
+    _report_progress(1.0, f"回測完成！共評估 {report.total_signals} 筆歷史切點樣本。")
+    return report
+
+
+def run_backtest(
+    config: BacktestConfig,
+    historical_bundles: Optional[Dict[str, StockRawBundle]] = None,
+    tavily_client: Any = None,
+    cache_dir: Optional[Path] = None,
+    reference_today: Optional[date] = None,
+    progress_callback: Optional[Callable[[float, str], None]] = None,
+) -> BacktestSummaryReport:
+    """Synchronous entry point wrapping run_backtest_async."""
+    return asyncio.run(
+        run_backtest_async(
+            config=config,
+            historical_bundles=historical_bundles,
+            tavily_client=tavily_client,
+            cache_dir=cache_dir,
+            reference_today=reference_today,
+            progress_callback=progress_callback,
+        )
+    )
+
+
+def format_backtest_summary_table(report: BacktestSummaryReport) -> str:
+    """Render a clean CLI comparison table for Quant-Only vs Quant+AI Filter ablation results."""
+    lines = [
+        "=" * 78,
+        "Submartingale 零前視偏差歷史回測對照表 (Point-in-Time Backtest Report)",
+        "=" * 78,
+        f"{'分組 (Group)':<32} | {'樣本數':>6} | {'勝率 (Win%)':>11} | {'平均對數報酬':>12}",
+        "-" * 78,
+        f"{'全市場樣本 (All Evaluated)':<30} | {report.total_signals:>6d} | "
+        f"{report.overall_win_rate:>10.2%} | {report.mean_realized_log_return:>+11.2%}",
+        f"{'純量化基準組 (Quant-Only >=70)':<28} | {report.quant_only_signals:>6d} | "
+        f"{report.quant_only_win_rate:>10.2%} | {report.quant_only_mean_log_return:>+11.2%}",
+        f"{'量化+AI 混合組 (Quant + AI)':<29} | {report.hybrid_signals:>6d} | "
+        f"{report.hybrid_win_rate:>10.2%} | {report.hybrid_mean_log_return:>+11.2%}",
+        f"{'AI 判定 STRONG 子集合':<29} | {report.strong_verdict_signals:>6d} | "
+        f"{report.strong_verdict_win_rate:>10.2%} | {report.strong_verdict_mean_log_return:>+11.2%}",
+        f"{'AI 判定 BROKEN 避險攔截組':<27} | {report.broken_verdict_signals:>6d} | "
+        f"{report.broken_verdict_win_rate:>10.2%} | {report.broken_verdict_mean_log_return:>+11.2%}",
+        "=" * 78,
+    ]
+    if report.per_date_summary:
+        lines.append("各歷史切點 (T0) 表現明細：")
+        lines.append(
+            f"{'切點 T0':<12} | {'樣本':>4} | {'整體勝率':>8} | {'量化組勝率':>10} | "
+            f"{'混合組勝率':>10} | {'BROKEN數':>8} | {'平均報酬':>9}"
+        )
+        lines.append("-" * 78)
+        for item in report.per_date_summary:
+            lines.append(
+                f"{item.eval_date:<12} | {item.total_signals:>4d} | "
+                f"{item.overall_win_rate:>7.1%} | {item.quant_only_win_rate:>9.1%} | "
+                f"{item.hybrid_win_rate:>9.1%} | {item.broken_verdict_signals:>8d} | "
+                f"{item.mean_realized_log_return:>+8.2%}"
+            )
+        lines.append("=" * 78)
+    return "\n".join(lines)

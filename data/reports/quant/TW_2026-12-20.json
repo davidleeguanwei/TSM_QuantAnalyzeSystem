@@ -1,0 +1,33 @@
+[
+  {
+    "ticker": "2330.TW",
+    "market": "TW",
+    "asset_mode": "STOCK",
+    "sample_days": 242,
+    "annualized_log_return": 0.4269,
+    "annualized_volatility": 0.360434,
+    "ewma_volatility": 0.403907,
+    "t_statistic": 1.1996,
+    "p_value": 0.115731,
+    "hac_t_statistic": 1.1996,
+    "hac_p_value": 0.115731,
+    "fdr_q_value": 0.115731,
+    "sharpe_ratio": 1.1428,
+    "max_drawdown": -0.226306,
+    "tsm_z_score": 0.2411,
+    "mom_12_1m": 0.380029,
+    "mom_6_1m": -0.136842,
+    "trend_r_squared": 0.5584,
+    "downside_vol_spike_ratio": 1.3789,
+    "adv_20d": 78480168323.87,
+    "target_vol_weight": 0.0,
+    "market_regime": "SIDEWAYS",
+    "is_statistically_submartingale": false,
+    "quant_score": 45.43,
+    "rejection_reasons": [
+      "HAC 統計顯著性不足 (Newey-West t=1.20, p=0.1157 >= 0.05)",
+      "中期動能背離 (6-1M 超額動能 -13.7% <= 0%，疑似見頂反轉)"
+    ],
+    "judgment_summary": "❌ 未通過量化檢定（淘汰原因：HAC 統計顯著性不足 (Newey-West t=1.20, p=0.1157 >= 0.05)；中期動能背離 (6-1M 超額動能 -13.7% <= 0%，疑似見頂反轉)）。[個股 12-1M/6-1M 下鞅] 年化對數報酬 +42.7%｜EWMA 波動 40.4%｜HAC t=1.20 (p=0.1157｜FDR q=0.1157)｜多尺度 Z=+0.24｜趨勢 R²=+0.56｜下行波動比=1.38x｜MDD=-22.6%。"
+  }
+]

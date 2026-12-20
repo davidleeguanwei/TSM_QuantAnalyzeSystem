@@ -1,0 +1,8 @@
+project-includes = ["**/*.py"]
+project-excludes = [".venv/**", "**/__pycache__/**"]
+search-path = ["."]
+python-interpreter-path = "C:\\Python314\\python.exe"
+site-package-path = [
+  "C:\\Users\\david\\AppData\\Roaming\\Python\\Python314\\site-packages",
+  "C:\\Python314\\Lib\\site-packages",
+]

@@ -1,0 +1,31 @@
+# Core Data Validation & Configuration
+pydantic>=2.6.0
+pydantic-settings
+python-dotenv
+
+# Quantitative & Statistical Computing
+pandas
+numpy
+scipy
+statsmodels
+
+# Market Data Sources (TW / US)
+yfinance
+FinMind
+
+# Online Information Set (F_t) Retrieval
+tavily-python
+
+# AI Agent & LLM Abstraction
+langgraph
+litellm
+tenacity
+
+# Dashboard & Visualization
+streamlit
+plotly
+
+# HTTP Client & Testing
+httpx
+pytest
+pytest-asyncio

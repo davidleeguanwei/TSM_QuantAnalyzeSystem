@@ -1,0 +1,78 @@
+name: Daily Submartingale Market Scan (09:00 Taipei)
+
+on:
+  schedule:
+    # UTC 01:00 Mon-Fri = Taiwan (UTC+8) 09:00 Mon-Fri
+    - cron: '0 1 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      market:
+        description: 'Target market to scan (ALL = mixed US+TW daily_watchlist.txt)'
+        required: true
+        default: 'ALL'
+        type: choice
+        options:
+          - ALL
+          - US
+          - TW
+      asset_mode:
+        description: 'Quant asset mode (ETF or STOCK)'
+        required: true
+        default: 'ETF'
+        type: choice
+        options:
+          - ETF
+          - STOCK
+
+permissions:
+  contents: write
+
+jobs:
+  scan-and-notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run Daily Mixed Watchlist Scan & Telegram Notification
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+          FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
+          LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
+          APP_PUBLIC_URL: ${{ secrets.APP_PUBLIC_URL }}
+        run: |
+          MARKET="${{ inputs.market || 'ALL' }}"
+          MODE="${{ inputs.asset_mode || 'ETF' }}"
+          if [ "$MARKET" = "ALL" ]; then
+            WATCHLIST="configs/daily_watchlist.txt"
+          elif [ "$MARKET" = "US" ]; then
+            WATCHLIST="configs/us_watchlist.txt"
+          else
+            WATCHLIST="configs/tw_watchlist.txt"
+          fi
+          python runner.py --market "$MARKET" --watchlist "$WATCHLIST" --asset-mode "$MODE" --notify
+
+      - name: Sync Latest Reports for Streamlit Mobile Auto-Load
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/reports/ data/active_tranches.json || true
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(daily-scan): update daily screening reports"
+            git push
+          fi
