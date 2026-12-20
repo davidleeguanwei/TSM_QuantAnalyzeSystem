@@ -1,0 +1,81 @@
+name: Quarterly Top 100 Green/Yellow Portfolio Discovery
+
+on:
+  schedule:
+    # UTC 02:00 on Jan 1, Apr 1, Jul 1, Oct 1 = Taiwan (UTC+8) 10:00 on the 1st of every quarter
+    - cron: '0 2 1 1,4,7,10 *'
+  workflow_dispatch:
+    inputs:
+      eval_years:
+        description: 'Actual evaluation years (auto-fetches +1 warm-up year)'
+        required: true
+        default: '5'
+        type: choice
+        options:
+          - '3'
+          - '5'
+          - '7'
+      holding_days:
+        description: 'Holding days per tranche'
+        required: true
+        default: '21'
+        type: choice
+        options:
+          - '21'
+          - '42'
+          - '63'
+      notify:
+        description: 'Send Telegram summary after completion'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  discover-top100:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run Top 100 US & TW Green/Yellow Portfolio Discovery
+        env:
+          FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          APP_PUBLIC_URL: ${{ secrets.APP_PUBLIC_URL }}
+        run: |
+          EVAL_YEARS="${{ inputs.eval_years || '5' }}"
+          HOLD_DAYS="${{ inputs.holding_days || '21' }}"
+          NOTIFY_FLAG="--notify"
+          if [ "${{ inputs.notify }}" = "false" ]; then
+            NOTIFY_FLAG=""
+          fi
+          python engines/top100_discovery.py \
+            --eval-years "$EVAL_YEARS" \
+            --holding-days "$HOLD_DAYS" \
+            --max-single-weight 1.0 \
+            $NOTIFY_FLAG
+
+      - name: Commit Updated Top 100 Discovery Report
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/reports/top100_discovery_latest.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(discovery): update Top 100 green/yellow portfolio report"
+            git push
+          fi

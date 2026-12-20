@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -19,6 +20,7 @@ from engines.strict_walk_forward_backtest import (
     generate_markdown_report,
     run_strict_walk_forward_backtest,
 )
+from engines.top100_discovery import load_latest_discovery_report, run_full_top100_discovery
 from models.schemas import AssetModeType, FinalStockReport, MarketType, QuantCheckResult, StockRawBundle
 from services.cache import load_cached_bundle, save_cached_bundle
 from services.metrics_guide_ui import render_walk_forward_guide
@@ -273,6 +275,16 @@ def render_strict_walk_forward_tab() -> None:
     if "strict_wf_report" not in st.session_state:
         st.session_state["strict_wf_report"] = None
 
+    # Handle one-click injection from the Top-100 discovery panel BEFORE widgets instantiate
+    pending_apply = st.session_state.pop("_wf_apply_discovery", None)
+    if isinstance(pending_apply, dict):
+        p_key = pending_apply.get("preset_key")
+        p_text = pending_apply.get("tickers_text")
+        if p_key in PRESET_WATCHLISTS and isinstance(p_text, str) and p_text.strip():
+            st.session_state["wf_preset_choice"] = p_key
+            st.session_state[f"wf_tickers_{p_key}"] = p_text.strip()
+            st.toast(f"已帶入組合至「{p_key}」，可直接點擊上方藍色按鈕執行驗證！", icon="📥")
+
     with st.container(border=True):
         preset_choice = st.segmented_control(
             "選擇驗證軌道與預設標的池",
@@ -344,6 +356,7 @@ def render_strict_walk_forward_tab() -> None:
         )
 
     render_walk_forward_guide(key_prefix="tab2_wf_guide")
+    _render_top100_discovery_section()
 
     if run_wf_btn:
         tickers = parse_watchlist_text(wf_tickers_text)
@@ -619,3 +632,173 @@ def render_strict_walk_forward_tab() -> None:
         )
         with st.expander("展開閱讀完整 Markdown 驗證報表", expanded=False):
             st.markdown(md_text)
+
+
+def _is_cloud_environment() -> bool:
+    """Detect whether running on memory-constrained Streamlit Community Cloud (1 GB RAM)."""
+    if os.getenv("STREAMLIT_SHARING_MODE") or os.getenv("STREAMLIT_CLOUD"):
+        return True
+    return "/mount/src/" in Path(__file__).as_posix()
+
+
+def _render_top100_discovery_section() -> None:
+    """Render the zero-latency Top-100 US & TW Green/Yellow discovery report panel in Tab 2."""
+    report = load_latest_discovery_report()
+    gen_time = report.get("generated_at", "尚未產出") if isinstance(report, dict) else "尚未產出"
+    exp_title = f"🔎 百大權值股・綠燈／黃燈組合定期探勘報表（最新更新：{gen_time}）"
+
+    with st.expander(exp_title, expanded=False):
+        st.caption(
+            "以美股前 100 大與台股前 100 大上市權值股為樣本池，執行「一次性訊號預計算 + 向量化 Beam Search + "
+            "原引擎嚴格雙軌精確驗證」，篩出過去 5 年達 🟢 綠燈與 🟡 黃燈的重點組合清單。"
+            "（提醒：歷史多組合搜尋存在資料探勘偏差，請搭配『全百大無挑股基準』與跨產業分散原則判讀。）"
+        )
+
+        if not isinstance(report, dict) or not report.get("markets"):
+            st.info("目前尚未產出百大探勘報表。請在 GitHub Actions 執行「Quarterly Top 100 Discovery」或於本機點擊下方按鈕產出。")
+        else:
+            params = report.get("params", {})
+            st.caption(
+                f"📌 探勘參數：實際評估 **{params.get('eval_years', 5)} 年**（+1 年暖機）｜"
+                f"持有期 **{params.get('holding_days', 21)} 交易日**｜"
+                f"單檔上限 **{int(float(params.get('max_single_weight', 1.0)) * 100)}%**｜"
+                f"顯著水準 α = **{params.get('significance_level', 0.05)}**"
+            )
+
+            sub_us, sub_tw = st.tabs(["🇺🇸 美股前 100 大（綠燈／黃燈）", "🇹🇼 台股前 100 大（綠燈／黃燈）"])
+
+            for sub_tab, mkt_code, preset_key in [
+                (sub_us, "US", "US 反倖存者平衡個股 (軌道 B)"),
+                (sub_tw, "TW", "TW 反倖存者平衡個股 (軌道 B)"),
+            ]:
+                with sub_tab:
+                    m_data = report.get("markets", {}).get(mkt_code, {})
+                    if not m_data:
+                        st.warning(f"尚無 {mkt_code} 市場探勘資料。")
+                        continue
+
+                    pools = m_data.get("top_portfolios", [])
+                    greens = [p for p in pools if p.get("status") == "GREEN"]
+                    yellows = [p for p in pools if p.get("status") == "YELLOW"]
+                    baseline = m_data.get("baseline_all100", {})
+
+                    k1, k2, k3, k4 = st.columns(4)
+                    k1.metric("🟢 綠燈 / 🟡 黃燈", f"{len(greens)} 綠 / {len(yellows)} 黃")
+                    k2.metric(
+                        f"基準年化 ({m_data.get('benchmark_ticker', '')})",
+                        f"{float(m_data.get('benchmark_cagr', 0.0)):+.2%}",
+                        f"夏普 {float(m_data.get('benchmark_sharpe', 0.0)):.2f}",
+                        delta_color="off",
+                    )
+                    k3.metric(
+                        "全百大無挑股年化",
+                        f"{float(baseline.get('full_cagr', 0.0)):+.2%}",
+                        f"夏普 {float(baseline.get('sharpe', 0.0)):.2f}｜MDD {float(baseline.get('mdd', 0.0)):.1%}",
+                        delta_color="off",
+                    )
+                    k4.metric(
+                        "樣本池與評估組數",
+                        f"{m_data.get('loaded_tickers_count', 0)} 檔",
+                        f"評估 {int(m_data.get('subsets_evaluated', 0)):,} 組",
+                        delta_color="off",
+                    )
+
+                    src_label = m_data.get("universe_source", "")
+                    st.caption(
+                        f"評估區間：`{m_data.get('eval_start_date', '')}` ～ `{m_data.get('eval_end_date', '')}`｜"
+                        f"名單來源：`{src_label}`"
+                    )
+
+                    if not pools:
+                        st.warning("本期探勘未發現達 🟡 黃燈以上之投資組合。")
+                    else:
+                        rows = []
+                        for p in pools:
+                            badge = "🟢 綠燈" if p.get("status") == "GREEN" else "🟡 黃燈"
+                            rows.append(
+                                {
+                                    "燈號": badge,
+                                    "檔數": int(p.get("pool_size", 0)),
+                                    "標的組合清單": p.get("tickers_label", ""),
+                                    "全期淨年化": float(p.get("full_cagr", 0.0)),
+                                    "樣本內年化": float(p.get("is_cagr", 0.0)),
+                                    "樣本外年化": float(p.get("oos_cagr", 0.0)),
+                                    "OOS 淨報酬 p": float(p.get("oos_net_p", 1.0)),
+                                    "OOS 超額 p": float(p.get("oos_excess_p", 1.0)),
+                                    "策略夏普": float(p.get("sharpe", 0.0)),
+                                    "策略 MDD": float(p.get("mdd", 0.0)),
+                                    "交易次數": int(p.get("total_trades", 0)),
+                                }
+                            )
+                        df_disc = pd.DataFrame(rows)
+                        st.dataframe(
+                            df_disc.style.format(
+                                {
+                                    "全期淨年化": "{:+.2%}",
+                                    "樣本內年化": "{:+.2%}",
+                                    "樣本外年化": "{:+.2%}",
+                                    "OOS 淨報酬 p": "{:.4f}",
+                                    "OOS 超額 p": "{:.4f}",
+                                    "策略夏普": "{:.2f}",
+                                    "策略 MDD": "{:.2%}",
+                                }
+                            ),
+                            width="stretch",
+                            hide_index=True,
+                            alt=f"{mkt_code} 前 100 大嚴格雙軌綠燈與黃燈探勘排行表",
+                        )
+
+                        # One-click inject into Tab 2 Walk-Forward form above
+                        pick_options = [
+                            f"{'🟢' if p['status'] == 'GREEN' else '🟡'} ({p['pool_size']}檔 | 年化 {p['full_cagr']:+.1%} | 夏普 {p['sharpe']:.2f}) {p['tickers_label']}"
+                            for p in pools
+                        ]
+                        c_sel, c_btn = st.columns([3, 1], vertical_alignment="bottom")
+                        chosen_idx = c_sel.selectbox(
+                            "選擇任一探勘組合帶入上方嚴格雙軌驗證框",
+                            options=list(range(len(pick_options))),
+                            format_func=lambda idx: pick_options[idx],
+                            key=f"wf_disc_pick_{mkt_code}",
+                        )
+                        if c_btn.button(
+                            "📥 一鍵帶入驗證",
+                            width="stretch",
+                            key=f"wf_disc_apply_{mkt_code}",
+                        ):
+                            selected_pool = pools[chosen_idx]
+                            st.session_state["_wf_apply_discovery"] = {
+                                "preset_key": preset_key,
+                                "tickers_text": selected_pool.get("tickers_label", ""),
+                            }
+                            st.rerun()
+
+        st.divider()
+        st.markdown("**🔄 重新抓取當下最新前 100 大權值股並重算報表**")
+        if _is_cloud_environment():
+            st.info(
+                "偵測到目前位於 **Streamlit Cloud 免費雲端（1 GB RAM 限制）**，直接於網頁重算 200 檔易觸發記憶體不足。"
+                "請改用 **GitHub Actions（免費 7 GB RAM）** 每季自動重跑，或點下方按鈕隨時手動觸發 `Run workflow`（約 2 分鐘即自動更新本報表）："
+            )
+            st.link_button(
+                "🚀 前往 GitHub Actions 手動觸發最新百大探勘",
+                url="https://github.com/davidleeguanwei/TSM_QuantAnalyzeSystem/actions/workflows/quarterly_discovery.yml",
+                width="stretch",
+            )
+        else:
+            c_loc1, c_loc2 = st.columns([2.2, 1], vertical_alignment="center")
+            c_loc1.caption(
+                "目前為本機電腦環境（記憶體充裕），可直接重新抓取最新美股／台股前 100 大成分股與 6 年還原行情並更新報表（約需 1.5～2.5 分鐘）。"
+            )
+            if c_loc2.button("🖥️ 本機立即重算百大探勘", width="stretch", key="wf_disc_run_local"):
+                with st.spinner("正在抓取最新美股與台股前 100 大權值股並執行向量化探勘與精確驗證（約 2 分鐘）..."):
+                    try:
+                        run_full_top100_discovery(
+                            eval_years=5,
+                            holding_days=21,
+                            max_single_weight=1.0,
+                            allow_network=True,
+                        )
+                        st.success("✅ 最新百大權值股探勘報表已更新！")
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(f"百大探勘執行失敗：{exc}")

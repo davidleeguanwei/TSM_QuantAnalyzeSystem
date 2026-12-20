@@ -131,7 +131,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--max-single-weight",
         type=float,
         default=1.0,
-        help="Maximum suggested weight per ticker (default: 1.0 = 100%, range 0.05~1.0).",
+        help="Maximum suggested weight per ticker (default: 1.0 = 100%%, range 0.05~1.0).",
     )
     parser.add_argument(
         "--enable-ai",
