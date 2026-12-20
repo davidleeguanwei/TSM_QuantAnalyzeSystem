@@ -134,6 +134,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Maximum suggested weight per ticker (default: 1.0 = 100%, range 0.05~1.0).",
     )
     parser.add_argument(
+        "--enable-ai",
+        action="store_true",
+        help="Enable Stage 3 Tavily news & Gemini AI review on 7-gate winners (default: False = Pure Quant, zero AI quota).",
+    )
+    parser.add_argument(
         "--check-maturity",
         action="store_true",
         help="Only check open strategy tranches for holding-period maturity sell alerts.",
@@ -356,6 +361,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             asset_mode=args.asset_mode,  # type: ignore[arg-type]
             max_single_weight=args.max_single_weight,
             regime_state_out=regime_states,
+            enable_ai=args.enable_ai,
         )
         detected_regime = regime_states[0] if regime_states else None
 

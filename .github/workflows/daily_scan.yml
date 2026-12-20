@@ -24,6 +24,11 @@ on:
           - AUTO
           - ETF
           - STOCK
+      enable_ai:
+        description: 'Enable AI news & fundamentals review (default: false = Pure Quant)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -66,7 +71,11 @@ jobs:
           else
             WATCHLIST="configs/tw_watchlist.txt"
           fi
-          python runner.py --market "$MARKET" --watchlist "$WATCHLIST" --asset-mode "$MODE" --notify
+          AI_FLAG=""
+          if [ "${{ inputs.enable_ai }}" = "true" ]; then
+            AI_FLAG="--enable-ai"
+          fi
+          python runner.py --market "$MARKET" --watchlist "$WATCHLIST" --asset-mode "$MODE" $AI_FLAG --notify
 
       - name: Sync Latest Reports for Streamlit Mobile Auto-Load
         run: |

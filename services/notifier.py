@@ -31,12 +31,18 @@ def escape_telegram_markdown(text: str) -> str:
 
 
 def filter_alert_reports(reports: List[FinalStockReport]) -> List[FinalStockReport]:
-    """Keep only STRONG/MODERATE reports with final_composite_score >= 70."""
+    """Keep pure-quant 7-gate winners or STRONG/MODERATE AI reports with score >= 70."""
     qualified = [
         r
         for r in reports
-        if r.ai_eval.submartingale_verdict in ELIGIBLE_VERDICTS
-        and r.final_composite_score >= MIN_ALERT_SCORE
+        if (
+            r.ai_eval.reasoning_summary.startswith("純量化模式")
+            and r.quant.is_statistically_submartingale
+        )
+        or (
+            r.ai_eval.submartingale_verdict in ELIGIBLE_VERDICTS
+            and r.final_composite_score >= MIN_ALERT_SCORE
+        )
     ]
     qualified.sort(key=lambda r: r.final_composite_score, reverse=True)
     return qualified
@@ -105,19 +111,29 @@ def format_plain_report(
 
     for idx, r in enumerate(qualified):
         badge = _NUMBER_EMOJIS[idx] if idx < len(_NUMBER_EMOJIS) else f"{idx + 1}."
-        catalyst = r.ai_eval.fundamental_catalysts[0] if r.ai_eval.fundamental_catalysts else "尚無公開催化劑摘要"
-        risk = r.ai_eval.structural_risks[0] if r.ai_eval.structural_risks else "無顯著結構性風險"
         eff_w = (r.quant.target_vol_weight or 0.0) * scale
-        lines.extend(
-            [
-                f"{badge} {r.ticker} {r.name}｜總分：{r.final_composite_score:.2f}｜建議權重：{eff_w:.1%}",
-                f"   • 量化：年化對數報酬 {r.quant.annualized_log_return:.1%} | t-stat: {r.quant.t_statistic:.2f}",
-                f"   • AI評估：{r.ai_eval.submartingale_verdict} ({r.ai_eval.drift_continuation_score}/10分)",
-                f"   • 核心動能：{catalyst}",
-                f"   • 潛在風險：{risk}",
-                "",
-            ]
-        )
+        if r.ai_eval.reasoning_summary.startswith("純量化模式"):
+            z_val = r.quant.tsm_z_score if r.quant.tsm_z_score is not None else 0.0
+            lines.extend(
+                [
+                    f"{badge} {r.ticker} {r.name}｜量化分：{r.final_composite_score:.1f}｜建議權重：{eff_w:.1%}",
+                    f"   • 年化對數報酬 {r.quant.annualized_log_return:.1%} | HAC t: {r.quant.t_statistic:.2f} | 多尺度 Z: {z_val:+.2f} | MDD: {r.quant.max_drawdown:.1%}",
+                    "",
+                ]
+            )
+        else:
+            catalyst = r.ai_eval.fundamental_catalysts[0] if r.ai_eval.fundamental_catalysts else "尚無公開催化劑摘要"
+            risk = r.ai_eval.structural_risks[0] if r.ai_eval.structural_risks else "無顯著結構性風險"
+            lines.extend(
+                [
+                    f"{badge} {r.ticker} {r.name}｜總分：{r.final_composite_score:.2f}｜建議權重：{eff_w:.1%}",
+                    f"   • 量化：年化對數報酬 {r.quant.annualized_log_return:.1%} | t-stat: {r.quant.t_statistic:.2f}",
+                    f"   • AI評估：{r.ai_eval.submartingale_verdict} ({r.ai_eval.drift_continuation_score}/10分)",
+                    f"   • 核心動能：{catalyst}",
+                    f"   • 潛在風險：{risk}",
+                    "",
+                ]
+            )
 
     if link_url:
         lines.append(f"📱 點擊開啟網頁查看分析並紀錄投入：{link_url}")

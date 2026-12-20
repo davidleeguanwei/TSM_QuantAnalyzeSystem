@@ -1153,13 +1153,23 @@ def main() -> None:
                     format="%.3f",
                     key="live_p_value_limit",
                 )
-                top_n_for_ai = st.slider(
-                    "進入 AI 深度評估的 Top N 數量",
-                    min_value=3,
-                    max_value=20,
-                    value=10,
-                    step=1,
-                    key="live_top_n_for_ai",
+                enable_ai_live = st.toggle(
+                    "啟用 AI 基本面與新聞過審 (會呼叫 Tavily 與 Gemini API)",
+                    value=False,
+                    help="預設關閉（純量化模式：100% 依嚴格 7 大關下鞅濾網與波動定倉，不耗 AI/Tavily 額度）；勾選後才會對通過 7 關的 Top N 標的呼叫 AI 過審。",
+                    key="live_enable_ai",
+                )
+                top_n_for_ai = (
+                    st.slider(
+                        "進入 AI 深度評估的 Top N 數量",
+                        min_value=3,
+                        max_value=20,
+                        value=10,
+                        step=1,
+                        key="live_top_n_for_ai",
+                    )
+                    if enable_ai_live
+                    else 10
                 )
 
             with top_c3:
@@ -1231,6 +1241,7 @@ def main() -> None:
                                     enforce_fdr=enforce_fdr,
                                     regime_state_out=regime_states,
                                     max_single_weight=float(live_max_single_weight_pct) / 100.0,
+                                    enable_ai=enable_ai_live,
                                 )
                             )
                         if us_tickers:
@@ -1247,6 +1258,7 @@ def main() -> None:
                                     enforce_fdr=enforce_fdr,
                                     regime_state_out=regime_states,
                                     max_single_weight=float(live_max_single_weight_pct) / 100.0,
+                                    enable_ai=enable_ai_live,
                                 )
                             )
                         all_reports.sort(key=lambda r: r.final_composite_score, reverse=True)
@@ -1264,16 +1276,18 @@ def main() -> None:
                             enforce_fdr=enforce_fdr,
                             regime_state_out=regime_states,
                             max_single_weight=float(live_max_single_weight_pct) / 100.0,
+                            enable_ai=enable_ai_live,
                         )
 
                     st.session_state["reports"] = all_reports
                     st.session_state["quant_results"] = all_quant_results
                     st.session_state["scanned_count"] = len(tickers)
-                    st.session_state["report_source"] = f"線上即時掃描 ({market_code} / {asset_mode})"
+                    mode_tag = "量化+AI" if enable_ai_live else "純量化"
+                    st.session_state["report_source"] = f"線上即時掃描 ({market_code} / {asset_mode} / {mode_tag})"
                     st.session_state["regime_state"] = regime_states[0] if regime_states else None
                     st.session_state["asset_mode"] = asset_mode
                     st.success(
-                        f"掃描完成！共體檢 {len(all_quant_results)} 檔標的，產出 {len(all_reports)} 份通過初篩與 AI 評估報告。"
+                        f"掃描完成（{mode_tag}）！共體檢 {len(all_quant_results)} 檔標的，{len(all_reports)} 檔通過 7 大關下鞅檢定。"
                     )
                 except Exception as exc:
                     st.error(f"線上掃描發生錯誤：{exc}", title="掃描失敗")

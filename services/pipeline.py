@@ -22,6 +22,7 @@ from engines.regime_filter import (
 )
 from models.exceptions import InsufficientDataError, InvalidPriceDataError
 from models.schemas import (
+    AgentEvaluationResult,
     AssetModeType,
     FinalStockReport,
     MarketType,
@@ -188,6 +189,7 @@ async def run_screening_pipeline_async(
     enforce_fdr: bool = False,
     regime_state_out: Optional[List[MarketRegimeState]] = None,
     max_single_weight: float = 1.0,
+    enable_ai: bool = True,
 ) -> List[FinalStockReport]:
     """Execute the 3-step Submartingale funnel pipeline asynchronously.
 
@@ -318,6 +320,36 @@ async def run_screening_pipeline_async(
         _report_progress(1.0, "無標的通過量化 Submartingale 初篩，掃描完成。")
         return []
 
+    if not enable_ai:
+        final_reports = []
+        for quant_res in passed_quant:
+            bundle = bundles_by_ticker[quant_res.ticker]
+            pure_quant_eval = AgentEvaluationResult(
+                ticker=bundle.ticker,
+                drift_continuation_score=5,
+                fundamental_catalysts=[],
+                structural_risks=["純量化模式（未啟用 AI 過審，100% 依嚴格 7 大關下鞅濾網與波動定倉為準）"],
+                submartingale_verdict="MODERATE",
+                reasoning_summary="純量化模式：已通過全部 7 道下鞅統計濾網，未呼叫 Tavily 新聞與 Gemini AI 過審。",
+            )
+            final_reports.append(
+                FinalStockReport(
+                    ticker=bundle.ticker,
+                    name=bundle.name,
+                    market=bundle.market,
+                    quant=quant_res,
+                    ai_eval=pure_quant_eval,
+                    final_composite_score=round(quant_res.quant_score, 2),
+                    price_history=bundle.prices,
+                    fundamentals=bundle.fundamentals,
+                )
+            )
+        final_reports.sort(key=lambda r: r.final_composite_score, reverse=True)
+        if save_report:
+            save_reports(final_reports, market=market, reports_dir=reports_dir)
+        _report_progress(1.0, f"純量化掃描完成！共 {len(final_reports)} 檔通過 7 大關（未呼叫 AI）。")
+        return final_reports
+
     # Step 3: Enrich F_t news snippets and run Stage 3 AI evaluation only for Top N
     final_reports: List[FinalStockReport] = []
     n_top = len(top_candidates)
@@ -377,6 +409,7 @@ def run_screening_pipeline(
     enforce_fdr: bool = False,
     regime_state_out: Optional[List[MarketRegimeState]] = None,
     max_single_weight: float = 1.0,
+    enable_ai: bool = True,
 ) -> List[FinalStockReport]:
     """Synchronous entry point wrapping run_screening_pipeline_async."""
     return asyncio.run(
@@ -394,5 +427,6 @@ def run_screening_pipeline(
             enforce_fdr=enforce_fdr,
             regime_state_out=regime_state_out,
             max_single_weight=max_single_weight,
+            enable_ai=enable_ai,
         )
     )
