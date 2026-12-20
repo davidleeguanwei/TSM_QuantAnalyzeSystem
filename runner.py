@@ -130,8 +130,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--max-single-weight",
         type=float,
-        default=0.25,
-        help="Maximum suggested weight per ticker (default: 0.25, range 0.05~1.0).",
+        default=1.0,
+        help="Maximum suggested weight per ticker (default: 1.0 = 100%, range 0.05~1.0).",
     )
     parser.add_argument(
         "--check-maturity",

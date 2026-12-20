@@ -1169,9 +1169,9 @@ def main() -> None:
                     "單檔建議權重上限 (%)",
                     min_value=5,
                     max_value=100,
-                    value=25,
+                    value=100,
                     step=5,
-                    help="預設 25%（多檔分散風控）；若僅評估單一或少數標的，可依需求調高上限",
+                    help="預設 100%（多檔同日過關且加總超過大盤風險預算時仍會自動等比縮放）；若需強制分散可調低至 25%～50%",
                     key="live_max_single_weight_pct",
                 )
 

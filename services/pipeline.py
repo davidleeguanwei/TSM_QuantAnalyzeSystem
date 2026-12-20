@@ -187,7 +187,7 @@ async def run_screening_pipeline_async(
     enforce_liquidity_guard: bool = False,
     enforce_fdr: bool = False,
     regime_state_out: Optional[List[MarketRegimeState]] = None,
-    max_single_weight: float = 0.25,
+    max_single_weight: float = 1.0,
 ) -> List[FinalStockReport]:
     """Execute the 3-step Submartingale funnel pipeline asynchronously.
 
@@ -376,7 +376,7 @@ def run_screening_pipeline(
     enforce_liquidity_guard: bool = False,
     enforce_fdr: bool = False,
     regime_state_out: Optional[List[MarketRegimeState]] = None,
-    max_single_weight: float = 0.25,
+    max_single_weight: float = 1.0,
 ) -> List[FinalStockReport]:
     """Synchronous entry point wrapping run_screening_pipeline_async."""
     return asyncio.run(

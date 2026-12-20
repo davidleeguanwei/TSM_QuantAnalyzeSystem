@@ -330,9 +330,9 @@ def render_strict_walk_forward_tab() -> None:
             "單檔權重上限 (%)",
             min_value=5,
             max_value=100,
-            value=25,
+            value=100,
             step=5,
-            help="預設 25%（多檔分散風控）；若僅測試單一或少數標的擇時，可調高至 50%～100%",
+            help="預設 100%（多檔同日過關且加總超過新梯次配額上限時仍會自動等比縮放）；若需強制分散可調低至 25%～50%",
             key="wf_max_single_weight_pct",
         )
 
