@@ -13,7 +13,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "自動對應買進 2357.TW (華碩) 外部入金"
+    "note": "自動對應買進 2357.TW (華碩) 外部入金",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-587e6491",
@@ -29,7 +30,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "買入 2357.TW (華碩)，投入 NT$462,000（推算單價 230.8030，手續費 394.00、稅 0.00）"
+    "note": "買入 2357.TW (華碩)，投入 NT$462,000（推算單價 230.8030，手續費 394.00、稅 0.00）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-90610ff4",
@@ -45,7 +47,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "華碩股息"
+    "note": "華碩股息",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-634852bb",
@@ -61,7 +64,8 @@
     "tax": 2269.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "由總金額 753,687.00 ÷ 2000 股自動推算單價 378.3010（手續費 646.00、稅 2,269.00）"
+    "note": "由總金額 753,687.00 ÷ 2000 股自動推算單價 378.3010（手續費 646.00、稅 2,269.00）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-dcd75af3",
@@ -77,7 +81,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "買入 1565.TWO (精華)，投入 NT$300,000（推算單價 299.7440，手續費 256.00、稅 0.00"
+    "note": "買入 1565.TWO (精華)，投入 NT$300,000（推算單價 299.7440，手續費 256.00、稅 0.00",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-440ba6bc",
@@ -93,7 +98,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "精華股息"
+    "note": "精華股息",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-16b5e447",
@@ -109,7 +115,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "精華股息"
+    "note": "精華股息",
+    "strategy_tag": null
   },
   {
     "event_id": "auto-dep-ev-bb1ace67",
@@ -125,7 +132,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "自動補足買進 2357.TW (華碩) 不足資金（已先抵扣帳面餘額 NT$508,066）"
+    "note": "自動補足買進 2357.TW (華碩) 不足資金（已先抵扣帳面餘額 NT$508,066）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-bb1ace67",
@@ -141,7 +149,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "買入 2357.TW (華碩)，投入 NT$912,000（推算單價 227.8053，手續費 779.00、稅 0.00"
+    "note": "買入 2357.TW (華碩)，投入 NT$912,000（推算單價 227.8053，手續費 779.00、稅 0.00",
+    "strategy_tag": null
   },
   {
     "event_id": "auto-dep-ev-7d84e1bc",
@@ -157,7 +166,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "自動對應買進 1558.TW (伸興) 外部入金"
+    "note": "自動對應買進 1558.TW (伸興) 外部入金",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-7d84e1bc",
@@ -173,7 +183,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "買入伸興，投入 NT$848725 (單價 106，手續費 725.00、稅 0.00)"
+    "note": "買入伸興，投入 NT$848725 (單價 106，手續費 725.00、稅 0.00)",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-ffe9af6c",
@@ -189,7 +200,8 @@
     "tax": 4476.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "賣出華碩｜賣出 2357.TW (華碩)，實拿 NT$1,486,462（推算單價 373.0532，手續費 1,275.00、稅 4,476.00）"
+    "note": "賣出華碩｜賣出 2357.TW (華碩)，實拿 NT$1,486,462（推算單價 373.0532，手續費 1,275.00、稅 4,476.00）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-81d399a9",
@@ -205,7 +217,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "2357.TW (華碩) 現金股息入帳"
+    "note": "2357.TW (華碩) 現金股息入帳",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-54c66bb5",
@@ -221,7 +234,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 31.8078,
-    "note": "買入 BIG (Big Lots Inc.)，投入 NT$204,800（US$6,438.67，匯率 31.8078）（推算單價 6.4322，手續費 6.43、稅 0.00）"
+    "note": "買入 BIG (Big Lots Inc.)，投入 NT$204,800（US$6,438.67，匯率 31.8078）（推算單價 6.4322，手續費 6.43、稅 0.00）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-2e106892",
@@ -237,7 +251,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "1565.TWO (精華) 現金股息入帳"
+    "note": "1565.TWO (精華) 現金股息入帳",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-32fd10ee",
@@ -253,7 +268,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 32.1698,
-    "note": "買入 BIG (Big Lots Inc.)，投入 NT$139,200（US$4,327.04，匯率 32.1698）（推算單價 4.3227，手續費 4.32、稅 0.00 )"
+    "note": "買入 BIG (Big Lots Inc.)，投入 NT$139,200（US$4,327.04，匯率 32.1698）（推算單價 4.3227，手續費 4.32、稅 0.00 )",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-9684ee84",
@@ -269,7 +285,8 @@
     "tax": 2486.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "賣出 1558.TW (伸興)（由總金額 825,614.00 ÷ 8000 股自動推算單價 103.6010，手續費 708.00、稅 2,486.00）"
+    "note": "賣出 1558.TW (伸興)（由總金額 825,614.00 ÷ 8000 股自動推算單價 103.6010，手續費 708.00、稅 2,486.00）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-8392f900",
@@ -285,7 +302,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "買入 00929.TW (復華台灣科技優息)，投入 NT$2,019,995（推算單價 18.0203，手續費 1,725.00、稅 0.00）"
+    "note": "買入 00929.TW (復華台灣科技優息)，投入 NT$2,019,995（推算單價 18.0203，手續費 1,725.00、稅 0.00）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-4e73f02a",
@@ -301,7 +319,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "00929.TW (復華台灣科技優息) 現金股息入帳"
+    "note": "00929.TW (復華台灣科技優息) 現金股息入帳",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-d9506ad2",
@@ -317,7 +336,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "00929.TW (復華台灣科技優息) 現金股息入帳"
+    "note": "00929.TW (復華台灣科技優息) 現金股息入帳",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-0d3a7291",
@@ -333,7 +353,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "00929.TW (復華台灣科技優息) 現金股息入帳"
+    "note": "00929.TW (復華台灣科技優息) 現金股息入帳",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-cdeaebfa",
@@ -349,7 +370,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "00929.TW (復華台灣科技優息) 現金股息入帳"
+    "note": "00929.TW (復華台灣科技優息) 現金股息入帳",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-a59d2c9a",
@@ -365,7 +387,8 @@
     "tax": 533.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "賣出 1565.TWO (精華)，實拿 NT$177,028（推算單價 177.7120，手續費 151.00、稅 533.00）"
+    "note": "賣出 1565.TWO (精華)，實拿 NT$177,028（推算單價 177.7120，手續費 151.00、稅 533.00）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-831b75d5",
@@ -381,7 +404,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "00929.TW (復華台灣科技優息) 現金股息入帳，實領 NT$22,390"
+    "note": "00929.TW (復華台灣科技優息) 現金股息入帳，實領 NT$22,390",
+    "strategy_tag": null
   },
   {
     "event_id": "auto-dep-ev-d93bbe9a",
@@ -397,7 +421,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 32.3868,
-    "note": "自動補足買進 BIG 不足資金（已先抵扣帳面餘額 NT$283,515）"
+    "note": "自動補足買進 BIG 不足資金（已先抵扣帳面餘額 NT$283,515）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-d93bbe9a",
@@ -413,7 +438,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 32.3868,
-    "note": "買入 BIG，投入 NT$371,200（US$11,461.46，匯率 32.3868）（推算單價 1.1450，手續費 11.45、稅 0.00）"
+    "note": "買入 BIG，投入 NT$371,200（US$11,461.46，匯率 32.3868）（推算單價 1.1450，手續費 11.45、稅 0.00）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-8945fb9a",
@@ -429,7 +455,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "00929.TW (復華台灣科技優息) 現金股息入帳"
+    "note": "00929.TW (復華台灣科技優息) 現金股息入帳",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-f228651f",
@@ -445,7 +472,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "00929.TW (復華台灣科技優息) 現金股息入帳"
+    "note": "00929.TW (復華台灣科技優息) 現金股息入帳",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-50ca72ae",
@@ -461,7 +489,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "00929.TW (復華台灣科技優息) 現金股息入帳"
+    "note": "00929.TW (復華台灣科技優息) 現金股息入帳",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-ec05612b",
@@ -477,7 +506,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 31.923,
-    "note": "賣出 BIG，實拿 NT$168,137（US$5,266.95，匯率 31.9230）（推算單價 0.4394，手續費 5.27、稅 0.00）"
+    "note": "賣出 BIG，實拿 NT$168,137（US$5,266.95，匯率 31.9230）（推算單價 0.4394，手續費 5.27、稅 0.00）",
+    "strategy_tag": null
   },
   {
     "event_id": "auto-dep-ev-348d8156",
@@ -493,7 +523,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "自動補足買進 00929.TW (復華台灣科技優息) 不足資金（已先抵扣帳面餘額 NT$230,827）"
+    "note": "自動補足買進 00929.TW (復華台灣科技優息) 不足資金（已先抵扣帳面餘額 NT$230,827）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-348d8156",
@@ -509,7 +540,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "買入 00929.TW (復華台灣科技優息)，投入 NT$496,764（推算單價 19.0900，手續費 424.00、稅 0.00）"
+    "note": "買入 00929.TW (復華台灣科技優息)，投入 NT$496,764（推算單價 19.0900，手續費 424.00、稅 0.00）",
+    "strategy_tag": null
   },
   {
     "event_id": "auto-dep-ev-5c142195",
@@ -525,7 +557,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "自動對應買進 00929.TW (復華台灣科技優息) 外部入金"
+    "note": "自動對應買進 00929.TW (復華台灣科技優息) 外部入金",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-5c142195",
@@ -541,7 +574,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "買入 00929.TW (復華台灣科技優息)，投入 NT$93,930（推算單價 18.7700，手續費 80.00、稅 0.00）"
+    "note": "買入 00929.TW (復華台灣科技優息)，投入 NT$93,930（推算單價 18.7700，手續費 80.00、稅 0.00）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-00d13ede",
@@ -557,7 +591,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "00929.TW (復華台灣科技優息) 現金股息入帳"
+    "note": "00929.TW (復華台灣科技優息) 現金股息入帳",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-12c88d63",
@@ -573,7 +608,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "00929.TW (復華台灣科技優息) 現金股息入帳"
+    "note": "00929.TW (復華台灣科技優息) 現金股息入帳",
+    "strategy_tag": null
   },
   {
     "event_id": "auto-dep-ev-abfebc60",
@@ -589,7 +625,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 32.5053,
-    "note": "自動補足買進 CONY (YieldMax COIN Option Income Str) 不足資金（已先抵扣帳面餘額 NT$42,080）"
+    "note": "自動補足買進 CONY (YieldMax COIN Option Income Str) 不足資金（已先抵扣帳面餘額 NT$42,080）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-abfebc60",
@@ -605,7 +642,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 32.5053,
-    "note": "買入 CONY (YieldMax COIN Option Income Str)，投入 NT$280,353（US$8,624.84，匯率 32.5053）（依價格 165.60 推算 52.0303 股）"
+    "note": "買入 CONY (YieldMax COIN Option Income Str)，投入 NT$280,353（US$8,624.84，匯率 32.5053）（依價格 165.60 推算 52.0303 股）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-3783b200",
@@ -621,7 +659,8 @@
     "tax": 2542.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "賣出 00929.TW (復華台灣科技優息)，實拿 NT$2,538,250（推算單價 17.7830，手續費 2,174.00、稅 2,542.00）"
+    "note": "賣出 00929.TW (復華台灣科技優息)，實拿 NT$2,538,250（推算單價 17.7830，手續費 2,174.00、稅 2,542.00）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-687ee029",
@@ -637,7 +676,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 32.3228,
-    "note": "買入 CONY (YieldMax COIN Option Income Str)，投入 NT$2,386,742（US$73,840.82，匯率 32.3228）（依價格 184.00 推算 400.908 股）"
+    "note": "買入 CONY (YieldMax COIN Option Income Str)，投入 NT$2,386,742（US$73,840.82，匯率 32.3228）（依價格 184.00 推算 400.908 股）",
+    "strategy_tag": null
   },
   {
     "event_id": "auto-dep-ev-525caadf",
@@ -653,7 +693,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 32.466,
-    "note": "自動補足買進 CONY (YieldMax COIN Option Income Str) 不足資金（已先抵扣帳面餘額 NT$167,228）"
+    "note": "自動補足買進 CONY (YieldMax COIN Option Income Str) 不足資金（已先抵扣帳面餘額 NT$167,228）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-cb16107c",
@@ -669,7 +710,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "00929.TW (復華台灣科技優息) 現金股息入帳"
+    "note": "00929.TW (復華台灣科技優息) 現金股息入帳",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-525caadf",
@@ -685,7 +727,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 32.466,
-    "note": "買入 CONY (YieldMax COIN Option Income Str)，投入 NT$259,164（US$7,982.63，匯率 32.4660）（依價格 156.80 推算 50.8588 股）"
+    "note": "買入 CONY (YieldMax COIN Option Income Str)，投入 NT$259,164（US$7,982.63，匯率 32.4660）（依價格 156.80 推算 50.8588 股）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-f5b98643",
@@ -701,7 +744,8 @@
     "tax": 1812.08,
     "currency": "USD",
     "fx_rate_to_twd": 32.417,
-    "note": "CONY (YieldMax COIN Option Income Str) 現金股息入帳，實領 NT$137,065（稅後 US$4,228.18，稅前 US$6,040.26，反推預扣稅 30% US$1,812.08，匯率 32.4170）"
+    "note": "CONY (YieldMax COIN Option Income Str) 現金股息入帳，實領 NT$137,065（稅後 US$4,228.18，稅前 US$6,040.26，反推預扣稅 30% US$1,812.08，匯率 32.4170）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-db92710a",
@@ -717,7 +761,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "證券戶半年息"
+    "note": "證券戶半年息",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-2b5da4a0",
@@ -733,7 +778,8 @@
     "tax": 1252.28,
     "currency": "USD",
     "fx_rate_to_twd": 32.9524,
-    "note": "CONY (YieldMax COIN Option Income Str) 現金股息入帳，實領 NT$96,286（稅後 US$2,921.97，稅前 US$4,174.25，反推預扣稅 30% US$1,252.28，匯率 32.9524）"
+    "note": "CONY (YieldMax COIN Option Income Str) 現金股息入帳，實領 NT$96,286（稅後 US$2,921.97，稅前 US$4,174.25，反推預扣稅 30% US$1,252.28，匯率 32.9524）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-b29eda77",
@@ -749,7 +795,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 32.843,
-    "note": "買入 MSTY (YieldMax MSTR Option Income Str)，投入 NT$232,320（US$7,073.65，匯率 32.8430）（依價格 149.35 推算 47.3156 股）"
+    "note": "買入 MSTY (YieldMax MSTR Option Income Str)，投入 NT$232,320（US$7,073.65，匯率 32.8430）（依價格 149.35 推算 47.3156 股）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-9d7d7251",
@@ -765,7 +812,8 @@
     "tax": 1570.28,
     "currency": "USD",
     "fx_rate_to_twd": 32.8033,
-    "note": "CONY (YieldMax COIN Option Income Str) 現金股息入帳，實領 NT$120,191（稅後 US$3,663.99，稅前 US$5,234.27，反推預扣稅 30% US$1,570.28，匯率 32.8033）"
+    "note": "CONY (YieldMax COIN Option Income Str) 現金股息入帳，實領 NT$120,191（稅後 US$3,663.99，稅前 US$5,234.27，反推預扣稅 30% US$1,570.28，匯率 32.8033）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-a321cd2d",
@@ -781,7 +829,8 @@
     "tax": 151.88,
     "currency": "USD",
     "fx_rate_to_twd": 32.6933,
-    "note": "MSTY (YieldMax MSTR Option Income Str) 現金股息入帳，實領 NT$11,586（稅後 US$354.38，稅前 US$506.26，反推預扣稅 30% US$151.88，匯率 32.6933）"
+    "note": "MSTY (YieldMax MSTR Option Income Str) 現金股息入帳，實領 NT$11,586（稅後 US$354.38，稅前 US$506.26，反推預扣稅 30% US$151.88，匯率 32.6933）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-74962e86",
@@ -797,7 +846,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 32.905,
-    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$75,580（US$2,296.92，匯率 32.9050）（依價格 114.06 推算 20.1177 股）"
+    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$75,580（US$2,296.92，匯率 32.9050）（依價格 114.06 推算 20.1177 股）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "ev-1a4f5d93",
@@ -813,7 +863,8 @@
     "tax": 898.87,
     "currency": "USD",
     "fx_rate_to_twd": 32.8688,
-    "note": "CONY (YieldMax COIN Option Income Str) 現金股息入帳，實領 NT$68,938（稅後 US$2,097.37，稅前 US$2,996.24，反推預扣稅 30% US$898.87，匯率 32.8688）"
+    "note": "CONY (YieldMax COIN Option Income Str) 現金股息入帳，實領 NT$68,938（稅後 US$2,097.37，稅前 US$2,996.24，反推預扣稅 30% US$898.87，匯率 32.8688）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-c019d306",
@@ -829,7 +880,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 32.9063,
-    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$75,580（US$2,296.82，匯率 32.9063）（依價格 115.58 推算 19.8524 股）"
+    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$75,580（US$2,296.82，匯率 32.9063）（依價格 115.58 推算 19.8524 股）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "ev-955193ef",
@@ -845,7 +897,8 @@
     "tax": 103.46,
     "currency": "USD",
     "fx_rate_to_twd": 32.9564,
-    "note": "MSTY (YieldMax MSTR Option Income Str) 現金股息入帳，實領 NT$7,956（稅後 US$241.41，稅前 US$344.87，反推預扣稅 30% US$103.46，匯率 32.9564）"
+    "note": "MSTY (YieldMax MSTR Option Income Str) 現金股息入帳，實領 NT$7,956（稅後 US$241.41，稅前 US$344.87，反推預扣稅 30% US$103.46，匯率 32.9564）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-66ae8c24",
@@ -861,7 +914,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 33.1858,
-    "note": "賣出 CONY (YieldMax COIN Option Income Str)，實拿 NT$1,108,886（US$33,414.47，匯率 33.1858）（依價格 76.70 推算 436.088 股）"
+    "note": "賣出 CONY (YieldMax COIN Option Income Str)，實拿 NT$1,108,886（US$33,414.47，匯率 33.1858）（依價格 76.70 推算 436.088 股）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-ed4ac416",
@@ -877,7 +931,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 33.2391,
-    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$1,043,126（US$31,382.50，匯率 33.2391）（依價格 110.15 推算 284.622 股）"
+    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$1,043,126（US$31,382.50，匯率 33.2391）（依價格 110.15 推算 284.622 股）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "ev-688d6d3a",
@@ -893,7 +948,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 33.1625,
-    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$32,626（US$983.82，匯率 33.1625）（依價格 97.64 推算 10.0658 股）"
+    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$32,626（US$983.82，匯率 33.1625）（依價格 97.64 推算 10.0658 股）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "ev-c3d12d22",
@@ -909,7 +965,8 @@
     "tax": 0.11,
     "currency": "USD",
     "fx_rate_to_twd": 33.0807,
-    "note": "NVDA (NVIDIA Corporation) 現金股息入帳，實領 NT$8（稅後 US$0.24，稅前 US$0.35，反推預扣稅 30% US$0.11，匯率 33.0807）"
+    "note": "NVDA (NVIDIA Corporation) 現金股息入帳，實領 NT$8（稅後 US$0.24，稅前 US$0.35，反推預扣稅 30% US$0.11，匯率 33.0807）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "ev-9e435596",
@@ -925,7 +982,8 @@
     "tax": 132.46,
     "currency": "USD",
     "fx_rate_to_twd": 32.5881,
-    "note": "CONY (YieldMax COIN Option Income Str) 現金股息入帳，實領 NT$10,072（稅後 US$309.07，稅前 US$441.53，反推預扣稅 30% US$132.46，匯率 32.5881）"
+    "note": "CONY (YieldMax COIN Option Income Str) 現金股息入帳，實領 NT$10,072（稅後 US$309.07，稅前 US$441.53，反推預扣稅 30% US$132.46，匯率 32.5881）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-7780ceab",
@@ -941,7 +999,8 @@
     "tax": 100.45,
     "currency": "USD",
     "fx_rate_to_twd": 32.3568,
-    "note": "MSTY (YieldMax MSTR Option Income Str) 現金股息入帳，實領 NT$7,584（稅後 US$234.39，稅前 US$334.84，反推預扣稅 30% US$100.45，匯率 32.3568）"
+    "note": "MSTY (YieldMax MSTR Option Income Str) 現金股息入帳，實領 NT$7,584（稅後 US$234.39，稅前 US$334.84，反推預扣稅 30% US$100.45，匯率 32.3568）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-600dd78e",
@@ -957,7 +1016,8 @@
     "tax": 201.26,
     "currency": "USD",
     "fx_rate_to_twd": 29.16,
-    "note": "CONY (YieldMax COIN Option Income Str) 現金股息入帳，實領 NT$13,694（稅後 US$469.62，稅前 US$670.88，反推預扣稅 30% US$201.26，匯率 29.1600）"
+    "note": "CONY (YieldMax COIN Option Income Str) 現金股息入帳，實領 NT$13,694（稅後 US$469.62，稅前 US$670.88，反推預扣稅 30% US$201.26，匯率 29.1600）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-2a7fa5ef",
@@ -973,7 +1033,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 29.16,
-    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$37,564（US$1,288.20，匯率 29.1600）（依價格 113.54 推算 11.3344 股）"
+    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$37,564（US$1,288.20，匯率 29.1600）（依價格 113.54 推算 11.3344 股）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "ev-66f77114",
@@ -989,7 +1050,8 @@
     "tax": 177.88,
     "currency": "USD",
     "fx_rate_to_twd": 30.3931,
-    "note": "MSTY (YieldMax MSTR Option Income Str) 現金股息入帳，實領 NT$12,615（稅後 US$415.06，稅前 US$592.94，反推預扣稅 30% US$177.88，匯率 30.3931）"
+    "note": "MSTY (YieldMax MSTR Option Income Str) 現金股息入帳，實領 NT$12,615（稅後 US$415.06，稅前 US$592.94，反推預扣稅 30% US$177.88，匯率 30.3931）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-00be2a15",
@@ -1005,7 +1067,8 @@
     "tax": 220.03,
     "currency": "USD",
     "fx_rate_to_twd": 29.942,
-    "note": "CONY (YieldMax COIN Option Income Str) 現金股息入帳，實領 NT$15,372（稅後 US$513.39，稅前 US$733.42，反推預扣稅 30% US$220.03，匯率 29.9420）"
+    "note": "CONY (YieldMax COIN Option Income Str) 現金股息入帳，實領 NT$15,372（稅後 US$513.39，稅前 US$733.42，反推預扣稅 30% US$220.03，匯率 29.9420）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-f836bdad",
@@ -1021,7 +1084,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 29.9453,
-    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$38,552（US$1,287.41，匯率 29.9453）（依價格 141.72 推算 9.07511 股）"
+    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$38,552（US$1,287.41，匯率 29.9453）（依價格 141.72 推算 9.07511 股）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "ev-c7bc4bca",
@@ -1037,7 +1101,8 @@
     "tax": 110.31,
     "currency": "USD",
     "fx_rate_to_twd": 29.9138,
-    "note": "MSTY (YieldMax MSTR Option Income Str) 現金股息入帳，實領 NT$7,699（稅後 US$257.37，稅前 US$367.68，反推預扣稅 30% US$110.31，匯率 29.9138）"
+    "note": "MSTY (YieldMax MSTR Option Income Str) 現金股息入帳，實領 NT$7,699（稅後 US$257.37，稅前 US$367.68，反推預扣稅 30% US$110.31，匯率 29.9138）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-99714dba",
@@ -1053,7 +1118,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "證券戶半年息"
+    "note": "證券戶半年息",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-bf6df35c",
@@ -1069,7 +1135,8 @@
     "tax": 160.14,
     "currency": "USD",
     "fx_rate_to_twd": 29.2259,
-    "note": "CONY (YieldMax COIN Option Income Str) 現金股息入帳，實領 NT$10,921（稅後 US$373.68，稅前 US$533.82，反推預扣稅 30% US$160.14，匯率 29.2259）"
+    "note": "CONY (YieldMax COIN Option Income Str) 現金股息入帳，實領 NT$10,921（稅後 US$373.68，稅前 US$533.82，反推預扣稅 30% US$160.14，匯率 29.2259）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-eab47090",
@@ -1085,7 +1152,8 @@
     "tax": 1.15,
     "currency": "USD",
     "fx_rate_to_twd": 29.1071,
-    "note": "NVDA (NVIDIA Corporation) 現金股息入帳，實領 NT$78（稅後 US$2.68，稅前 US$3.83，反推預扣稅 30% US$1.15，匯率 29.1071）"
+    "note": "NVDA (NVIDIA Corporation) 現金股息入帳，實領 NT$78（稅後 US$2.68，稅前 US$3.83，反推預扣稅 30% US$1.15，匯率 29.1071）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "ev-9f0afca4",
@@ -1101,7 +1169,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 29.1071,
-    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$69,694（US$2,394.40，匯率 29.1071）（依價格 162.88 推算 14.6857 股）"
+    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$69,694（US$2,394.40，匯率 29.1071）（依價格 162.88 推算 14.6857 股）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "ev-bde7a8cf",
@@ -1117,7 +1186,8 @@
     "tax": 92.84,
     "currency": "USD",
     "fx_rate_to_twd": 29.2056,
-    "note": "MSTY (YieldMax MSTR Option Income Str) 現金股息入帳，實領 NT$6,327（稅後 US$216.64，稅前 US$309.48，反推預扣稅 30% US$92.84，匯率 29.2056）"
+    "note": "MSTY (YieldMax MSTR Option Income Str) 現金股息入帳，實領 NT$6,327（稅後 US$216.64，稅前 US$309.48，反推預扣稅 30% US$92.84，匯率 29.2056）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-86bafd2b",
@@ -1133,7 +1203,8 @@
     "tax": 238.43,
     "currency": "USD",
     "fx_rate_to_twd": 29.6895,
-    "note": "CONY (YieldMax COIN Option Income Str) 現金股息入帳，實領 NT$16,517（稅後 US$556.32，稅前 US$794.75，反推預扣稅 30% US$238.43，匯率 29.6895）"
+    "note": "CONY (YieldMax COIN Option Income Str) 現金股息入帳，實領 NT$16,517（稅後 US$556.32，稅前 US$794.75，反推預扣稅 30% US$238.43，匯率 29.6895）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-5df14da1",
@@ -1149,7 +1220,8 @@
     "tax": 88.83,
     "currency": "USD",
     "fx_rate_to_twd": 29.8841,
-    "note": "MSTY (YieldMax MSTR Option Income Str) 現金股息入帳，實領 NT$6,194（稅後 US$207.27，稅前 US$296.10，反推預扣稅 30% US$88.83，匯率 29.8841）"
+    "note": "MSTY (YieldMax MSTR Option Income Str) 現金股息入帳，實領 NT$6,194（稅後 US$207.27，稅前 US$296.10，反推預扣稅 30% US$88.83，匯率 29.8841）",
+    "strategy_tag": null
   },
   {
     "event_id": "auto-dep-ev-c7b6e90e",
@@ -1165,7 +1237,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 29.9374,
-    "note": "自動補足買進 NVDA (NVIDIA Corporation) 不足資金（已先抵扣帳面餘額 NT$52,992）"
+    "note": "自動補足買進 NVDA (NVIDIA Corporation) 不足資金（已先抵扣帳面餘額 NT$52,992）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "ev-c7b6e90e",
@@ -1181,7 +1254,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 29.9374,
-    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$59,044（US$1,972.25，匯率 29.9374）（依價格 179.42 推算 10.9814 股）"
+    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$59,044（US$1,972.25，匯率 29.9374）（依價格 179.42 推算 10.9814 股）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "ev-9c1e4911",
@@ -1197,7 +1271,8 @@
     "tax": 103.15,
     "currency": "USD",
     "fx_rate_to_twd": 30.444,
-    "note": "CONY (YieldMax COIN Option Income Str) 現金股息入帳，實領 NT$7,327（稅後 US$240.67，稅前 US$343.82，反推預扣稅 30% US$103.15，匯率 30.4440）"
+    "note": "CONY (YieldMax COIN Option Income Str) 現金股息入帳，實領 NT$7,327（稅後 US$240.67，稅前 US$343.82，反推預扣稅 30% US$103.15，匯率 30.4440）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-1db6ebc4",
@@ -1213,7 +1288,8 @@
     "tax": 81.74,
     "currency": "USD",
     "fx_rate_to_twd": 30.6253,
-    "note": "MSTY (YieldMax MSTR Option Income Str) 現金股息入帳，實領 NT$5,841（稅後 US$190.72，稅前 US$272.46，反推預扣稅 30% US$81.74，匯率 30.6253）"
+    "note": "MSTY (YieldMax MSTR Option Income Str) 現金股息入帳，實領 NT$5,841（稅後 US$190.72，稅前 US$272.46，反推預扣稅 30% US$81.74，匯率 30.6253）",
+    "strategy_tag": null
   },
   {
     "event_id": "auto-dep-ev-b80c30dd",
@@ -1229,7 +1305,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 30.479,
-    "note": "自動補足買進 NVDA (NVIDIA Corporation) 不足資金（已先抵扣帳面餘額 NT$13,168）"
+    "note": "自動補足買進 NVDA (NVIDIA Corporation) 不足資金（已先抵扣帳面餘額 NT$13,168）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "ev-b80c30dd",
@@ -1245,7 +1322,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 30.479,
-    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$46,112（US$1,512.91，匯率 30.4790）（依價格 168.31 推算 8.97986 股）"
+    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$46,112（US$1,512.91，匯率 30.4790）（依價格 168.31 推算 8.97986 股）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "ev-a8a839ed",
@@ -1261,7 +1339,8 @@
     "tax": 135.56,
     "currency": "USD",
     "fx_rate_to_twd": 30.2177,
-    "note": "CONY (YieldMax COIN Option Income Str) 現金股息入帳，實領 NT$9,558（稅後 US$316.30，稅前 US$451.86，反推預扣稅 30% US$135.56，匯率 30.2177）"
+    "note": "CONY (YieldMax COIN Option Income Str) 現金股息入帳，實領 NT$9,558（稅後 US$316.30，稅前 US$451.86，反推預扣稅 30% US$135.56，匯率 30.2177）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-1ef6e6d4",
@@ -1277,7 +1356,8 @@
     "tax": 75.81,
     "currency": "USD",
     "fx_rate_to_twd": 30.4421,
-    "note": "MSTY (YieldMax MSTR Option Income Str) 現金股息入帳，實領 NT$5,385（稅後 US$176.89，稅前 US$252.70，反推預扣稅 30% US$75.81，匯率 30.4421）"
+    "note": "MSTY (YieldMax MSTR Option Income Str) 現金股息入帳，實領 NT$5,385（稅後 US$176.89，稅前 US$252.70，反推預扣稅 30% US$75.81，匯率 30.4421）",
+    "strategy_tag": null
   },
   {
     "event_id": "auto-dep-ev-6953e566",
@@ -1293,7 +1373,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 30.5105,
-    "note": "自動補足買進 NVDA (NVIDIA Corporation) 不足資金（已先抵扣帳面餘額 NT$14,943）"
+    "note": "自動補足買進 NVDA (NVIDIA Corporation) 不足資金（已先抵扣帳面餘額 NT$14,943）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "ev-6953e566",
@@ -1309,7 +1390,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 30.5105,
-    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$51,759（US$1,696.43，匯率 30.5105）（依價格 185.04 推算 9.15879 股）"
+    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$51,759（US$1,696.43，匯率 30.5105）（依價格 185.04 推算 9.15879 股）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "ev-4dceebe1",
@@ -1325,7 +1407,8 @@
     "tax": 1.26,
     "currency": "USD",
     "fx_rate_to_twd": 30.5367,
-    "note": "NVDA (NVIDIA Corporation) 現金股息入帳，實領 NT$90（稅後 US$2.95，稅前 US$4.21，反推預扣稅 30% US$1.26，匯率 30.5367）"
+    "note": "NVDA (NVIDIA Corporation) 現金股息入帳，實領 NT$90（稅後 US$2.95，稅前 US$4.21，反推預扣稅 30% US$1.26，匯率 30.5367）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "ev-3f0c0a23",
@@ -1341,7 +1424,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 30.6098,
-    "note": "賣出 CONY (YieldMax COIN Option Income Str)，實拿 NT$208,212（US$6,802.14，匯率 30.6098）（推算單價 100.5614，手續費 6.81、稅 0.00）"
+    "note": "賣出 CONY (YieldMax COIN Option Income Str)，實拿 NT$208,212（US$6,802.14，匯率 30.6098）（推算單價 100.5614，手續費 6.81、稅 0.00）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-c53eb252",
@@ -1357,7 +1441,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 30.6098,
-    "note": "賣出 MSTY (YieldMax MSTR Option Income Str)，實拿 NT$98,848（US$3,229.29，匯率 30.6098）（推算單價 68.3183，手續費 3.23、稅 0.00）"
+    "note": "賣出 MSTY (YieldMax MSTR Option Income Str)，實拿 NT$98,848（US$3,229.29，匯率 30.6098）（推算單價 68.3183，手續費 3.23、稅 0.00）",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-c97e1392",
@@ -1373,7 +1458,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 30.6119,
-    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$295,531（US$9,654.12，匯率 30.6119）（依價格 183.22 推算 52.6388 股）"
+    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$295,531（US$9,654.12，匯率 30.6119）（依價格 183.22 推算 52.6388 股）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "auto-dep-ev-4d993846",
@@ -1389,7 +1475,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 30.6219,
-    "note": "自動補足買進 NVDA (NVIDIA Corporation) 不足資金（已先抵扣帳面餘額 NT$11,619）"
+    "note": "自動補足買進 NVDA (NVIDIA Corporation) 不足資金（已先抵扣帳面餘額 NT$11,619）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "ev-4d993846",
@@ -1405,7 +1492,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 30.6219,
-    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$99,618（US$3,253.16，匯率 30.6219）（依價格 182.64 推算 17.7941 股）"
+    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$99,618（US$3,253.16，匯率 30.6219）（依價格 182.64 推算 17.7941 股）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "auto-dep-ev-4beb8ac5",
@@ -1421,7 +1509,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 30.8929,
-    "note": "自動對應買進 NVDA (NVIDIA Corporation) 外部入金"
+    "note": "自動對應買進 NVDA (NVIDIA Corporation) 外部入金",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "ev-4beb8ac5",
@@ -1437,7 +1526,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 30.8929,
-    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$36,947（US$1,195.97，匯率 30.8929）（依價格 188.08 推算 6.35251 股）"
+    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$36,947（US$1,195.97，匯率 30.8929）（依價格 188.08 推算 6.35251 股）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "auto-dep-ev-958c7fe4",
@@ -1453,7 +1543,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 31.274,
-    "note": "自動對應買進 NVDA (NVIDIA Corporation) 外部入金"
+    "note": "自動對應買進 NVDA (NVIDIA Corporation) 外部入金",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "ev-958c7fe4",
@@ -1469,7 +1560,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 31.274,
-    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$34,438（US$1,101.17，匯率 31.2740）（依價格 185.55 推算 5.9287 股）"
+    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$34,438（US$1,101.17，匯率 31.2740）（依價格 185.55 推算 5.9287 股）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "ev-f874acba",
@@ -1485,7 +1577,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "證券戶半年息"
+    "note": "證券戶半年息",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-123e4b4e",
@@ -1501,7 +1594,8 @@
     "tax": 1.52,
     "currency": "USD",
     "fx_rate_to_twd": 31.3587,
-    "note": "NVDA (NVIDIA Corporation) 現金股息入帳，實領 NT$111（稅後 US$3.54，稅前 US$5.06，反推預扣稅 30% US$1.52，匯率 31.3587）"
+    "note": "NVDA (NVIDIA Corporation) 現金股息入帳，實領 NT$111（稅後 US$3.54，稅前 US$5.06，反推預扣稅 30% US$1.52，匯率 31.3587）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "auto-dep-ev-bc65e400",
@@ -1517,7 +1611,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 31.4746,
-    "note": "自動補足買進 NVDA (NVIDIA Corporation) 不足資金（已先抵扣帳面餘額 NT$142）"
+    "note": "自動補足買進 NVDA (NVIDIA Corporation) 不足資金（已先抵扣帳面餘額 NT$142）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "ev-bc65e400",
@@ -1533,7 +1628,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 31.4746,
-    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$36,407（US$1,156.71，匯率 31.4746）（依價格 187.24 推算 6.17149 股）"
+    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$36,407（US$1,156.71，匯率 31.4746）（依價格 187.24 推算 6.17149 股）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "auto-dep-ev-44060227",
@@ -1549,7 +1645,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 31.6488,
-    "note": "自動對應買進 NVDA (NVIDIA Corporation) 外部入金"
+    "note": "自動對應買進 NVDA (NVIDIA Corporation) 外部入金",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "ev-44060227",
@@ -1565,7 +1662,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 31.6488,
-    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$38,731（US$1,223.77，匯率 31.6488）（依價格 185.41 推算 6.59379 股）"
+    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$38,731（US$1,223.77，匯率 31.6488）（依價格 185.41 推算 6.59379 股）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "auto-dep-ev-4a83f6b5",
@@ -1581,7 +1679,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 31.4787,
-    "note": "自動對應買進 NVDA (NVIDIA Corporation) 外部入金"
+    "note": "自動對應買進 NVDA (NVIDIA Corporation) 外部入金",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "ev-4a83f6b5",
@@ -1597,7 +1696,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 31.4787,
-    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$36,372（US$1,155.45，匯率 31.4787）（依價格 190.05 推算 6.07365 股）"
+    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$36,372（US$1,155.45，匯率 31.4787）（依價格 190.05 推算 6.07365 股）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "auto-dep-ev-7ef7fdc6",
@@ -1613,7 +1713,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 31.9059,
-    "note": "自動對應買進 NVDA (NVIDIA Corporation) 外部入金"
+    "note": "自動對應買進 NVDA (NVIDIA Corporation) 外部入金",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "ev-7ef7fdc6",
@@ -1629,7 +1730,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 31.9059,
-    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$34,493（US$1,081.09，匯率 31.9059）（依價格 177.82 推算 6.07359 股）"
+    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$34,493（US$1,081.09，匯率 31.9059）（依價格 177.82 推算 6.07359 股）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "auto-dep-ev-05703015",
@@ -1645,7 +1747,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 31.914,
-    "note": "自動對應買進 NVDA (NVIDIA Corporation) 外部入金"
+    "note": "自動對應買進 NVDA (NVIDIA Corporation) 外部入金",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "ev-05703015",
@@ -1661,7 +1764,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 31.914,
-    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$33,246（US$1,041.74，匯率 31.9140）（依價格 178.10 推算 5.84333 股）"
+    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$33,246（US$1,041.74，匯率 31.9140）（依價格 178.10 推算 5.84333 股）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "ev-5ec87dde",
@@ -1677,7 +1781,8 @@
     "tax": 1.62,
     "currency": "USD",
     "fx_rate_to_twd": 31.894,
-    "note": "NVDA (NVIDIA Corporation) 現金股息入帳，實領 NT$120（稅後 US$3.76，稅前 US$5.38，反推預扣稅 30% US$1.62，匯率 31.8940）"
+    "note": "NVDA (NVIDIA Corporation) 現金股息入帳，實領 NT$120（稅後 US$3.76，稅前 US$5.38，反推預扣稅 30% US$1.62，匯率 31.8940）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "ev-248e8d16",
@@ -1693,7 +1798,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "CONY退稅"
+    "note": "CONY退稅",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-b8fd91b6",
@@ -1709,7 +1815,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "MSTY退稅"
+    "note": "MSTY退稅",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-d879dc7f",
@@ -1725,7 +1832,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 31.4557,
-    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$178,793（US$5,683.96，匯率 31.4557）（依價格 213.17 推算 26.6373 股）"
+    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$178,793（US$5,683.96，匯率 31.4557）（依價格 213.17 推算 26.6373 股）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "auto-dep-ev-d85a6167",
@@ -1741,7 +1849,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 31.545,
-    "note": "自動補足買進 NVDA (NVIDIA Corporation) 不足資金（已先抵扣帳面餘額 NT$2,180）"
+    "note": "自動補足買進 NVDA (NVIDIA Corporation) 不足資金（已先抵扣帳面餘額 NT$2,180）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "ev-d85a6167",
@@ -1757,7 +1866,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 31.545,
-    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$50,317（US$1,595.09，匯率 31.5450）（依價格 207.83 推算 7.66731 股）"
+    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$50,317（US$1,595.09，匯率 31.5450）（依價格 207.83 推算 7.66731 股）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "auto-dep-ev-6fb7208e",
@@ -1773,7 +1883,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 31.6498,
-    "note": "自動對應買進 NVDA (NVIDIA Corporation) 外部入金"
+    "note": "自動對應買進 NVDA (NVIDIA Corporation) 外部入金",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "ev-6fb7208e",
@@ -1789,7 +1900,8 @@
     "tax": 0.0,
     "currency": "USD",
     "fx_rate_to_twd": 31.6498,
-    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$45,905（US$1,450.40，匯率 31.6498）（推算單價 37.7804，手續費 1.45、稅 0.00）"
+    "note": "買入 NVDA (NVIDIA Corporation)，投入 NT$45,905（US$1,450.40，匯率 31.6498）（推算單價 37.7804，手續費 1.45、稅 0.00）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "ev-4273aac9",
@@ -1805,7 +1917,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "證券戶半年息"
+    "note": "證券戶半年息",
+    "strategy_tag": null
   },
   {
     "event_id": "ev-c6955147",
@@ -1821,7 +1934,8 @@
     "tax": 43.28,
     "currency": "USD",
     "fx_rate_to_twd": 31.8948,
-    "note": "NVDA (NVIDIA Corporation) 現金股息入帳，實領 NT$3,221（稅後 US$100.99，稅前 US$144.27，反推預扣稅 30% US$43.28，匯率 31.8948）"
+    "note": "NVDA (NVIDIA Corporation) 現金股息入帳，實領 NT$3,221（稅後 US$100.99，稅前 US$144.27，反推預扣稅 30% US$43.28，匯率 31.8948）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "auto-dep-ev-a2958e34",
@@ -1837,7 +1951,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "自動補足買進 00919.TW (群益台灣精選高息) 不足資金（已先抵扣帳面餘額 NT$3,236）"
+    "note": "自動補足買進 00919.TW (群益台灣精選高息) 不足資金（已先抵扣帳面餘額 NT$3,236）",
+    "strategy_tag": "核心被動 DCA"
   },
   {
     "event_id": "ev-a2958e34",
@@ -1853,7 +1968,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "買入 00919.TW (群益台灣精選高息)，投入 NT$29,465（推算單價 29.4400，手續費 25.00、稅 0.00）"
+    "note": "買入 00919.TW (群益台灣精選高息)，投入 NT$29,465（推算單價 29.4400，手續費 25.00、稅 0.00）",
+    "strategy_tag": "核心被動 DCA"
   },
   {
     "event_id": "auto-dep-ev-17d3e26b",
@@ -1869,7 +1985,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "自動對應買進 00919.TW (群益台灣精選高息) 外部入金"
+    "note": "自動對應買進 00919.TW (群益台灣精選高息) 外部入金",
+    "strategy_tag": "核心被動 DCA"
   },
   {
     "event_id": "ev-17d3e26b",
@@ -1885,7 +2002,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "買入 00919.TW (群益台灣精選高息)，投入 NT$66,416（推算單價 33.1800，手續費 56.00、稅 0.00）"
+    "note": "買入 00919.TW (群益台灣精選高息)，投入 NT$66,416（推算單價 33.1800，手續費 56.00、稅 0.00）",
+    "strategy_tag": "核心被動 DCA"
   },
   {
     "event_id": "auto-dep-ev-47a487bb",
@@ -1901,7 +2019,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "自動對應買進 00919.TW (群益台灣精選高息) 外部入金"
+    "note": "自動對應買進 00919.TW (群益台灣精選高息) 外部入金",
+    "strategy_tag": "核心被動 DCA"
   },
   {
     "event_id": "ev-47a487bb",
@@ -1917,7 +2036,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "買入 00919.TW (群益台灣精選高息)，投入 NT$31,677（推算單價 31.6500，手續費 27.00、稅 0.00）"
+    "note": "買入 00919.TW (群益台灣精選高息)，投入 NT$31,677（推算單價 31.6500，手續費 27.00、稅 0.00）",
+    "strategy_tag": "核心被動 DCA"
   },
   {
     "event_id": "ev-b772de01",
@@ -1933,7 +2053,8 @@
     "tax": 43.82,
     "currency": "USD",
     "fx_rate_to_twd": 31.8483,
-    "note": "NVDA (NVIDIA Corporation) 現金股息入帳，實領 NT$3,257（稅後 US$102.27，稅前 US$146.09，反推預扣稅 30% US$43.82，匯率 31.8483）"
+    "note": "NVDA (NVIDIA Corporation) 現金股息入帳，實領 NT$3,257（稅後 US$102.27，稅前 US$146.09，反推預扣稅 30% US$43.82，匯率 31.8483）",
+    "strategy_tag": "既有長期部位"
   },
   {
     "event_id": "ev-b24c68ce",
@@ -1949,7 +2070,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "00919.TW (群益台灣精選高息) 現金股息入帳，實領 NT$3,290"
+    "note": "00919.TW (群益台灣精選高息) 現金股息入帳，實領 NT$3,290",
+    "strategy_tag": "核心被動 DCA"
   },
   {
     "event_id": "auto-dep-ev-cb4b8bc5",
@@ -1965,7 +2087,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "自動補足買進 00919.TW (群益台灣精選高息) 不足資金（已先抵扣帳面餘額 NT$6,547）"
+    "note": "自動補足買進 00919.TW (群益台灣精選高息) 不足資金（已先抵扣帳面餘額 NT$6,547）",
+    "strategy_tag": "核心被動 DCA"
   },
   {
     "event_id": "ev-cb4b8bc5",
@@ -1981,7 +2104,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "買入 00919.TW (群益台灣精選高息)，投入 NT$63,193（推算單價 31.5700，手續費 53.00、稅 0.00）"
+    "note": "買入 00919.TW (群益台灣精選高息)，投入 NT$63,193（推算單價 31.5700，手續費 53.00、稅 0.00）",
+    "strategy_tag": "核心被動 DCA"
   },
   {
     "event_id": "auto-dep-ev-e3bb87d8",
@@ -1997,7 +2121,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "自動對應買進 00919.TW (群益台灣精選高息) 外部入金"
+    "note": "自動對應買進 00919.TW (群益台灣精選高息) 外部入金",
+    "strategy_tag": "核心被動 DCA"
   },
   {
     "event_id": "ev-e3bb87d8",
@@ -2013,7 +2138,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "買入 00919.TW (群益台灣精選高息)，投入 NT$62,513（推算單價 31.2300，手續費 53.00、稅 0.00）"
+    "note": "買入 00919.TW (群益台灣精選高息)，投入 NT$62,513（推算單價 31.2300，手續費 53.00、稅 0.00）",
+    "strategy_tag": "核心被動 DCA"
   },
   {
     "event_id": "auto-dep-ev-408185ec",
@@ -2029,7 +2155,8 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "自動對應買進 00919.TW (群益台灣精選高息) 外部入金"
+    "note": "自動對應買進 00919.TW (群益台灣精選高息) 外部入金",
+    "strategy_tag": "核心被動 DCA"
   },
   {
     "event_id": "ev-408185ec",
@@ -2045,6 +2172,7 @@
     "tax": 0.0,
     "currency": "TWD",
     "fx_rate_to_twd": 1.0,
-    "note": "買入 00919.TW (群益台灣精選高息)，投入 NT$27,693（推算單價 27.6700，手續費 23.00、稅 0.00）"
+    "note": "買入 00919.TW (群益台灣精選高息)，投入 NT$27,693（推算單價 27.6700，手續費 23.00、稅 0.00）",
+    "strategy_tag": "核心被動 DCA"
   }
 ]
