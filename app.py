@@ -809,7 +809,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
             "等效簡單報酬率": float(np.exp(bt_report.mean_realized_log_return) - 1.0),
         },
         {
-            "分組": f"純量化基準組 (Quant-Only >= {meta.get('quant_threshold', 70.0):.0f})",
+            "分組": f"純量化基準組 (過 7 大關且 >= {meta.get('quant_threshold', 70.0):.0f})",
             "樣本數": bt_report.quant_only_signals,
             "勝率 (S_T1 > S_T0)": bt_report.quant_only_win_rate,
             "平均樣本外對數報酬": bt_report.quant_only_mean_log_return,
@@ -906,6 +906,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                 "T1 還原價": rec.price_at_t1,
                 "樣本外對數報酬": rec.realized_log_return,
                 "是否正報酬": "✅ 勝" if rec.is_winner else "❌ 負",
+                "通過 7 大關": "✅ 通過" if rec.is_statistically_submartingale else "❌ 未通過",
                 "量化分數": rec.quant_score,
                 "AI 讀到的新聞篇數": rec.news_count,
                 "AI 判定": verdict_display,
