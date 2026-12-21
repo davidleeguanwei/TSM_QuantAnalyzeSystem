@@ -718,7 +718,7 @@ def render_historical_portfolio_tab() -> None:
                             benchmark_ticker=benchmark_ticker or "VOO",
                             as_of_date=as_of_dt.isoformat(),
                             asset_names=known_names,
-                            allow_margin=allow_margin or (tag_arg != "ALL"),
+                            allow_margin=allow_margin,
                         )
                         st.session_state["hist_portfolio_report"] = report
                         st.session_state["hist_active_scope_label"] = selected_scope
@@ -728,7 +728,7 @@ def render_historical_portfolio_tab() -> None:
                         comp_rows: List[Dict[str, object]] = []
                         if tag_arg == "ALL" and len(present_tags) >= 2:
                             for t_lbl in present_tags:
-                                sub_evs = filter_events_by_strategy_tag(events, tag_filter=t_lbl, allow_margin=True)
+                                sub_evs = filter_events_by_strategy_tag(events, tag_filter=t_lbl, allow_margin=allow_margin)
                                 if not sub_evs:
                                     continue
                                 try:
@@ -738,7 +738,7 @@ def render_historical_portfolio_tab() -> None:
                                         benchmark_ticker=benchmark_ticker or "VOO",
                                         as_of_date=as_of_dt.isoformat(),
                                         asset_names=sub_names,
-                                        allow_margin=True,
+                                        allow_margin=allow_margin,
                                     )
                                     comp_rows.append(
                                         {

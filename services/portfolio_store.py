@@ -1003,9 +1003,10 @@ def filter_events_by_strategy_tag(
 ) -> List[HistoricalLedgerEvent]:
     """Filter ledger events by `strategy_tag` for isolated strategy-bucket analytics (in-memory only).
 
-    If a filtered bucket contains BUY events whose original DEPOSIT had a different or blank tag,
-    dynamically reconciles matching auto-deposits in memory so TWR/XIRR/MDD remain valid without
-    mutating the persisted ledger file.
+    If a filtered bucket contains BUY events whose original DEPOSIT had a different or blank tag
+    (causing a standalone cash shortfall), strips stale auto-deposits and reconciles exact matching
+    auto-deposits in memory (`allow_margin=False`) so standalone principal, ending value, TWR,
+    XIRR, and MDD are mathematically exact without mutating the persisted ledger file.
     """
     if not tag_filter or tag_filter == "ALL":
         return list(events)
@@ -1018,13 +1019,23 @@ def filter_events_by_strategy_tag(
     if not subset:
         return []
 
+    # If the ledger uses dynamic auto-deposits (or standalone cash is insufficient),
+    # strip stale auto-deposits (which may belong to another bucket's BUY) and reconcile
+    # exact standalone auto-deposits in memory so neither bucket has phantom cash or negative cash!
+    if any(_is_auto_deposit_event(ev) for ev in events):
+        non_auto = [ev for ev in subset if not _is_auto_deposit_event(ev)]
+        if non_auto:
+            try:
+                return reconcile_auto_deposits(non_auto, allow_margin=allow_margin)
+            except LedgerValidationError:
+                pass
+
     try:
-        return validate_ledger_events(subset, allow_margin=allow_margin)
+        return validate_ledger_events(subset, allow_margin=False)
     except LedgerValidationError:
-        # Strip stale auto-deposits and reconcile standalone cash shortfalls in memory
         non_auto = [ev for ev in subset if not _is_auto_deposit_event(ev)]
         try:
-            return reconcile_auto_deposits(non_auto, allow_margin=True)
+            return reconcile_auto_deposits(non_auto, allow_margin=allow_margin)
         except LedgerValidationError:
             return sort_ledger_events(subset)
 

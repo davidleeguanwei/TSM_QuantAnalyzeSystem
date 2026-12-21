@@ -98,3 +98,37 @@ def test_update_ledger_tags_and_csv_roundtrip(tmp_path: Path) -> None:
     cleared = update_ledger_notes({}, ledger_path=ledger, tag_updates={"ev-1": "未分類"})
     assert cleared[0].strategy_tag is None
     assert load_ledger(ledger)[0].strategy_tag is None
+
+
+def test_filter_reconciles_missing_deposits_when_only_buy_is_tagged() -> None:
+    """Regression test: user tags historical BUY events without tagging their old DEPOSIT events."""
+    events = [
+        HistoricalLedgerEvent(
+            event_id="dep-old",
+            date="2025-03-03",
+            event_type="DEPOSIT",
+            cash_amount=100000.0,
+            currency="TWD",
+            fx_rate_to_twd=1.0,
+            strategy_tag=None,  # Left untagged!
+        ),
+        HistoricalLedgerEvent(
+            event_id="buy-nvda",
+            date="2025-03-03",
+            event_type="BUY",
+            ticker="NVDA",
+            market="US",
+            shares=20.0,
+            price=120.0,
+            fee=2.4,
+            tax=0.0,
+            currency="USD",
+            fx_rate_to_twd=32.0,
+            strategy_tag="既有長期部位",
+        ),
+    ]
+    # Even if caller passes allow_margin=True, missing DEPOSIT must be reconciled instead of negative cash!
+    filtered = filter_events_by_strategy_tag(events, "既有長期部位", allow_margin=True)
+    deps = [e for e in filtered if e.event_type == "DEPOSIT"]
+    assert len(deps) == 1
+    assert abs(deps[0].cash_amount - (20.0 * 120.0 + 2.4)) < 1e-2
