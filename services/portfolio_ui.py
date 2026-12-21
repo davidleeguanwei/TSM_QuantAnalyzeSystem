@@ -515,6 +515,9 @@ def _render_ledger_management_section(events: List[HistoricalLedgerEvent], allow
                 df_ledger["strategy_tag"] = "未分類"
             else:
                 df_ledger["strategy_tag"] = df_ledger["strategy_tag"].fillna("").apply(lambda x: x.strip() or "未分類")
+            # Place strategy_tag BEFORE note so the strategy bucket is always clearly visible without clipping
+            ordered_cols = [c for c in df_ledger.columns if c not in ("strategy_tag", "note")] + ["strategy_tag", "note"]
+            df_ledger = df_ledger[ordered_cols]
             df_ledger.insert(0, "選取刪除", select_all_del)
 
             read_only_cols = [col for col in df_ledger.columns if col not in ("選取刪除", "note", "strategy_tag")]
@@ -524,7 +527,7 @@ def _render_ledger_management_section(events: List[HistoricalLedgerEvent], allow
                 hide_index=True,
                 disabled=read_only_cols,
                 column_config={
-                    "選取刪除": st.column_config.CheckboxColumn("刪除", help="勾選欲刪除的紀錄", default=False),
+                    "選取刪除": st.column_config.CheckboxColumn("刪除", help="勾選欲刪除的紀錄", default=False, width="small"),
                     "date": st.column_config.TextColumn("交易日期"),
                     "event_type": st.column_config.TextColumn("事件類型"),
                     "ticker": st.column_config.TextColumn("標的代號"),
@@ -541,9 +544,10 @@ def _render_ledger_management_section(events: List[HistoricalLedgerEvent], allow
                         "策略分組 (可編輯)",
                         options=all_tag_opts,
                         default="未分類",
+                        width="medium",
                         help="可直接切換此筆交易歸屬的策略分組（例如 核心被動 DCA / 主動下鞅策略）",
                     ),
-                    "note": st.column_config.TextColumn("備註 (可編輯)", width="large"),
+                    "note": st.column_config.TextColumn("備註 (可編輯)", width="medium"),
                 },
                 key=f"hp_ledger_editor_{len(events)}_{select_all_del}",
                 alt="個人真實歷史交易、出入金與領息帳本明細表（支援線上編輯策略分組、備註與多選刪除）",
