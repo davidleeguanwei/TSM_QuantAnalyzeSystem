@@ -35,6 +35,8 @@ PRESET_WATCHLISTS: Dict[str, tuple[MarketType, AssetModeType, Path]] = {
     "TW 核心 ETF (軌道 A)": ("TW", "ETF", BASE_DIR / "configs" / "tw_etf_watchlist.txt"),
     "US 反倖存者平衡個股 (軌道 B)": ("US", "STOCK", BASE_DIR / "configs" / "us_balanced_watchlist.txt"),
     "TW 反倖存者平衡個股 (軌道 B)": ("TW", "STOCK", BASE_DIR / "configs" / "tw_balanced_watchlist.txt"),
+    "US 前 100 大上市股 (軌道 B)": ("US", "STOCK", BASE_DIR / "configs" / "us_top100_watchlist.txt"),
+    "TW 前 100 大上市股 (軌道 B)": ("TW", "STOCK", BASE_DIR / "configs" / "tw_top100_watchlist.txt"),
 }
 
 REGIME_DISPLAY_LABELS: Dict[str, str] = {
