@@ -1,9 +1,9 @@
-name: Daily Submartingale Market Scan (09:00 Taipei)
+name: Daily Submartingale Market Scan (08:47 Taipei)
 
 on:
   schedule:
-    # UTC 01:00 Mon-Fri = Taiwan (UTC+8) 09:00 Mon-Fri
-    - cron: '0 1 * * 1-5'
+    # UTC 00:47 Mon-Fri = Taiwan (UTC+8) 08:47 Mon-Fri (off-peak minute to avoid GitHub :00 cron congestion)
+    - cron: '47 0 * * 1-5'
   workflow_dispatch:
     inputs:
       market:
