@@ -293,6 +293,7 @@ def render_strict_walk_forward_tab() -> None:
             "選擇驗證軌道與預設標的池",
             options=list(PRESET_WATCHLISTS.keys()),
             default="US 跨資產 ETF (軌道 A)",
+            help="軌道 A（ETF 模式）：動能不跳月（3M/6M/12M），台股賣出證交稅 0.1%。軌道 B（個股 STOCK 模式）：動能跳過近 1 個月（6-1M/12-1M）防短線反轉，台股賣出證交稅 0.3%。",
             key="wf_preset_choice",
         )
         preset_key = preset_choice or "US 跨資產 ETF (軌道 A)"
