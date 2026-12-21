@@ -63,6 +63,14 @@ CSV_COLUMNS: List[str] = [
     "currency",
     "fx_rate_to_twd",
     "note",
+    "strategy_tag",
+]
+
+DEFAULT_STRATEGY_TAGS: List[str] = [
+    "未分類",
+    "核心被動 DCA",
+    "主動下鞅策略",
+    "既有長期部位",
 ]
 
 
@@ -721,6 +729,7 @@ def _build_matching_deposit_for_buy(
         currency=buy_event.currency,
         fx_rate_to_twd=buy_event.fx_rate_to_twd,
         note=f"自動對應買進 {stock_label} 外部入金",
+        strategy_tag=buy_event.strategy_tag,
     )
 
 
@@ -839,6 +848,7 @@ def reconcile_auto_deposits(
                         currency=ev.currency,
                         fx_rate_to_twd=fx,
                         note=dep_note,
+                        strategy_tag=ev.strategy_tag,
                     )
                 )
                 cash_twd += shortfall_local * fx
@@ -963,18 +973,60 @@ def update_ledger_event(
 def update_ledger_notes(
     note_updates: Dict[str, Optional[str]],
     ledger_path: Path = DEFAULT_LEDGER_PATH,
+    tag_updates: Optional[Dict[str, Optional[str]]] = None,
 ) -> List[HistoricalLedgerEvent]:
-    """Batch-update `note` fields by `event_id` without altering accounting numbers."""
+    """Batch-update `note` and/or `strategy_tag` fields by `event_id` without altering accounting numbers."""
     existing = load_ledger(ledger_path=ledger_path)
+    tag_map = tag_updates or {}
     updated: List[HistoricalLedgerEvent] = []
     for ev in existing:
+        patch: Dict[str, Optional[str]] = {}
         if ev.event_id in note_updates:
             raw_note = note_updates[ev.event_id]
             cleaned = raw_note.strip() if isinstance(raw_note, str) else None
-            updated.append(ev.model_copy(update={"note": cleaned or None}))
-        else:
-            updated.append(ev)
+            patch["note"] = cleaned or None
+        if ev.event_id in tag_map:
+            raw_tag = tag_map[ev.event_id]
+            cleaned_tag = raw_tag.strip() if isinstance(raw_tag, str) else None
+            if cleaned_tag in (None, "", "未分類"):
+                patch["strategy_tag"] = None
+            else:
+                patch["strategy_tag"] = cleaned_tag
+        updated.append(ev.model_copy(update=patch) if patch else ev)
     return save_ledger(updated, ledger_path=ledger_path, validate=False)
+
+
+def filter_events_by_strategy_tag(
+    events: Sequence[HistoricalLedgerEvent],
+    tag_filter: str,
+    allow_margin: bool = False,
+) -> List[HistoricalLedgerEvent]:
+    """Filter ledger events by `strategy_tag` for isolated strategy-bucket analytics (in-memory only).
+
+    If a filtered bucket contains BUY events whose original DEPOSIT had a different or blank tag,
+    dynamically reconciles matching auto-deposits in memory so TWR/XIRR/MDD remain valid without
+    mutating the persisted ledger file.
+    """
+    if not tag_filter or tag_filter == "ALL":
+        return list(events)
+
+    if tag_filter == "未分類":
+        subset = [ev for ev in events if not (ev.strategy_tag or "").strip()]
+    else:
+        subset = [ev for ev in events if (ev.strategy_tag or "").strip() == tag_filter]
+
+    if not subset:
+        return []
+
+    try:
+        return validate_ledger_events(subset, allow_margin=allow_margin)
+    except LedgerValidationError:
+        # Strip stale auto-deposits and reconcile standalone cash shortfalls in memory
+        non_auto = [ev for ev in subset if not _is_auto_deposit_event(ev)]
+        try:
+            return reconcile_auto_deposits(non_auto, allow_margin=True)
+        except LedgerValidationError:
+            return sort_ledger_events(subset)
 
 
 def delete_ledger_event(
@@ -1138,6 +1190,11 @@ def import_ledger_from_csv(
             currency=currency_raw,  # type: ignore[arg-type]
             fx_rate_to_twd=1.0 if needs_fx_backfill else fx_val,
             note=(row.get("note") or "").strip() or None,
+            strategy_tag=(
+                None
+                if ((row.get("strategy_tag") or "").strip() in ("", "未分類"))
+                else (row.get("strategy_tag") or "").strip()
+            ),
         )
         enriched = enrich_event_market_data(
             event,

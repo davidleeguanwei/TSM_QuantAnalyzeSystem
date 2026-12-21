@@ -35,12 +35,14 @@ from services.metrics_guide_ui import (
 )
 from services.portfolio_store import (
     DEFAULT_LEDGER_PATH,
+    DEFAULT_STRATEGY_TAGS,
     BrokerFeeProfile,
     LedgerValidationError,
     add_ledger_event,
     apply_split_alignment,
     delete_ledger_events,
     export_ledger_to_csv,
+    filter_events_by_strategy_tag,
     generate_event_id,
     get_ledger_csv_template,
     load_ledger,
@@ -321,10 +323,25 @@ def _render_ledger_management_section(events: List[HistoricalLedgerEvent], allow
                     key="hp_ev_fx",
                 )
 
-                r4c1, r4c2, r4c3 = st.columns(3)
+                r4c1, r4c2, r4c3, r4c4 = st.columns([0.9, 0.9, 1.1, 1.1])
                 fee = r4c1.number_input("手續費 (當地幣別)", min_value=0.0, value=0.0, step=1.0, key="hp_ev_fee")
                 tax = r4c2.number_input("稅負 (當地幣別)", min_value=0.0, value=0.0, step=1.0, key="hp_ev_tax")
-                note = r4c3.text_input("備註", placeholder="例如：薪資入金 / 定期買進", key="hp_ev_note")
+                existing_custom_tags = sorted(
+                    {
+                        (ev.strategy_tag or "").strip()
+                        for ev in events
+                        if (ev.strategy_tag or "").strip() and (ev.strategy_tag or "").strip() not in DEFAULT_STRATEGY_TAGS
+                    }
+                )
+                tag_choices = DEFAULT_STRATEGY_TAGS + existing_custom_tags
+                strategy_tag_sel = r4c3.selectbox(
+                    "🏷️ 策略分組標籤",
+                    options=tag_choices,
+                    index=0,
+                    help="用來區分『核心被動 DCA』與『主動下鞅策略』等不同帳戶策略，日後可在下方一鍵分組對比績效（免刪紀錄）。",
+                    key="hp_ev_strategy_tag",
+                )
+                note = r4c4.text_input("備註", placeholder="例如：薪資入金 / 定期買進", key="hp_ev_note")
 
                 opt_c1, opt_c2 = st.columns(2)
                 auto_fill_mkt = opt_c1.checkbox("單價/匯率留空時自動回溯歷史收盤與匯率", value=True, key="hp_auto_mkt")
@@ -375,6 +392,7 @@ def _render_ledger_management_section(events: List[HistoricalLedgerEvent], allow
                             currency=currency,
                             fx_rate_to_twd=float(fx_rate),
                             note=note.strip() or None,
+                            strategy_tag=None if strategy_tag_sel == "未分類" else strategy_tag_sel,
                         )
                         events = add_ledger_event(
                             new_ev,
@@ -483,13 +501,23 @@ def _render_ledger_management_section(events: List[HistoricalLedgerEvent], allow
             hdr_c1, hdr_c2 = st.columns([2.2, 1.0], vertical_alignment="center")
             hdr_c1.markdown("##### 📋 歷史帳本明細表")
             select_all_del = hdr_c2.checkbox("☑️ 全選所有紀錄以供刪除", value=False, key="hp_select_all_del")
-            st.caption("可直接雙擊「備註 (note)」欄位任意修改文字後點擊儲存；或勾選左側「刪除」方框多選／全選後刪除。")
+            st.caption("可直接雙擊「策略分組」或「備註」欄位修改後點擊儲存；或勾選左側「刪除」方框多選／全選後刪除。")
 
+            all_tag_opts = list(
+                dict.fromkeys(
+                    DEFAULT_STRATEGY_TAGS
+                    + [(ev.strategy_tag or "").strip() for ev in events if (ev.strategy_tag or "").strip()]
+                )
+            )
             df_ledger = pd.DataFrame([ev.model_dump() for ev in events]).drop(columns=["event_id"], errors="ignore")
             df_ledger["note"] = df_ledger["note"].fillna("")
+            if "strategy_tag" not in df_ledger.columns:
+                df_ledger["strategy_tag"] = "未分類"
+            else:
+                df_ledger["strategy_tag"] = df_ledger["strategy_tag"].fillna("").apply(lambda x: x.strip() or "未分類")
             df_ledger.insert(0, "選取刪除", select_all_del)
 
-            read_only_cols = [col for col in df_ledger.columns if col not in ("選取刪除", "note")]
+            read_only_cols = [col for col in df_ledger.columns if col not in ("選取刪除", "note", "strategy_tag")]
             edited_df = st.data_editor(
                 df_ledger,
                 width="stretch",
@@ -509,14 +537,21 @@ def _render_ledger_management_section(events: List[HistoricalLedgerEvent], allow
                     "tax": st.column_config.NumberColumn("稅負", format="%,.2f"),
                     "currency": st.column_config.TextColumn("幣別"),
                     "fx_rate_to_twd": st.column_config.NumberColumn("對台幣匯率", format="%.4f"),
+                    "strategy_tag": st.column_config.SelectboxColumn(
+                        "策略分組 (可編輯)",
+                        options=all_tag_opts,
+                        default="未分類",
+                        help="可直接切換此筆交易歸屬的策略分組（例如 核心被動 DCA / 主動下鞅策略）",
+                    ),
                     "note": st.column_config.TextColumn("備註 (可編輯)", width="large"),
                 },
                 key=f"hp_ledger_editor_{len(events)}_{select_all_del}",
-                alt="個人真實歷史交易、出入金與領息帳本明細表（支援線上編輯備註與多選刪除）",
+                alt="個人真實歷史交易、出入金與領息帳本明細表（支援線上編輯策略分組、備註與多選刪除）",
             )
 
-            # Detect modified notes and selected rows for deletion
+            # Detect modified notes, modified strategy tags, and selected rows for deletion
             note_changes: Dict[str, Optional[str]] = {}
+            tag_changes: Dict[str, Optional[str]] = {}
             selected_ids: List[str] = []
             for idx, ev in enumerate(events):
                 if idx >= len(edited_df):
@@ -530,16 +565,29 @@ def _render_ledger_management_section(events: List[HistoricalLedgerEvent], allow
                 if new_note != old_note:
                     note_changes[ev.event_id] = new_note or None
 
-            act_c1, act_c2, act_c3 = st.columns([1.15, 1.15, 1.0])
+                new_tag_raw = row_data["strategy_tag"]
+                new_tag = str(new_tag_raw).strip() if pd.notna(new_tag_raw) else "未分類"
+                old_tag = (ev.strategy_tag or "").strip() or "未分類"
+                if new_tag != old_tag:
+                    tag_changes[ev.event_id] = None if new_tag == "未分類" else new_tag
+
+            total_meta_changes = len(set(note_changes.keys()) | set(tag_changes.keys()))
+            act_c1, act_c2, act_c3 = st.columns([1.2, 1.15, 1.0])
             if act_c1.button(
-                f"💾 儲存備註變更 ({len(note_changes)} 筆已修改)",
-                type="primary" if note_changes else "secondary",
+                f"💾 儲存備註／分組變更 ({total_meta_changes} 筆已修改)",
+                type="primary" if total_meta_changes else "secondary",
                 width="stretch",
-                disabled=(len(note_changes) == 0),
+                disabled=(total_meta_changes == 0),
                 key="hp_save_notes_btn",
             ):
-                events = update_ledger_notes(note_changes, ledger_path=DEFAULT_LEDGER_PATH)
-                st.success(f"已更新 {len(note_changes)} 筆歷史紀錄的備註內容。")
+                events = update_ledger_notes(
+                    note_changes,
+                    ledger_path=DEFAULT_LEDGER_PATH,
+                    tag_updates=tag_changes,
+                )
+                st.session_state["hist_portfolio_report"] = None
+                st.session_state["hist_strategy_comparison"] = None
+                st.success(f"已更新 {total_meta_changes} 筆歷史紀錄的備註／策略分組！")
                 st.rerun()
 
             if act_c2.button(
@@ -592,6 +640,10 @@ def render_historical_portfolio_tab() -> None:
         st.session_state["hist_portfolio_report"] = None
     if "hist_holdings_quant" not in st.session_state:
         st.session_state["hist_holdings_quant"] = None
+    if "hist_strategy_comparison" not in st.session_state:
+        st.session_state["hist_strategy_comparison"] = None
+    if "hist_active_scope_label" not in st.session_state:
+        st.session_state["hist_active_scope_label"] = "全部合併 (整體資產)"
 
     with st.container(border=True):
         c1, c2, c3, c4 = st.columns([1.2, 1.0, 1.0, 1.1], vertical_alignment="bottom")
@@ -618,7 +670,22 @@ def render_historical_portfolio_tab() -> None:
 
     events = _render_ledger_management_section(events, allow_margin=allow_margin)
 
-    run_btn = st.button(
+    # Strategy bucket filter bar (analyze All merged OR any isolated strategy tag without deleting records!)
+    present_tags = list(
+        dict.fromkeys(
+            [(ev.strategy_tag or "").strip() or "未分類" for ev in events]
+        )
+    )
+    scope_options = ["全部合併 (整體資產)"] + present_tags
+    sc_col1, sc_col2 = st.columns([1.3, 2.0], vertical_alignment="bottom")
+    selected_scope = sc_col1.selectbox(
+        "🏷️ 策略分組分析範圍（免刪紀錄一鍵對比）",
+        options=scope_options,
+        index=0,
+        help="可選擇只針對『核心被動 DCA』或『主動下鞅策略』單獨計算 TWR / XIRR / MDD；選『全部合併』時若帳本內有 2 組以上分組，會自動額外列出各分組實盤績效對決表！",
+        key="hp_strategy_scope_sel",
+    )
+    run_btn = sc_col2.button(
         "📊 執行實際歷史績效結算與歸因",
         type="primary",
         width="stretch",
@@ -632,20 +699,64 @@ def render_historical_portfolio_tab() -> None:
         else:
             with st.spinner("正在回溯歷史交易日未還原收盤價、USDTWD 匯率並重播歷史帳本..."):
                 try:
-                    known_names = {ev.ticker: ev.name for ev in events if ev.ticker and ev.name}
-                    report = analyze_historical_portfolio(
-                        events=events,
-                        benchmark_ticker=benchmark_ticker or "VOO",
-                        as_of_date=as_of_dt.isoformat(),
-                        asset_names=known_names,
+                    tag_arg = "ALL" if selected_scope == "全部合併 (整體資產)" else selected_scope
+                    scoped_events = filter_events_by_strategy_tag(
+                        events,
+                        tag_filter=tag_arg,
                         allow_margin=allow_margin,
                     )
-                    st.session_state["hist_portfolio_report"] = report
-                    st.session_state["hist_holdings_quant"] = None
-                    st.success(
-                        f"歷史績效結算完成！結算區間 `{report.first_event_date}` ～ `{report.as_of_date}`"
-                        f"（共 {report.total_days} 天）。"
-                    )
+                    if not scoped_events:
+                        st.warning(f"策略分組「{selected_scope}」目前沒有任何歷史交易紀錄。")
+                    else:
+                        known_names = {ev.ticker: ev.name for ev in scoped_events if ev.ticker and ev.name}
+                        report = analyze_historical_portfolio(
+                            events=scoped_events,
+                            benchmark_ticker=benchmark_ticker or "VOO",
+                            as_of_date=as_of_dt.isoformat(),
+                            asset_names=known_names,
+                            allow_margin=allow_margin or (tag_arg != "ALL"),
+                        )
+                        st.session_state["hist_portfolio_report"] = report
+                        st.session_state["hist_active_scope_label"] = selected_scope
+                        st.session_state["hist_holdings_quant"] = None
+
+                        # When analyzing ALL merged and >=2 distinct strategy tags exist, build side-by-side comparison!
+                        comp_rows: List[Dict[str, object]] = []
+                        if tag_arg == "ALL" and len(present_tags) >= 2:
+                            for t_lbl in present_tags:
+                                sub_evs = filter_events_by_strategy_tag(events, tag_filter=t_lbl, allow_margin=True)
+                                if not sub_evs:
+                                    continue
+                                try:
+                                    sub_names = {ev.ticker: ev.name for ev in sub_evs if ev.ticker and ev.name}
+                                    sub_rep = analyze_historical_portfolio(
+                                        events=sub_evs,
+                                        benchmark_ticker=benchmark_ticker or "VOO",
+                                        as_of_date=as_of_dt.isoformat(),
+                                        asset_names=sub_names,
+                                        allow_margin=True,
+                                    )
+                                    comp_rows.append(
+                                        {
+                                            "策略分組": t_lbl,
+                                            "紀錄筆數": len(sub_evs),
+                                            "起始日": sub_rep.first_event_date,
+                                            "累積淨投入 (TWD)": sub_rep.cumulative_net_principal_twd,
+                                            "期末總資產 (TWD)": sub_rep.current_total_value_twd,
+                                            "總淨損益 (TWD)": sub_rep.net_total_pnl_twd,
+                                            "累積報酬率": sub_rep.total_return_pct,
+                                            "年化 TWR": sub_rep.twr_annualized,
+                                            "年化 XIRR": sub_rep.xirr_annualized if sub_rep.xirr_annualized is not None else float("nan"),
+                                            "最大回撤 MDD": sub_rep.portfolio_max_drawdown,
+                                        }
+                                    )
+                                except Exception:
+                                    continue
+                        st.session_state["hist_strategy_comparison"] = comp_rows if len(comp_rows) >= 2 else None
+                        st.success(
+                            f"歷史績效結算完成（範圍：{selected_scope}）！結算區間 `{report.first_event_date}` ～ `{report.as_of_date}`"
+                            f"（共 {report.total_days} 天）。"
+                        )
                 except LedgerValidationError as exc:
                     st.error(str(exc), title="歷史帳本檢核失敗")
                 except Exception as exc:
@@ -655,6 +766,33 @@ def render_historical_portfolio_tab() -> None:
     if report is None:
         st.info("👆 請先在上方登錄或匯入真實歷史交易紀錄，再點擊 **「📊 執行實際歷史績效結算與歸因」**。")
         return
+
+    active_scope_lbl = st.session_state.get("hist_active_scope_label", "全部合併 (整體資產)")
+    if active_scope_lbl != "全部合併 (整體資產)":
+        st.info(f"🏷️ 目前僅顯示策略分組 **`{active_scope_lbl}`** 之獨立績效結算（原始帳本完全保留未異動）。")
+
+    comp_rows_saved = st.session_state.get("hist_strategy_comparison")
+    if comp_rows_saved:
+        with st.container(border=True):
+            st.markdown("##### ⚖️ 各策略分組實盤績效一覽對決（核心被動 vs. 主動下鞅）")
+            df_comp = pd.DataFrame(comp_rows_saved)
+            st.dataframe(
+                df_comp.style.format(
+                    {
+                        "累積淨投入 (TWD)": "NT${:,.0f}",
+                        "期末總資產 (TWD)": "NT${:,.0f}",
+                        "總淨損益 (TWD)": "NT${:+,.0f}",
+                        "累積報酬率": "{:+.2%}",
+                        "年化 TWR": "{:+.2%}",
+                        "年化 XIRR": "{:+.2%}",
+                        "最大回撤 MDD": "{:.2%}",
+                    },
+                    na_rep="N/A",
+                ),
+                width="stretch",
+                hide_index=True,
+                alt="各策略分組實盤績效對決比較表",
+            )
 
     # 0. Split / Reverse-Split Mismatch Detection Banner & One-Click Alignment
     if report.split_mismatch_alerts:

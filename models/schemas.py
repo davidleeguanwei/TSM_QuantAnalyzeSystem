@@ -304,6 +304,10 @@ class HistoricalLedgerEvent(BaseModel):
         description="事件當日對新台幣匯率 (TWD=1.0；USD 為當日 USDTWD=X)",
     )
     note: Optional[str] = Field(default=None, description="備註說明")
+    strategy_tag: Optional[str] = Field(
+        default=None,
+        description="策略分組標籤（例如：核心被動 DCA、主動下鞅策略；空白為未分類）",
+    )
 
 
 class AssetPositionSummary(BaseModel):
