@@ -380,10 +380,26 @@ DEFAULT_BACKTEST_DATES = [
 ]
 
 
+def _per_date_seven_gate_stats(report: BacktestSummaryReport, dates: List[str]) -> tuple[List[float], List[float]]:
+    """Compute per-cutoff win rate (%) and mean log return (%) for pure 7-gate qualified records."""
+    win_rates: List[float] = []
+    mean_rets: List[float] = []
+    for d in dates:
+        recs = [r for r in report.records if r.eval_date == d and r.is_statistically_submartingale]
+        if recs:
+            win_rates.append(float(sum(1 for r in recs if r.is_winner) / len(recs)) * 100.0)
+            mean_rets.append(float(np.mean([r.realized_log_return for r in recs])) * 100.0)
+        else:
+            win_rates.append(0.0)
+            mean_rets.append(0.0)
+    return win_rates, mean_rets
+
+
 def _build_backtest_winrate_chart(report: BacktestSummaryReport) -> go.Figure:
-    """Plot per-cutoff win rate comparison across All / Quant-Only / Quant+AI / BROKEN."""
+    """Plot per-cutoff win rate comparison across All / 7-Gate / Quant-Only / Quant+AI / BROKEN."""
     fig = go.Figure()
     dates = [item.eval_date for item in report.per_date_summary]
+    sg_win_rates, _ = _per_date_seven_gate_stats(report, dates)
 
     fig.add_trace(
         go.Bar(
@@ -395,7 +411,15 @@ def _build_backtest_winrate_chart(report: BacktestSummaryReport) -> go.Figure:
     )
     fig.add_trace(
         go.Bar(
-            name="純量化基準組 (Quant-Only)",
+            name="純 7 大關通過組 (不卡分數)",
+            x=dates,
+            y=sg_win_rates,
+            marker_color="#f39c12",
+        )
+    )
+    fig.add_trace(
+        go.Bar(
+            name="純量化基準組 (過7關且>=門檻)",
             x=dates,
             y=[item.quant_only_win_rate * 100.0 for item in report.per_date_summary],
             marker_color="#2e86de",
@@ -424,6 +448,7 @@ def _build_backtest_winrate_chart(report: BacktestSummaryReport) -> go.Figure:
     fig.update_layout(
         title="各歷史切點 (T0) 樣本外勝率對比",
         xaxis_title="歷史評估切點 T0",
+        xaxis_type="category",
         yaxis_title="勝率 (%)",
         yaxis_range=[0, 105],
         barmode="group",
@@ -438,6 +463,7 @@ def _build_backtest_return_chart(report: BacktestSummaryReport) -> go.Figure:
     """Plot per-cutoff mean realized out-of-sample log return comparison."""
     fig = go.Figure()
     dates = [item.eval_date for item in report.per_date_summary]
+    _, sg_mean_rets = _per_date_seven_gate_stats(report, dates)
 
     fig.add_trace(
         go.Scatter(
@@ -450,7 +476,16 @@ def _build_backtest_return_chart(report: BacktestSummaryReport) -> go.Figure:
     )
     fig.add_trace(
         go.Scatter(
-            name="純量化基準組 (Quant-Only)",
+            name="純 7 大關通過組 (不卡分數)",
+            x=dates,
+            y=sg_mean_rets,
+            mode="lines+markers",
+            line=dict(color="#f39c12", width=2.5),
+        )
+    )
+    fig.add_trace(
+        go.Scatter(
+            name="純量化基準組 (過7關且>=門檻)",
             x=dates,
             y=[item.quant_only_mean_log_return * 100.0 for item in report.per_date_summary],
             mode="lines+markers",
@@ -482,6 +517,7 @@ def _build_backtest_return_chart(report: BacktestSummaryReport) -> go.Figure:
     fig.update_layout(
         title="各歷史切點 (T0) 平均樣本外對數報酬率",
         xaxis_title="歷史評估切點 T0",
+        xaxis_type="category",
         yaxis_title="平均對數報酬率 (%)",
         template="plotly_white",
         height=390,
