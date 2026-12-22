@@ -145,14 +145,18 @@ def _complete_pillar_scores(
         p4: Optional[float] = None
 
         if fundamentals is not None:
-            # Pillar 1: Fundamental cash generation quality, profitability margins & balance-sheet solvency
+            # Pillar 1: Fundamental cash generation quality + asymmetric red-flag-only solvency/margin checks
+            has_red_flag = (
+                (fundamentals.gross_margin_yoy_change is not None and fundamentals.gross_margin_yoy_change <= -0.03)
+                or (fundamentals.roe_ttm is not None and fundamentals.roe_ttm < 0.0)
+                or (fundamentals.interest_coverage is not None and fundamentals.interest_coverage < 3.0)
+                or (fundamentals.debt_to_equity is not None and fundamentals.debt_to_equity > 2.5)
+            )
             if (
                 fundamentals.latest_revenue_yoy is not None
                 or fundamentals.fcf_is_positive_and_growing is not None
                 or fundamentals.fcf_margin is not None
-                or fundamentals.gross_margin is not None
-                or fundamentals.roe_ttm is not None
-                or fundamentals.interest_coverage is not None
+                or has_red_flag
             ):
                 s1 = 60.0
                 if fundamentals.latest_revenue_yoy is not None:
@@ -163,16 +167,11 @@ def _complete_pillar_scores(
                     s1 += 15.0
                 elif fundamentals.fcf_is_positive_and_growing is False:
                     s1 -= 20.0
-                if fundamentals.gross_margin_yoy_change is not None:
-                    if fundamentals.gross_margin_yoy_change >= 0.02:
-                        s1 += 6.0
-                    elif fundamentals.gross_margin_yoy_change <= -0.03:
-                        s1 -= 10.0
-                if fundamentals.roe_ttm is not None:
-                    if fundamentals.roe_ttm >= 0.15:
-                        s1 += 5.0
-                    elif fundamentals.roe_ttm < 0.0:
-                        s1 -= 10.0
+                # Asymmetric red-flag deductions only (never inflate score on static high GM/ROE)
+                if fundamentals.gross_margin_yoy_change is not None and fundamentals.gross_margin_yoy_change <= -0.03:
+                    s1 -= 10.0
+                if fundamentals.roe_ttm is not None and fundamentals.roe_ttm < 0.0:
+                    s1 -= 10.0
                 if fundamentals.interest_coverage is not None and fundamentals.interest_coverage < 3.0:
                     s1 -= 12.0
                 if fundamentals.debt_to_equity is not None and fundamentals.debt_to_equity > 2.5:
@@ -310,44 +309,36 @@ def _format_fundamentals_context(fundamentals: Optional[PointInTimeFundamentals]
     else:
         insider_flag = na_note
 
-    gm_str = f"{fundamentals.gross_margin:.2%}" if fundamentals.gross_margin is not None else na_note
-    gm_yoy_str = (
-        f"{fundamentals.gross_margin_yoy_change:+.2%}"
-        + (
-            "（⚠️ 毛利率顯著惡化，留意見頂反轉）"
-            if fundamentals.gross_margin_yoy_change <= -0.03
-            else ("（毛利率擴張）" if fundamentals.gross_margin_yoy_change >= 0.02 else "")
-        )
-        if fundamentals.gross_margin_yoy_change is not None
-        else na_note
-    )
-    opm_str = f"{fundamentals.operating_margin:.2%}" if fundamentals.operating_margin is not None else na_note
-    roe_str = f"{fundamentals.roe_ttm:.2%}" if fundamentals.roe_ttm is not None else na_note
-    de_str = (
-        f"{fundamentals.debt_to_equity:.2f}x"
-        + ("（⚠️ 高槓桿警戒）" if fundamentals.debt_to_equity > 2.0 else "")
-        if fundamentals.debt_to_equity is not None
-        else na_note
-    )
-    ic_str = (
-        f"{fundamentals.interest_coverage:.1f}x"
-        + ("（⚠️ 利息保障低於 3x，償債壓力警訊）" if fundamentals.interest_coverage < 3.0 else "")
-        if fundamentals.interest_coverage is not None
-        else na_note
-    )
+    # Asymmetric red-flag-only solvency & margin deterioration alerts
+    # (Static high GM/OPM/ROE are displayed in UI for human review but omitted from LLM prompt
+    # to avoid Halo-Effect score inflation verified in paired A/B backtesting.)
+    red_flags: List[str] = []
+    if fundamentals.gross_margin_yoy_change is not None and fundamentals.gross_margin_yoy_change <= -0.03:
+        red_flags.append(f"⚠️ 毛利率年減 {fundamentals.gross_margin_yoy_change:+.2%}（護城河／定價權顯著惡化）")
+    if fundamentals.roe_ttm is not None and fundamentals.roe_ttm < 0.0:
+        red_flags.append(f"⚠️ TTM ROE 轉負 ({fundamentals.roe_ttm:+.2%})")
+    if fundamentals.debt_to_equity is not None and fundamentals.debt_to_equity > 2.5:
+        red_flags.append(f"⚠️ 高槓桿警戒（負債權益比 {fundamentals.debt_to_equity:.2f}x > 2.5x）")
+    if fundamentals.interest_coverage is not None and fundamentals.interest_coverage < 3.0:
+        red_flags.append(f"⚠️ 利息保障不足 ({fundamentals.interest_coverage:.1f}x < 3.0x，償債壓力警訊)")
 
-    return "\n".join(
+    lines = [
+        f"  - [支柱一] 最新季報營收 YoY：{rev_yoy} ｜ 營收增速變化：{rev_acc}",
+        f"  - [支柱一] 自由現金流利潤率 (FCF Margin)：{fcf_margin} ｜ FCF 狀態：{fcf_growth}",
+    ]
+    if red_flags:
+        lines.append(
+            "  - [支柱一・體質防雷紅燈（僅於異常觸發時扣分與揭露風險）]："
+            + " ； ".join(red_flags)
+        )
+    lines.extend(
         [
-            f"  - [支柱一] 最新季報營收 YoY：{rev_yoy} ｜ 營收增速變化：{rev_acc}",
-            f"  - [支柱一] 自由現金流利潤率 (FCF Margin)：{fcf_margin} ｜ FCF 狀態：{fcf_growth}",
-            f"  - [支柱一] 毛利率 (Gross Margin)：{gm_str} ｜ 毛利率 YoY 變化：{gm_yoy_str}",
-            f"  - [支柱一] 營業利益率 (Operating Margin)：{opm_str} ｜ 股東權益報酬率 (TTM ROE)：{roe_str}",
-            f"  - [支柱一・償債防雷] 負債權益比 (Debt/Equity)：{de_str} ｜ 利息保障倍數 (EBIT/Interest)：{ic_str}",
             f"  - [支柱二] 最近一季 EPS 驚奇幅度：{eps_surp}",
             f"  - [支柱三] T0 當下 TTM 本益比：{pe_val} ｜ 近一年自身 P/E 歷史百分位：{pe_pct}",
             f"  - [支柱四] 200 日年線乖離率：{ma200_ext} ｜ 近 90 天內部人顯著淨賣出：{insider_flag}",
         ]
     )
+    return "\n".join(lines)
 
 
 def prepare_context(state: EvaluatorState) -> EvaluatorState:
