@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from pathlib import Path
 from typing import List, Optional
@@ -660,6 +661,12 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
             placeholder="例如：2024-11-29, 2025-09-30",
             key="bt_custom_dates",
         )
+        st.caption(
+            "📅 **最早可追溯切點提示**："
+            "① **純量化回測**：只要該股當時上市滿 1 年（且 `T0 + H` 交易日已發生），理論上可追溯至 **10 年以上**；"
+            "② **啟用 AI 盲測（Tavily 新聞）**：官方無硬性上限，但實務上 **美股約 2023 年起、台股約 2024 年起** 歷史新聞索引較完整，"
+            "過早期易因抓不到新聞而自動觸發「⚪ 無新聞（中性維持）」。"
+        )
 
         sub_c1, sub_c2 = st.columns(2)
         with sub_c1:
@@ -713,12 +720,17 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                 cleaned = token.strip()
                 if not cleaned:
                     continue
+                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", cleaned):
+                    invalid_date_err = f"日期格式錯誤：`{cleaned}`（請使用 `YYYY-MM-DD`，例如 `2025-04-30`）"
+                    break
                 try:
                     date.fromisoformat(cleaned)
                     if cleaned not in eval_dates:
                         eval_dates.append(cleaned)
                 except ValueError:
-                    invalid_date_err = f"日期格式錯誤：`{cleaned}`（請使用 YYYY-MM-DD）"
+                    invalid_date_err = (
+                        f"無效的日曆日期：`{cleaned}`（該月份沒有此日期，請檢查大小月或閏年，例如 4 月只有 30 天）"
+                    )
                     break
 
         if invalid_date_err:
