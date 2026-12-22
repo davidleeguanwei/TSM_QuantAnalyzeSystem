@@ -53,6 +53,30 @@ class PointInTimeFundamentals(BaseModel):
         default=None,
         description="自由現金流是否為正且較去年同期成長",
     )
+    gross_margin: Optional[float] = Field(
+        default=None,
+        description="最新已公告季報毛利率 = Gross Profit / Total Revenue",
+    )
+    gross_margin_yoy_change: Optional[float] = Field(
+        default=None,
+        description="最新季毛利率減去年同期毛利率（正值為擴張、負值為毛利率惡化警訊）",
+    )
+    operating_margin: Optional[float] = Field(
+        default=None,
+        description="最新已公告季報營業利益率 = Operating Income / Total Revenue",
+    )
+    roe_ttm: Optional[float] = Field(
+        default=None,
+        description="近四季累計淨利 / 最新已公告股東權益 (TTM ROE)",
+    )
+    debt_to_equity: Optional[float] = Field(
+        default=None,
+        description="最新已公告總負債 (Total Debt) / 股東權益 (Debt-to-Equity 槓桿防雷指標)",
+    )
+    interest_coverage: Optional[float] = Field(
+        default=None,
+        description="近四季營業利益 (EBIT) / 利息支出 (利息保障倍數，<3x 具償債壓力警訊)",
+    )
 
     # 支柱二：前瞻預期差 (權重 30%)
     earnings_surprise_pct: Optional[float] = Field(

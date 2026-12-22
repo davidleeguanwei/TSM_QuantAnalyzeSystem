@@ -608,15 +608,21 @@ def fetch_point_in_time_fundamentals(
 
     q_income = None
     q_cashflow = None
-    if yf_obj is not None and (len(rev_dated) < 5 or len(fcf_dated) < 4 or len(eps_dated) < 4):
+    q_balance = None
+    if yf_obj is not None:
         try:
             q_income = getattr(yf_obj, "quarterly_income_stmt", None)
         except Exception:
             q_income = None
+        if len(fcf_dated) < 4:
+            try:
+                q_cashflow = getattr(yf_obj, "quarterly_cashflow", None)
+            except Exception:
+                q_cashflow = None
         try:
-            q_cashflow = getattr(yf_obj, "quarterly_cashflow", None)
+            q_balance = getattr(yf_obj, "quarterly_balance_sheet", None)
         except Exception:
-            q_cashflow = None
+            q_balance = None
 
     rev_series: List[Tuple[date, float]] = [(d, v) for d, v, _ in rev_dated]
     if len(rev_series) < 5 and q_income is not None:
@@ -692,6 +698,94 @@ def fetch_point_in_time_fundamentals(
         else:
             fcf_is_positive_and_growing = bool(free_cash_flow_ttm > 0.0)
 
+    # --- Pillar 1b: Profitability Margins, ROE & Balance-Sheet Solvency (StockSimplifier-inspired PIT) ---
+    gross_margin: Optional[float] = None
+    gross_margin_yoy_change: Optional[float] = None
+    operating_margin: Optional[float] = None
+    roe_ttm: Optional[float] = None
+    debt_to_equity: Optional[float] = None
+    interest_coverage: Optional[float] = None
+
+    if q_income is not None:
+        yf_rev_for_margin = _extract_row_series(
+            q_income,
+            candidate_labels=("Total Revenue", "Operating Revenue", "Revenue"),
+            t0_date=t0_date,
+            filing_lag_days=filing_lag_days,
+        )
+        rev_by_dt = dict(yf_rev_for_margin)
+
+        gp_series = _extract_row_series(
+            q_income,
+            candidate_labels=("Gross Profit",),
+            t0_date=t0_date,
+            filing_lag_days=filing_lag_days,
+        )
+        if gp_series:
+            latest_dt, latest_gp = gp_series[0]
+            latest_rev = rev_by_dt.get(latest_dt, 0.0)
+            if latest_rev > 0.0:
+                gross_margin = round(latest_gp / latest_rev, 4)
+                if len(gp_series) >= 5:
+                    yoy_dt, yoy_gp = gp_series[4]
+                    yoy_rev = rev_by_dt.get(yoy_dt, 0.0)
+                    if yoy_rev > 0.0:
+                        gross_margin_yoy_change = round(gross_margin - (yoy_gp / yoy_rev), 4)
+
+        ebit_series = _extract_row_series(
+            q_income,
+            candidate_labels=("Operating Income", "EBIT", "Total Operating Income As Reported"),
+            t0_date=t0_date,
+            filing_lag_days=filing_lag_days,
+        )
+        if ebit_series:
+            ebit_dt, latest_ebit = ebit_series[0]
+            ebit_rev = rev_by_dt.get(ebit_dt, 0.0)
+            if ebit_rev > 0.0:
+                operating_margin = round(latest_ebit / ebit_rev, 4)
+
+            int_series = _extract_row_series(
+                q_income,
+                candidate_labels=("Interest Expense", "Interest Expense Non Operating"),
+                t0_date=t0_date,
+                filing_lag_days=filing_lag_days,
+            )
+            if len(ebit_series) >= 4 and len(int_series) >= 4:
+                ebit_ttm = float(sum(v for _, v in ebit_series[:4]))
+                int_ttm = abs(float(sum(v for _, v in int_series[:4])))
+                if int_ttm > 1e-6:
+                    interest_coverage = round(ebit_ttm / int_ttm, 2)
+
+        net_inc_series = _extract_row_series(
+            q_income,
+            candidate_labels=("Net Income", "Net Income Common Stockholders"),
+            t0_date=t0_date,
+            filing_lag_days=filing_lag_days,
+        )
+    else:
+        net_inc_series = []
+
+    if q_balance is not None:
+        equity_series = _extract_row_series(
+            q_balance,
+            candidate_labels=("Stockholders Equity", "Total Equity Gross Minority Interest", "Common Stock Equity"),
+            t0_date=t0_date,
+            filing_lag_days=filing_lag_days,
+        )
+        debt_series = _extract_row_series(
+            q_balance,
+            candidate_labels=("Total Debt", "Long Term Debt And Capital Lease Obligation", "Long Term Debt"),
+            t0_date=t0_date,
+            filing_lag_days=filing_lag_days,
+        )
+        if equity_series and equity_series[0][1] > 0.0:
+            latest_equity = equity_series[0][1]
+            if len(net_inc_series) >= 4:
+                ni_ttm = float(sum(v for _, v in net_inc_series[:4]))
+                roe_ttm = round(ni_ttm / latest_equity, 4)
+            if debt_series and debt_series[0][1] >= 0.0:
+                debt_to_equity = round(debt_series[0][1] / latest_equity, 2)
+
     # --- Pillar 2: Forward Expectation Gap (EPS Surprise) ---
     earnings_surprise_pct = _compute_earnings_surprise_at_t0(yf_obj, t0_date=t0_date) if yf_obj is not None else None
 
@@ -764,6 +858,12 @@ def fetch_point_in_time_fundamentals(
         free_cash_flow_ttm=free_cash_flow_ttm,
         fcf_margin=fcf_margin,
         fcf_is_positive_and_growing=fcf_is_positive_and_growing,
+        gross_margin=gross_margin,
+        gross_margin_yoy_change=gross_margin_yoy_change,
+        operating_margin=operating_margin,
+        roe_ttm=roe_ttm,
+        debt_to_equity=debt_to_equity,
+        interest_coverage=interest_coverage,
         earnings_surprise_pct=earnings_surprise_pct,
         ttm_pe_at_t0=ttm_pe_at_t0,
         pe_1y_percentile=pe_1y_percentile,

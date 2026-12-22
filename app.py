@@ -276,6 +276,40 @@ def _render_fundamentals_panel(
             crowd_flags.append("無顯著內部人賣壓")
         c4.metric("200日年線乖離率", ma200_str, " | ".join(crowd_flags) if crowd_flags else "無籌碼訊號")
 
+        if any(
+            getattr(fundamentals, f, None) is not None
+            for f in ("gross_margin", "operating_margin", "roe_ttm", "debt_to_equity", "interest_coverage")
+        ):
+            r2c1, r2c2, r2c3, r2c4 = st.columns(4)
+            gm_val = f"{fundamentals.gross_margin:.1%}" if fundamentals.gross_margin is not None else "N/A"
+            gm_delta = (
+                f"YoY {fundamentals.gross_margin_yoy_change:+.1%}"
+                + (" ⚠️惡化" if fundamentals.gross_margin_yoy_change <= -0.03 else "")
+                if fundamentals.gross_margin_yoy_change is not None
+                else "無去年同期毛利率"
+            )
+            r2c1.metric("毛利率 (Gross Margin)", gm_val, gm_delta)
+
+            opm_val = f"{fundamentals.operating_margin:.1%}" if fundamentals.operating_margin is not None else "N/A"
+            roe_delta = f"TTM ROE {fundamentals.roe_ttm:.1%}" if fundamentals.roe_ttm is not None else "無 ROE 數據"
+            r2c2.metric("營益率 / TTM ROE", opm_val, roe_delta)
+
+            de_val = f"{fundamentals.debt_to_equity:.2f}x" if fundamentals.debt_to_equity is not None else "N/A"
+            de_delta = (
+                "⚠️ 高槓桿 (>2.0x)"
+                if (fundamentals.debt_to_equity is not None and fundamentals.debt_to_equity > 2.0)
+                else ("🟢 槓桿受控" if fundamentals.debt_to_equity is not None else "無負債比數據")
+            )
+            r2c3.metric("負債權益比 (Debt/Equity)", de_val, de_delta)
+
+            ic_val = f"{fundamentals.interest_coverage:.1f}x" if fundamentals.interest_coverage is not None else "N/A"
+            ic_delta = (
+                "⚠️ 償債壓力 (<3x)"
+                if (fundamentals.interest_coverage is not None and fundamentals.interest_coverage < 3.0)
+                else ("🟢 償債充裕" if fundamentals.interest_coverage is not None else "無利息保障數據")
+            )
+            r2c4.metric("利息保障倍數 (EBIT/Int)", ic_val, ic_delta)
+
     if pillar_scores is not None:
         norm_weights = compute_dynamic_pillar_weights(pillar_scores)
         pillar_labels = [
