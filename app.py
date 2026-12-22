@@ -812,6 +812,16 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
 
     # 2. Ablation Comparison Table
     st.subheader("📊 對照組績效比較表 (Ablation Comparison)")
+    # Compute pure 7-gate pass group (matching Tab 1 Live Screening & Tab 2 Strict Walk-Forward)
+    seven_gate_recs = [r for r in bt_report.records if r.is_statistically_submartingale]
+    sg_count = len(seven_gate_recs)
+    sg_win_rate = (
+        float(sum(1 for r in seven_gate_recs if r.is_winner) / sg_count) if sg_count > 0 else 0.0
+    )
+    sg_mean_log_ret = (
+        float(np.mean([r.realized_log_return for r in seven_gate_recs])) if sg_count > 0 else 0.0
+    )
+
     ablation_rows = [
         {
             "分組": "全市場樣本 (All Evaluated)",
@@ -819,6 +829,13 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
             "勝率 (S_T1 > S_T0)": bt_report.overall_win_rate,
             "平均樣本外對數報酬": bt_report.mean_realized_log_return,
             "等效簡單報酬率": float(np.exp(bt_report.mean_realized_log_return) - 1.0),
+        },
+        {
+            "分組": "純 7 大關通過組 (不卡量化分數，同即時掃描／嚴格雙軌標準)",
+            "樣本數": sg_count,
+            "勝率 (S_T1 > S_T0)": sg_win_rate,
+            "平均樣本外對數報酬": sg_mean_log_ret,
+            "等效簡單報酬率": float(np.exp(sg_mean_log_ret) - 1.0) if sg_count > 0 else 0.0,
         },
         {
             "分組": f"純量化基準組 (過 7 大關且 >= {meta.get('quant_threshold', 70.0):.0f})",
