@@ -719,8 +719,9 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                 "基準組量化門檻分數",
                 min_value=50.0,
                 max_value=90.0,
-                value=70.0,
+                value=60.0,
                 step=5.0,
+                help="實證地板線預設 60 分：僅濾除過 7 大關但分數偏低的擦邊球（<60 分），避免設 70/80 分錯殺大量高潛力贏家。",
                 key="bt_quant_threshold",
             )
 
@@ -814,7 +815,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
     meta = st.session_state.get("backtest_meta", {})
     st.caption(
         f"回測條件：市場 `{meta.get('market', '-')}` ｜ 持有期 `H={meta.get('holding_days', 126)}` 交易日 ｜ "
-        f"量化基準門檻 `>={meta.get('quant_threshold', 70.0):.0f}` ｜ "
+        f"量化基準門檻 `>={meta.get('quant_threshold', 60.0):.0f}` ｜ "
         f"AI 盲測 `{'啟用' if meta.get('enable_ai') else '關閉 (純量化)'}`"
     )
 
@@ -874,7 +875,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
             "等效簡單報酬率": float(np.exp(sg_mean_log_ret) - 1.0) if sg_count > 0 else 0.0,
         },
         {
-            "分組": f"純量化基準組 (過 7 大關且 >= {meta.get('quant_threshold', 70.0):.0f})",
+            "分組": f"純量化基準組 (過 7 大關且 >= {meta.get('quant_threshold', 60.0):.0f})",
             "樣本數": bt_report.quant_only_signals,
             "勝率 (S_T1 > S_T0)": bt_report.quant_only_win_rate,
             "平均樣本外對數報酬": bt_report.quant_only_mean_log_return,

@@ -112,8 +112,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--quant-threshold",
         type=float,
-        default=70.0,
-        help="Quant score threshold for Quant-Only vs Quant+AI comparison (default: 70.0).",
+        default=60.0,
+        help="Quant score threshold for Quant-Only vs Quant+AI comparison (default: 60.0).",
     )
     parser.add_argument(
         "--strict-wf",

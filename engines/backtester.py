@@ -45,7 +45,7 @@ MIN_TRADING_DAYS = 60
 DEFAULT_LOOKBACK_DAYS = 365
 DEFAULT_HOLDING_DAYS = 126
 DEFAULT_NEWS_LOOKBACK_DAYS = 30
-DEFAULT_QUANT_THRESHOLD = 70.0
+DEFAULT_QUANT_THRESHOLD = 60.0
 _ENTITY_SENTINEL = "\x00ENTITY_PLACEHOLDER\x00"
 
 _EN_CORP_SUFFIX_RE = re.compile(
@@ -1191,7 +1191,7 @@ def format_backtest_summary_table(report: BacktestSummaryReport) -> str:
         "-" * 78,
         f"{'全市場樣本 (All Evaluated)':<30} | {report.total_signals:>6d} | "
         f"{report.overall_win_rate:>10.2%} | {report.mean_realized_log_return:>+11.2%}",
-        f"{'純量化基準組 (Quant-Only >=70)':<28} | {report.quant_only_signals:>6d} | "
+        f"{'純量化基準組 (Quant-Only >=60)':<28} | {report.quant_only_signals:>6d} | "
         f"{report.quant_only_win_rate:>10.2%} | {report.quant_only_mean_log_return:>+11.2%}",
         f"{'量化+AI 混合組 (Quant + AI)':<29} | {report.hybrid_signals:>6d} | "
         f"{report.hybrid_win_rate:>10.2%} | {report.hybrid_mean_log_return:>+11.2%}",
