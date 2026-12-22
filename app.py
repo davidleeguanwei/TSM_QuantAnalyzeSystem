@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import html
 import re
 from datetime import date
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Sequence
 
 import numpy as np
 import pandas as pd
@@ -347,6 +348,42 @@ def _render_news_audit_items(news_audits: List[NewsAuditItem]) -> None:
             st.markdown("  - **[抽離出的純客觀事實]**：`（無實質客觀事實，已隔離其主觀情緒推論）`")
 
 
+def _split_news_header_body(snippet: str) -> tuple[str, str]:
+    """Split '[DATE] [TIER] title：body' into a concise header and full body text."""
+    text = (snippet or "").strip()
+    if "：" in text:
+        head, body = text.split("：", 1)
+        return head.strip(), body.strip()
+    if ": " in text:
+        head, body = text.split(": ", 1)
+        return head.strip(), body.strip()
+    return (text[:80] + ("..." if len(text) > 80 else "")), text
+
+
+def _render_collapsible_news_list(snippets: Sequence[str]) -> None:
+    """Render each fetched news article as an expandable disclosure card (safe inside st.expander)."""
+    cards: List[str] = []
+    for idx, snippet in enumerate(snippets, start=1):
+        header, body = _split_news_header_body(snippet)
+        safe_header = html.escape(header)
+        safe_body = html.escape(body or snippet)
+        char_len = len(body or snippet)
+        cards.append(
+            f"""
+<details style="margin: 0.35rem 0; padding: 0.5rem 0.75rem; border: 1px solid rgba(128,128,128,0.28); border-radius: 6px; background: rgba(128,128,128,0.04);">
+  <summary style="cursor: pointer; font-weight: 600; line-height: 1.45;">
+    {idx}. {safe_header} <span style="font-weight: 400; font-size: 0.85em; opacity: 0.72;">（點擊展開全文 · {char_len} 字）</span>
+  </summary>
+  <div style="margin-top: 0.55rem; padding-top: 0.5rem; border-top: 1px dashed rgba(128,128,128,0.25); white-space: pre-wrap; line-height: 1.65; font-size: 0.94em;">
+{safe_body}
+  </div>
+</details>
+"""
+        )
+    if cards:
+        st.markdown("\n".join(cards), unsafe_allow_html=True)
+
+
 def _style_quant_diagnosis_column(val: str) -> str:
     if "通過" in val:
         return "background-color: #d4edda; color: #155724; font-weight: bold;"
@@ -679,9 +716,8 @@ def _render_live_screening_tab(
                     _render_news_audit_items(selected.ai_eval.news_audits)
                     st.divider()
                 if cached_bundle and cached_bundle.news_snippets:
-                    st.markdown("##### 📄 原始新聞摘要")
-                    for snippet in cached_bundle.news_snippets:
-                        st.markdown(f"- {snippet}")
+                    st.markdown("##### 📄 原始新聞完整內容（點擊各篇展開）")
+                    _render_collapsible_news_list(cached_bundle.news_snippets)
                 elif not selected.ai_eval.news_audits:
                     st.caption("本地快取中尚無此標的之新聞摘要紀錄。")
     else:
@@ -1057,10 +1093,9 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                     if rec.news_audits:
                         st.markdown("- **文獻客觀度審計 (Fact vs. Opinion Triaging)**：")
                         _render_news_audit_items(rec.news_audits)
-                    st.markdown("- **遮罩後新聞摘要預覽**：")
+                    st.markdown("- **遮罩後新聞完整內容（AI 實際讀取版本，點擊各篇展開）**：")
                     if rec.news_snippets_preview:
-                        for idx_snip, snippet in enumerate(rec.news_snippets_preview, start=1):
-                            st.markdown(f"  {idx_snip}. {snippet}")
+                        _render_collapsible_news_list(rec.news_snippets_preview)
                     else:
                         st.caption("  （此歷史切點無有效公開新聞，已啟用無新聞中性防呆機制）")
                     st.divider()

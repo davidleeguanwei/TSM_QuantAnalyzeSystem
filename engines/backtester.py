@@ -121,8 +121,8 @@ _ROC_YEAR_RE = re.compile(r"(?<!\d)(?:1\d{2}|[89]\d)\s*年")
 _WESTERN_YEAR_RE = re.compile(r"(?<!\d)(?:19\d{2}|20\d{2})(?!\d)")
 
 _ZH_LABELED_PRICE_RE = re.compile(
-    r"(股價|收盤價|開盤價|目標價|均價|收在|漲至|跌至|報價)"
-    r"(?:\s*(?:來到|升至|跌破|突破|站上|約|達|為|至)?\s*)"
+    r"(股價|收盤價|開盤價|目標價|均價|最新價|現價|盤中價|成交價|參考價|昨收|今開|收在|漲至|跌至|報價)"
+    r"(?:\s*(?:為|來到|升至|跌破|突破|站上|約|達|至)?\s*)"
     r"(?:NT\$|US\$|TWD\s*|USD\s*|\$)?\s*\d[\d,]*(?:\.\d+)?(?:\s*(?:元|塊|美元))?"
 )
 _CURRENCY_PRICE_RE = re.compile(
@@ -333,15 +333,110 @@ def slice_historical_bundle(
     )
 
 
+# Bilingual aliases & ADR tickers for common TW/US stocks where yfinance only provides English/truncated names
+COMMON_ENTITY_ALIASES: Dict[str, Tuple[str, ...]] = {
+    "2330": ("台積電", "台灣積體電路", "TSMC", "TSM"),
+    "2317": ("鴻海", "鴻海精密", "Foxconn", "Hon Hai"),
+    "2454": ("聯發科", "MediaTek"),
+    "2308": ("台達電", "台達電子", "Delta Electronics"),
+    "2382": ("廣達", "廣達電腦", "Quanta"),
+    "2881": ("富邦金", "富邦金控", "Fubon"),
+    "2882": ("國泰金", "國泰金控", "Cathay Financial"),
+    "2891": ("中信金", "中信金控", "CTBC"),
+    "2303": ("聯電", "聯華電子", "UMC"),
+    "3711": ("日月光", "日月光投控", "ASE", "ASX"),
+    "2412": ("中華電", "中華電信", "Chunghwa Telecom", "CHT"),
+    "1216": ("統一", "統一企業", "Uni-President"),
+    "2886": ("兆豐金", "兆豐金控", "Mega Financial"),
+    "3231": ("緯創", "緯創資通", "Wistron"),
+    "2357": ("華碩", "華碩電腦", "ASUS", "ASUSTeK"),
+    "3008": ("大立光", "大立光電", "Largan"),
+    "2379": ("瑞昱", "瑞昱半導體", "Realtek"),
+    "3034": ("聯詠", "聯詠科技", "Novatek"),
+    "2603": ("長榮", "長榮海運", "Evergreen Marine"),
+    "8069": ("元太", "元太科技", "E Ink"),
+    "NVDA": ("輝達", "英偉達", "Nvidia"),
+    "AAPL": ("蘋果", "Apple"),
+    "MSFT": ("微軟", "Microsoft"),
+    "GOOGL": ("谷歌", "Alphabet", "Google"),
+    "GOOG": ("谷歌", "Alphabet", "Google"),
+    "META": ("臉書", "Facebook", "Meta"),
+    "AMZN": ("亞馬遜", "Amazon"),
+    "TSLA": ("特斯拉", "Tesla"),
+    "AMD": ("超微", "Advanced Micro Devices"),
+    "INTC": ("英特爾", "Intel"),
+    "AVGO": ("博通", "Broadcom"),
+    "MU": ("美光", "Micron"),
+    "ASML": ("艾司摩爾", "阿斯麥"),
+    "KLAC": ("科磊", "KLA"),
+    "LRCX": ("科林研發", "泛林", "Lam Research"),
+    "PLTR": ("帕蘭泰爾", "Palantir"),
+    "WMT": ("沃爾瑪", "Walmart"),
+}
+
+
+def _get_builtin_aliases(ticker: str) -> List[str]:
+    """Return known bilingual aliases and ADR symbols for a ticker (case-insensitive)."""
+    cleaned = ticker.strip().upper()
+    if not cleaned:
+        return []
+    stripped = re.sub(r"\.(TWO|TW)$", "", cleaned, flags=re.IGNORECASE)
+    aliases: List[str] = []
+    for key in (cleaned, stripped):
+        if key in COMMON_ENTITY_ALIASES:
+            aliases.extend(COMMON_ENTITY_ALIASES[key])
+    return list(dict.fromkeys(aliases))
+
+
+def _discover_contextual_aliases(text: str, ticker_variants: Sequence[str]) -> List[str]:
+    """Auto-discover adjacent CJK/English company names and secondary ADR tickers paired with known tickers."""
+    if not text or not ticker_variants:
+        return []
+    ticker_group = "|".join(_build_token_pattern(v) for v in ticker_variants)
+    discovered: List[str] = []
+
+    # Pattern 1: CJK company short name directly preceding ticker, e.g. "台積電(2330-TW)" or "台積電2330"
+    cjk_before_ticker = re.compile(
+        rf"([\u4e00-\u9fff]{{2,6}})\s*(?:[（(]\s*(?:(?:TWSE|TPEx|TPE)\s*[:：]\s*)?)?(?:{ticker_group})(?:\s*[-–]\s*(?:TW|TWO))?",
+        flags=re.IGNORECASE,
+    )
+    for m in cjk_before_ticker.finditer(text):
+        cand = m.group(1).strip()
+        if cand and not any(sw in cand for sw in ("營收", "速報", "公告", "新聞", "今日", "今天", "台股", "股價")):
+            discovered.append(cand)
+
+    # Pattern 2: English acronym/name before parenthesized exchange ticker, e.g. "TSMC (TWSE: 2330; NYSE: TSM)"
+    en_before_paren = re.compile(
+        rf"(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9&.-]{{1,15}})\s*[（(]\s*(?:TWSE|TPEx|NYSE|NASDAQ|TPE)\s*[:：]\s*(?:{ticker_group})(?:[^)）]*)[)）]",
+        flags=re.IGNORECASE,
+    )
+    for m in en_before_paren.finditer(text):
+        cand = m.group(1).strip()
+        if len(cand) >= 2 and cand.lower() not in _EN_GENERIC_NAME_WORDS:
+            discovered.append(cand)
+
+    # Pattern 3: Secondary cross-listed ticker in same parenthesis, e.g. "(TWSE: 2330; NYSE: TSM)"
+    cross_listed = re.compile(
+        rf"[（(][^()（）]*(?:{ticker_group})[^()（）]*[;；,，]\s*(?:NYSE|NASDAQ|TWSE|TPEx|TPE)\s*[:：]\s*([A-Z0-9.-]{{2,10}})\s*[)）]",
+        flags=re.IGNORECASE,
+    )
+    for m in cross_listed.finditer(text):
+        discovered.append(m.group(1).strip())
+
+    return list(dict.fromkeys(discovered))
+
+
 def _extract_ticker_variants(ticker: str) -> List[str]:
-    """Extract full ticker and stripped raw Taiwan code (longest first)."""
+    """Extract full ticker, hyphenated TW code (2330-TW), and raw Taiwan code (longest first)."""
     cleaned = ticker.strip()
     if not cleaned:
         return []
     variants = [cleaned]
-    stripped = re.sub(r"\.(TWO|TW)$", "", cleaned, flags=re.IGNORECASE)
-    if stripped and stripped.upper() != cleaned.upper():
-        variants.append(stripped)
+    m_tw = re.match(r"^(.+?)\.(TWO|TW)$", cleaned, flags=re.IGNORECASE)
+    if m_tw:
+        raw_code, suffix = m_tw.group(1), m_tw.group(2).upper()
+        variants.append(f"{raw_code}-{suffix}")
+        variants.append(raw_code)
     # Deduplicate case-insensitively while preserving longest first
     unique: Dict[str, str] = {}
     for v in variants:
@@ -418,9 +513,13 @@ def anonymize_text(
         return text
 
     masked = text
-    # Strictly sorted Longest-First so full names like "Eli Lilly and Company" match before "Eli Lilly"/"Lilly"
-    name_variants = _extract_name_variants(name, extra_names=extra_names)
     ticker_variants = _extract_ticker_variants(ticker)
+    # Merge explicit extra_names + built-in bilingual aliases + contextually discovered aliases
+    merged_extra: List[str] = list(extra_names or [])
+    merged_extra.extend(_get_builtin_aliases(ticker))
+    merged_extra.extend(_discover_contextual_aliases(masked, ticker_variants))
+    # Strictly sorted Longest-First so full names like "Eli Lilly and Company" match before "Eli Lilly"/"Lilly"
+    name_variants = _extract_name_variants(name, extra_names=merged_extra)
 
     optional_corp_suffix = (
         r"(?:\s*(?:(?:and|&)\s+)?(?:corporation|corp\.?|incorporated|inc\.?|limited|ltd\.?|"
@@ -429,11 +528,12 @@ def anonymize_text(
     name_group = "|".join(_build_token_pattern(v) for v in name_variants)
     name_with_suffix_group = f"(?:{name_group}){optional_corp_suffix}" if name_group else ""
     ticker_group = "|".join(_build_token_pattern(v) for v in ticker_variants)
+    optional_cross_exchange = r"(?:\s*[;；,，]\s*(?:TWSE|TPEx|NYSE|NASDAQ|TPE)\s*[:：]\s*[A-Za-z0-9.-]{1,10})*"
 
     # 1a. Mask combined "Company Name [Corp Suffix] (TICKER)" and "TICKER (Company Name [Corp Suffix])" first
     if name_with_suffix_group and ticker_group:
         combined_name_ticker = re.compile(
-            rf"(?:{name_with_suffix_group})\s*[（(]\s*(?:(?:TWSE|TPEx|NYSE|NASDAQ|TPE)\s*[:：]\s*)?(?:{ticker_group})\s*[）)]",
+            rf"(?:{name_with_suffix_group})\s*[（(]\s*(?:(?:TWSE|TPEx|NYSE|NASDAQ|TPE)\s*[:：]\s*)?(?:{ticker_group}){optional_cross_exchange}\s*[）)]",
             flags=re.IGNORECASE,
         )
         masked = combined_name_ticker.sub(_ENTITY_SENTINEL, masked)
@@ -448,10 +548,10 @@ def anonymize_text(
     if name_with_suffix_group:
         masked = re.sub(name_with_suffix_group, _ENTITY_SENTINEL, masked, flags=re.IGNORECASE)
 
-    # 1c. Mask standalone parenthesized tickers such as "(2330)" or "(NASDAQ: NVDA)"
+    # 1c. Mask standalone parenthesized tickers such as "(2330)", "(2330-TW)", or "(TWSE: 2330; NYSE: TSM)"
     if ticker_group:
         paren_ticker = re.compile(
-            rf"[（(]\s*(?:(?:TWSE|TPEx|NYSE|NASDAQ|TPE)\s*[:：]\s*)?(?:{ticker_group})\s*[）)]",
+            rf"[（(]\s*(?:(?:TWSE|TPEx|NYSE|NASDAQ|TPE)\s*[:：]\s*)?(?:{ticker_group}){optional_cross_exchange}\s*[）)]",
             flags=re.IGNORECASE,
         )
         masked = paren_ticker.sub(_ENTITY_SENTINEL, masked)
@@ -491,7 +591,8 @@ def assert_no_entity_leakage(
         return
 
     leaked: List[str] = []
-    tokens = _extract_name_variants(name, extra_names=extra_names) + _extract_ticker_variants(ticker)
+    merged_extra = list(extra_names or []) + _get_builtin_aliases(ticker)
+    tokens = _extract_name_variants(name, extra_names=merged_extra) + _extract_ticker_variants(ticker)
     for token in tokens:
         pattern = _build_token_pattern(token)
         if re.search(pattern, text, flags=re.IGNORECASE):
@@ -713,7 +814,7 @@ def fetch_historical_blind_news(
                 title=item.get("title", ""),
                 content=item.get("content", ""),
                 published_date=pub_date.isoformat(),
-                max_length=MAX_SNIPPET_LENGTH,
+                max_length=None,
                 source_tier=classify_source_tier(url),
             )
             blind_snippet = anonymize_text(

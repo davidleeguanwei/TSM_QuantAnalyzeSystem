@@ -115,16 +115,16 @@ def format_news_snippet(
     title: str,
     content: str,
     published_date: Optional[str] = None,
-    max_length: int = MAX_SNIPPET_LENGTH,
+    max_length: Optional[int] = MAX_SNIPPET_LENGTH,
     source_tier: Optional[SourceTierType] = None,
 ) -> str:
-    """Format a news item as '[YYYY-MM-DD] [SOURCE_TIER] title：content' truncated to max_length."""
+    """Format a news item as '[YYYY-MM-DD] [SOURCE_TIER] title：content', optionally truncated to max_length."""
     date_str = _extract_date_str(published_date)
     clean_title = " ".join((title or "").split())
     clean_content = " ".join((content or "").split())
     tier_tag = f" [{source_tier}]" if source_tier else ""
     formatted = f"[{date_str}]{tier_tag} {clean_title}：{clean_content}"
-    if len(formatted) <= max_length:
+    if max_length is None or max_length <= 0 or len(formatted) <= max_length:
         return formatted
     return formatted[: max_length - 3].rstrip() + "..."
 
@@ -195,7 +195,7 @@ def search_stock_news(
                 title=item.get("title", ""),
                 content=item.get("content", ""),
                 published_date=item.get("published_date"),
-                max_length=MAX_SNIPPET_LENGTH,
+                max_length=None,
                 source_tier=classify_source_tier(url),
             )
             snippets.append(snippet)
