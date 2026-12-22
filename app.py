@@ -36,7 +36,7 @@ from services.pipeline import (
     run_screening_pipeline,
 )
 from services.dca_dashboard_ui import render_dca_benchmark_tab
-from services.metrics_guide_ui import render_live_screening_guide
+from services.metrics_guide_ui import render_backtest_ai_guide, render_live_screening_guide
 from services.portfolio_ui import render_historical_portfolio_tab
 from services.tranche_ui import render_strategy_tranche_panel
 from services.wf_dashboard_ui import (
@@ -747,6 +747,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
         use_container_width=True,
         key="bt_run_btn",
     )
+    render_backtest_ai_guide(key_prefix="tab5_bt_guide")
 
     if run_bt_btn:
         bt_tickers = parse_watchlist_text(bt_watchlist_text)

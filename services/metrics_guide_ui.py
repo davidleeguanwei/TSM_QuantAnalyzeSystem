@@ -508,3 +508,45 @@ def render_historical_portfolio_guide(
             st.markdown(_HP_METRICS_GUIDE_MD)
         with t_glossary:
             st.markdown(_HP_GLOSSARY_MD)
+
+
+_BACKTEST_AI_GUIDE_MD = r"""
+本頁用來檢驗「在純量化之外，加入 **LLM 盲測基本面與新聞審計**」是否真的能提高勝率或成功攔截即將反轉下跌的標的。以下為系統實際程式碼（`ai_evaluator.py` 與 `backtester.py`）的精確評分與權重分配邏輯：
+
+##### 1. AI 內部四大支柱與動態權重（計算 AI 分數 $S_{\text{ai}}$，範圍 `0 ~ 100`）
+AI 盲測會先把股票代號、公司名、西元／民國年份與絕對股價全部去識別化遮罩（零偷看未來記憶），再依以下 4 大支柱加權算出 $S_{\text{ai}}$：
+- **基本面現金流品質（`fundamental_quality_score`）**：基準權重 **`35%`**（季營收 YoY／加速、自由現金流利潤率）。
+- **市場預期與客觀新聞催化（`expectation_news_score`）**：基準權重 **`30%`**（僅採信一級／二級客觀事實，剔除情緒與標題黨雜訊）。
+- **估值安全邊際（`valuation_margin_score`）**：基準權重 **`20%`**（TTM 本益比近 1 年百分位、EPS 驚奇）。
+- **籌碼擁擠與乖離防追高（`crowding_extension_score`）**：基準權重 **`15%`**（相對 200 日年線正乖離幅度）。
+- **動態重分配規則**：若某支柱缺乏當期歷史基本面快照（`None`），系統自動把其餘有效支柱的權重等比放大至總和 `100%`，絕不因缺資料亂扣分。
+
+##### 2. 三道自動防呆護欄（Guardrails）
+- **① 無新聞中性護欄**：若切點 `T0` 前 30 天內沒有抓到有效公開新聞 → 直接跳過 LLM 評分，**保留原始 `quant_score`**（不盲猜 `WEAK`）。
+- **② 純雜訊隔離護欄**：若檢索到的新聞 100% 全屬主觀評論／標題黨、沒有任何客觀數據 → 強制判 **`NEUTRAL`**，**保留原始 `quant_score`**。
+- **③ 估值過熱防追高護欄**：若同時觸發 **`TTM P/E 近 1 年百分位 > 90%`** **且** **`200 日年線正乖離 > +35%`** → 禁止盲目給 `STRONG`，強制降級為 **`MODERATE`** 並將 $S_{\text{ai}}$ 封頂在 **`75.0`**。
+
+##### 3. 最終綜合分數融合公式（`50% 量化 + 50% AI` ＋ `BROKEN` 腰斬懲罰）
+$$\text{final\_composite\_score} = W_{\text{penalty}} \times \left(0.50 \times \text{quant\_score} + 0.50 \times S_{\text{ai}}\right)$$
+- **$W_{\text{penalty}}$ 結構破壞懲罰係數**：
+  - 若 AI 判定為 **`BROKEN`（結構性基本面破壞）** → $W_{\text{penalty}} = \mathbf{0.5}$（綜合分數直接腰斬！）。
+  - 其餘判定（`STRONG` / `MODERATE` / `NEUTRAL` / `WEAK`）→ $W_{\text{penalty}} = \mathbf{1.0}$。
+- **數字範例**：某股量化分 `80`、AI 四支柱加權 $S_{\text{ai}} = 70$：
+  - 若 AI 判 `MODERATE` → `1.0 × (0.50 × 80 + 0.50 × 70) = 75.00` 分。
+  - 若 AI 判 `BROKEN` → `0.5 × (0.50 × 80 + 0.50 × 70) = 37.50` 分（直接攔截）。
+
+##### 4. 對照組比較表的分組入選規則
+- **純 7 大關通過組**：`通過 7 大關 == ✅`（不卡量化分數，與 Tab 1 即時掃描、Tab 2 嚴格雙軌標準 100% 一致）。
+- **純量化基準組**：`通過 7 大關 == ✅` **且** `quant_score >= 門檻分數`（預設 `60` 分地板線）。
+- **量化＋AI 混合組**：已完成 AI 評估 **且** `final_composite_score >= 門檻分數` **且** `AI 判定 != BROKEN`。
+- **AI 判定 BROKEN 避險攔截組**：所有被 AI 判為 `BROKEN` 的標的（觀察這組的實際樣本外勝率與平均報酬是否明顯偏低或為負，即可驗證 AI 的避險攔截實力！）。
+"""
+
+
+def render_backtest_ai_guide(
+    title: str = "📖 量化＋AI 混合判定邏輯、四大支柱權重與防呆護欄說明（點擊展開）",
+    key_prefix: str = "tab5_bt_guide",
+) -> None:
+    """Render collapsible Quant+AI Backtest Weighting & Guardrail Guide inside Tab 5."""
+    with st.expander(title, expanded=False, key=f"{key_prefix}_expander"):
+        st.markdown(_BACKTEST_AI_GUIDE_MD)
