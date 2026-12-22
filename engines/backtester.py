@@ -858,7 +858,8 @@ def summarize_backtest_records(
     hybrid = [
         r
         for r in record_list
-        if (r.ai_verdict is not None or bool(r.ai_reasoning))
+        if r.is_statistically_submartingale
+        and (r.ai_verdict is not None or bool(r.ai_reasoning))
         and r.final_composite_score >= quant_score_threshold
         and r.ai_verdict != "BROKEN"
     ]
@@ -890,7 +891,8 @@ def summarize_backtest_records(
             [
                 r
                 for r in date_recs
-                if (r.ai_verdict is not None or bool(r.ai_reasoning))
+                if r.is_statistically_submartingale
+                and (r.ai_verdict is not None or bool(r.ai_reasoning))
                 and r.final_composite_score >= quant_score_threshold
                 and r.ai_verdict != "BROKEN"
             ]
@@ -1073,8 +1075,8 @@ async def run_backtest_async(
             qualifying = [
                 pair[1].ticker
                 for pair in sliced_items
-                if pair[1].quant_score >= config.quant_score_threshold
-                or pair[1].is_statistically_submartingale
+                if pair[1].is_statistically_submartingale
+                and pair[1].quant_score >= config.quant_score_threshold
             ]
             if config.top_n_per_date is not None:
                 qualifying = qualifying[: config.top_n_per_date]

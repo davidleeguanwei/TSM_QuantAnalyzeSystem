@@ -803,11 +803,16 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
         bt_top_n: Optional[int] = None
         if enable_ai_blind:
             bt_top_n = st.slider(
-                "每個切點進入 AI 盲測的 Top N 數量",
+                "單一切點最多送 AI 盲測的標的上限（省 API 用量）",
                 min_value=1,
-                max_value=15,
-                value=5,
+                max_value=20,
+                value=10,
                 step=1,
+                help=(
+                    "當某個歷史切點有多檔標的同時通過「7 大關且達量化門檻」時，"
+                    "系統會依量化分數由高到低，最多只挑前 N 檔送去呼叫 Tavily 與 Gemini 盲測（控制等待時間與 API 額度）；"
+                    "若要所有過關標的都送測，將上限拉高於過關家數即可。"
+                ),
                 key="bt_top_n",
             )
 
