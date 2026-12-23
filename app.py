@@ -15,6 +15,10 @@ import streamlit as st
 
 from config import BASE_DIR, settings
 from engines.ai_evaluator import compute_dynamic_pillar_weights
+import importlib
+import engines.backtester as _backtester_mod
+if not hasattr(_backtester_mod, "compute_checkpoint_portfolio_analytics"):
+    importlib.reload(_backtester_mod)
 from engines.backtester import (
     BacktestConfig,
     BacktestSummaryReport,
