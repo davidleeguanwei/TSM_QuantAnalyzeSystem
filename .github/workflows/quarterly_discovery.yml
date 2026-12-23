@@ -1,9 +1,11 @@
 name: Quarterly Top 100 Green/Yellow Portfolio Discovery
 
 on:
-  schedule:
-    # UTC 02:00 on Jan 1, Apr 1, Jul 1, Oct 1 = Taiwan (UTC+8) 10:00 on the 1st of every quarter
-    - cron: '0 2 1 1,4,7,10 *'
+  # Native GitHub Actions `schedule` is disabled to avoid UTC-peak queue delays and duplicate runs;
+  # quarterly execution is now triggered precisely via cron-job.org -> workflow_dispatch API
+  # (Jan/Apr/Jul/Oct 1st 10:00 Asia/Taipei).
+  # schedule:
+  #   - cron: '0 2 1 1,4,7,10 *'
   workflow_dispatch:
     inputs:
       eval_years:
