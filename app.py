@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import calendar
 import html
+import importlib
 import re
 from datetime import date
 from pathlib import Path
@@ -15,7 +17,6 @@ import streamlit as st
 
 from config import BASE_DIR, settings
 from engines.ai_evaluator import compute_dynamic_pillar_weights
-import importlib
 import engines.backtester as _backtester_mod
 if not hasattr(_backtester_mod, "compute_checkpoint_portfolio_analytics"):
     importlib.reload(_backtester_mod)
@@ -443,17 +444,34 @@ def _render_quant_diagnostics_table(quant_results: List[QuantCheckResult]) -> No
     )
 
 
-DEFAULT_BACKTEST_DATES = [
-    "2024-06-30",
-    "2024-09-30",
-    "2024-12-31",
-    "2025-03-31",
-    "2025-06-30",
-    "2025-09-30",
-    "2025-12-31",
-    "2026-03-31",
-    "2026-06-30",
-]
+def _build_recent_month_end_dates(
+    total_months: int = 36,
+    reference_today: Optional[date] = None,
+) -> List[str]:
+    """Return chronologically sorted completed month-end dates (YYYY-MM-DD) ending before reference_today."""
+    today = reference_today or date.today()
+    y, m = today.year, today.month
+    # Start from the most recently completed calendar month (or current month if today is month-end)
+    last_day_cur = calendar.monthrange(y, m)[1]
+    if today.day < last_day_cur:
+        m -= 1
+        if m == 0:
+            m = 12
+            y -= 1
+    out: List[str] = []
+    for _ in range(total_months):
+        last_day = calendar.monthrange(y, m)[1]
+        out.append(date(y, m, last_day).isoformat())
+        m -= 1
+        if m == 0:
+            m = 12
+            y -= 1
+    out.reverse()
+    return out
+
+
+DEFAULT_BACKTEST_DATES = _build_recent_month_end_dates(total_months=36)
+DEFAULT_BACKTEST_1Y_DATES = DEFAULT_BACKTEST_DATES[-12:]
 
 
 def _per_date_seven_gate_stats(report: BacktestSummaryReport, dates: List[str]) -> tuple[List[float], List[float]]:
@@ -835,18 +853,48 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
         )
 
     with cfg_col2:
+        month_end_options = _build_recent_month_end_dates(total_months=36)
+        default_1y_dates = month_end_options[-12:]
+        if "bt_custom_date_list" not in st.session_state:
+            st.session_state["bt_custom_date_list"] = []
+        if "bt_eval_dates_select" not in st.session_state:
+            st.session_state["bt_eval_dates_select"] = list(default_1y_dates)
+
+        def _on_add_custom_bt_date() -> None:
+            picked = st.session_state.get("bt_custom_date_picker")
+            if isinstance(picked, date):
+                iso = picked.isoformat()
+                if iso not in st.session_state["bt_custom_date_list"]:
+                    st.session_state["bt_custom_date_list"] = sorted(
+                        set(st.session_state["bt_custom_date_list"]) | {iso}
+                    )
+                cur_sel = list(st.session_state.get("bt_eval_dates_select", []))
+                if iso not in cur_sel:
+                    st.session_state["bt_eval_dates_select"] = sorted(set(cur_sel) | {iso})
+
+        all_date_options = sorted(set(month_end_options) | set(st.session_state["bt_custom_date_list"]))
         selected_dates = st.multiselect(
-            "歷史評估切點 T0 (季底預設清單)",
-            options=DEFAULT_BACKTEST_DATES,
-            default=["2025-03-31", "2025-06-30"],
+            "歷史評估切點 T0（預設為近 1 年每月月底日，可自由增減）",
+            options=all_date_options,
             key="bt_eval_dates_select",
         )
-        custom_dates_str = st.text_input(
-            "或補充自訂切點 (YYYY-MM-DD，逗號分隔)",
-            value="",
-            placeholder="例如：2024-11-29, 2025-09-30",
-            key="bt_custom_dates",
-        )
+
+        cal_col, add_col = st.columns([2.4, 1.0], vertical_alignment="bottom")
+        with cal_col:
+            st.date_input(
+                "補充自訂切點（日曆點選，避免手打輸入錯誤）",
+                value=date.fromisoformat(default_1y_dates[-1]),
+                min_value=date(2015, 1, 1),
+                max_value=date.today(),
+                key="bt_custom_date_picker",
+            )
+        with add_col:
+            st.button(
+                "➕ 加入切點",
+                use_container_width=True,
+                on_click=_on_add_custom_bt_date,
+                key="bt_add_custom_date_btn",
+            )
         st.caption(
             "📅 **最早可追溯切點提示**："
             "① **純量化回測**：只要該股當時上市滿 1 年（且 `T0 + H` 交易日已發生），理論上可追溯至 **10 年以上**；"
@@ -906,32 +954,12 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
 
     if run_bt_btn:
         bt_tickers = parse_watchlist_text(bt_watchlist_text)
-        eval_dates: List[str] = list(selected_dates)
-        invalid_date_err: Optional[str] = None
-        if custom_dates_str.strip():
-            for token in custom_dates_str.split(","):
-                cleaned = token.strip()
-                if not cleaned:
-                    continue
-                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", cleaned):
-                    invalid_date_err = f"日期格式錯誤：`{cleaned}`（請使用 `YYYY-MM-DD`，例如 `2025-04-30`）"
-                    break
-                try:
-                    date.fromisoformat(cleaned)
-                    if cleaned not in eval_dates:
-                        eval_dates.append(cleaned)
-                except ValueError:
-                    invalid_date_err = (
-                        f"無效的日曆日期：`{cleaned}`（該月份沒有此日期，請檢查大小月或閏年，例如 4 月只有 30 天）"
-                    )
-                    break
+        eval_dates: List[str] = sorted(set(selected_dates))
 
-        if invalid_date_err:
-            st.error(invalid_date_err)
-        elif not bt_tickers:
+        if not bt_tickers:
             st.warning("請輸入至少一檔回測股票代號。")
         elif not eval_dates:
-            st.warning("請至少選擇或輸入一個歷史評估切點 T0。")
+            st.warning("請至少選擇一個歷史評估切點 T0。")
         else:
             bt_progress = st.progress(0.0, text="初始化零前視偏差回測引擎...")
 
