@@ -387,3 +387,92 @@ def test_runner_cli_backtest_mode(tmp_path, capsys):
     assert "Quant-Only" in stdout
     assert "Quant + AI" in stdout
     assert "BROKEN" in stdout
+
+
+def test_compute_checkpoint_portfolio_analytics():
+    """Verify multi-checkpoint cumulative equity, dynamic exposure, Sharpe, MDD, Payoff & IR."""
+    from engines.backtester import BacktestTradeRecord, compute_checkpoint_portfolio_analytics
+
+    r_pos20 = float(np.log(1.20))
+    r_neg10 = float(np.log(0.90))
+    r_pos10 = float(np.log(1.10))
+
+    records = [
+        # T0 #1: Stock A passes 7-gate & >=60 (+20%), Stock B fails 7-gate (-10%)
+        BacktestTradeRecord(
+            eval_date="2025-03-31",
+            exit_date="2025-09-30",
+            ticker="A",
+            price_at_t0=100.0,
+            price_at_t1=120.0,
+            realized_log_return=r_pos20,
+            is_winner=True,
+            quant_score=75.0,
+            is_statistically_submartingale=True,
+            final_composite_score=75.0,
+        ),
+        BacktestTradeRecord(
+            eval_date="2025-03-31",
+            exit_date="2025-09-30",
+            ticker="B",
+            price_at_t0=100.0,
+            price_at_t1=90.0,
+            realized_log_return=r_neg10,
+            is_winner=False,
+            quant_score=45.0,
+            is_statistically_submartingale=False,
+            final_composite_score=45.0,
+        ),
+        # T0 #2: Neither passes 7-gate (cash checkpoint for quant_only -> 0% return, 0% exposure)
+        BacktestTradeRecord(
+            eval_date="2025-06-30",
+            exit_date="2025-12-31",
+            ticker="A",
+            price_at_t0=100.0,
+            price_at_t1=90.0,
+            realized_log_return=r_neg10,
+            is_winner=False,
+            quant_score=40.0,
+            is_statistically_submartingale=False,
+            final_composite_score=40.0,
+        ),
+        BacktestTradeRecord(
+            eval_date="2025-06-30",
+            exit_date="2025-12-31",
+            ticker="B",
+            price_at_t0=100.0,
+            price_at_t1=110.0,
+            realized_log_return=r_pos10,
+            is_winner=True,
+            quant_score=50.0,
+            is_statistically_submartingale=False,
+            final_composite_score=50.0,
+        ),
+    ]
+
+    res = compute_checkpoint_portfolio_analytics(
+        records=records,
+        quant_score_threshold=60.0,
+        holding_days=126,
+        market="TW",
+    )
+    assert res["dates"] == ["起點 (1.0x)", "2025-03-31", "2025-06-30"]
+    by_key = {s["key"]: s for s in res["strategies"]}
+
+    bm = by_key["all"]
+    q = by_key["quant_only"]
+
+    # Benchmark: T1 avg (+20% -10%)/2 = +5%, T2 avg (-10% +10%)/2 = 0% -> equity = [1.0, 1.05, 1.05]
+    assert bm["equity_curve"] == pytest.approx([1.0, 1.05, 1.05], abs=1e-5)
+    assert bm["exposures"] == pytest.approx([1.0, 1.0])
+    assert bm["payoff_ratio"] == pytest.approx(1.5, abs=1e-4)  # avg win +15% / avg loss 10%
+    assert bm["profit_factor"] == pytest.approx(1.5, abs=1e-4)
+
+    # Quant-Only: T1 +20% (1/2 exposure), T2 cash 0% (0/2 exposure) -> equity = [1.0, 1.20, 1.20]
+    assert q["equity_curve"] == pytest.approx([1.0, 1.20, 1.20], abs=1e-5)
+    assert q["exposures"] == pytest.approx([0.5, 0.0])
+    assert q["cash_checkpoints"] == 1
+    assert q["mdd"] == pytest.approx(0.0)
+    assert q["excess_cumulative_return"] == pytest.approx(0.15, abs=1e-4)
+    assert q["sharpe"] is not None
+    assert q["beat_benchmark_rate"] == pytest.approx(0.5)

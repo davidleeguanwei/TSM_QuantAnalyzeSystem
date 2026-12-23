@@ -18,6 +18,7 @@ from engines.ai_evaluator import compute_dynamic_pillar_weights
 from engines.backtester import (
     BacktestConfig,
     BacktestSummaryReport,
+    compute_checkpoint_portfolio_analytics,
     run_backtest,
 )
 from models.schemas import (
@@ -597,6 +598,81 @@ def _build_backtest_return_chart(report: BacktestSummaryReport) -> go.Figure:
     return fig
 
 
+def _build_backtest_cumulative_equity_chart(analytics: dict) -> go.Figure:
+    """Plot multi-checkpoint compounded cumulative equity curves (Benchmark = All Evaluated = 1.0x)."""
+    fig = go.Figure()
+    dates = analytics.get("dates", [])
+    for strat in analytics.get("strategies", []):
+        eq = strat["equity_curve"]
+        final_eq = eq[-1] if eq else 1.0
+        fig.add_trace(
+            go.Scatter(
+                name=f"{strat['label']} ({final_eq:.2f}x)",
+                x=dates,
+                y=eq,
+                mode="lines+markers",
+                line=dict(
+                    color=strat["color"],
+                    dash=strat["dash"],
+                    width=2.2 if strat["key"] == "all" else 2.8,
+                ),
+                marker=dict(size=6),
+                hovertemplate="%{x}<br>累積淨值: %{y:.3f}x<extra>" + strat["label"] + "</extra>",
+            )
+        )
+    fig.add_hline(y=1.0, line_dash="dot", line_color="#94a3b8", line_width=1)
+    fig.update_layout(
+        title="多策略跨切點累積淨值曲線比較（起點 = 1.00x，虛線＝全市場基準）",
+        xaxis_title="歷史評估切點 T0（按時間順序連乘）",
+        yaxis_title="累積淨值倍數 (x)",
+        xaxis_type="category",
+        template="plotly_white",
+        height=390,
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+    )
+    return fig
+
+
+def _build_backtest_dynamic_exposure_chart(analytics: dict) -> go.Figure:
+    """Plot multi-checkpoint dynamic exposure (selected / total universe %) across strategies."""
+    fig = go.Figure()
+    raw_dates = analytics.get("raw_dates", [])
+    for strat in analytics.get("strategies", []):
+        exp_pct = [e * 100.0 for e in strat["exposures"]]
+        counts = strat["counts"]
+        is_bm = strat["key"] == "all"
+        fig.add_trace(
+            go.Scatter(
+                name=strat["label"],
+                x=raw_dates,
+                y=exp_pct,
+                mode="lines+markers",
+                fill="tozeroy" if strat["key"] == "quant_only" else None,
+                fillcolor="rgba(37, 99, 235, 0.10)" if strat["key"] == "quant_only" else None,
+                line=dict(
+                    color=strat["color"],
+                    dash=strat["dash"],
+                    width=2.0 if is_bm else 2.5,
+                ),
+                customdata=counts,
+                hovertemplate="%{x}<br>動態曝險: %{y:.1f}% (入選 %{customdata} 檔)<extra>"
+                + strat["label"]
+                + "</extra>",
+            )
+        )
+    fig.update_layout(
+        title="多策略動態曝險變化圖（當期入選檔數 ÷ 全樣本總檔數，0% 代表該期空手避險）",
+        xaxis_title="歷史評估切點 T0",
+        yaxis_title="動態曝險 / 入選比例 (%)",
+        yaxis=dict(range=[-3, 108]),
+        xaxis_type="category",
+        template="plotly_white",
+        height=320,
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+    )
+    return fig
+
+
 def _render_live_screening_tab(
     reports: List[FinalStockReport],
     quant_results: List[QuantCheckResult],
@@ -999,6 +1075,70 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
             st.plotly_chart(_build_backtest_winrate_chart(bt_report), use_container_width=True)
         with ch_right:
             st.plotly_chart(_build_backtest_return_chart(bt_report), use_container_width=True)
+
+        # 3.5 Multi-Checkpoint Cumulative Equity, Dynamic Exposure & Walk-Forward-Style Risk Table
+        analytics = compute_checkpoint_portfolio_analytics(
+            records=bt_report.records,
+            quant_score_threshold=float(meta.get("quant_threshold", 60.0)),
+            holding_days=int(meta.get("holding_days", 126)),
+            market=meta.get("market", "TW"),
+        )
+        if analytics.get("strategies"):
+            st.subheader("📈 多策略累積淨值曲線、動態曝險與進階風控分析（以全市場樣本為基準）")
+            st.caption(
+                "各切點對當期入選標的採等權重配置並依序連乘為累積淨值（起點 1.00x）；"
+                "若某切點無標的過關（n=0），該期空手避險（報酬 0%、動態曝險 0%）。"
+                "夏普值與資訊比率（IR）依單期持有天數 H 年化計算（需至少 2 個歷史切點）。"
+            )
+            st.plotly_chart(_build_backtest_cumulative_equity_chart(analytics), use_container_width=True)
+            st.plotly_chart(_build_backtest_dynamic_exposure_chart(analytics), use_container_width=True)
+
+            def _fmt_ratio(val: Optional[float]) -> str:
+                if val is None:
+                    return "N/A"
+                if np.isinf(val):
+                    return "∞ (無虧損單)"
+                return f"{val:.2f}"
+
+            def _fmt_sharpe(val: Optional[float], diff: Optional[float], is_bm: bool) -> str:
+                if val is None:
+                    return "N/A (需≥2切點)"
+                if is_bm or diff is None:
+                    return f"{val:.2f} (基準)"
+                return f"{val:.2f} ({diff:+.2f})"
+
+            def _fmt_mdd(val: float, diff: float, is_bm: bool) -> str:
+                if is_bm:
+                    return f"{val:.2%} (基準)"
+                return f"{val:.2%} ({diff:+.2%})"
+
+            risk_rows = []
+            for s in analytics["strategies"]:
+                is_bm = s["key"] == "all"
+                risk_rows.append(
+                    {
+                        "策略分組": s["label"],
+                        "總交易筆數": s["total_trades"],
+                        "累積總報酬": f"{s['cumulative_return']:+.2%}",
+                        "超額總報酬 (vs基準)": "基準 (0.00%)"
+                        if is_bm
+                        else f"{s['excess_cumulative_return']:+.2%}",
+                        "策略夏普 (vs基準)": _fmt_sharpe(s["sharpe"], s["sharpe_vs_benchmark"], is_bm),
+                        "策略 MDD (vs基準)": _fmt_mdd(s["mdd"], s["mdd_vs_benchmark"], is_bm),
+                        "交易勝率": f"{s['win_rate']:.2%}",
+                        "盈虧比 (Payoff)": _fmt_ratio(s["payoff_ratio"]),
+                        "獲利因子 (PF)": _fmt_ratio(s["profit_factor"]),
+                        "平均動態曝險": f"{s['avg_exposure']:.1%}",
+                        "空手避險期數": f"{s['cash_checkpoints']} / {s['num_checkpoints']}",
+                        "切點勝過基準率": "—"
+                        if s["beat_benchmark_rate"] is None
+                        else f"{s['beat_benchmark_rate']:.1%}",
+                        "資訊比率 (IR)": "—"
+                        if is_bm
+                        else ("N/A" if s["information_ratio"] is None else f"{s['information_ratio']:+.2f}"),
+                    }
+                )
+            st.dataframe(pd.DataFrame(risk_rows), use_container_width=True, hide_index=True)
 
     # 4. Individual Trade Records Table
     st.subheader("📋 歷史切點樣本外驗證明細")

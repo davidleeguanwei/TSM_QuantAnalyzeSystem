@@ -1320,3 +1320,206 @@ def format_backtest_summary_table(report: BacktestSummaryReport) -> str:
             )
         lines.append("=" * 78)
     return "\n".join(lines)
+
+
+def compute_checkpoint_portfolio_analytics(
+    records: Sequence[BacktestTradeRecord],
+    quant_score_threshold: float = DEFAULT_QUANT_THRESHOLD,
+    holding_days: int = DEFAULT_HOLDING_DAYS,
+    market: MarketType = "TW",
+) -> Dict[str, Any]:
+    """Compute multi-checkpoint cumulative equity curves, dynamic exposures, Sharpe, MDD, Payoff, PF & IR.
+
+    Benchmark is always 'all' (equal-weight across all evaluated stocks at each checkpoint T0).
+    For filtered strategies (7-Gate, Quant-Only, Quant+AI), each checkpoint equally weights
+    qualifying stocks; when zero stocks qualify at a checkpoint, the strategy stays in cash
+    (0% period return and 0% dynamic exposure).
+    """
+    record_list = list(records)
+    if not record_list:
+        return {"dates": [], "raw_dates": [], "strategies": []}
+
+    by_date: Dict[str, List[BacktestTradeRecord]] = {}
+    for rec in record_list:
+        by_date.setdefault(rec.eval_date, []).append(rec)
+
+    raw_dates = sorted(by_date.keys())
+    num_dates = len(raw_dates)
+    dates_with_start = ["起點 (1.0x)", *raw_dates]
+
+    periods_per_year = 252.0 / max(1.0, float(holding_days))
+    rf_annual = 0.015 if market == "TW" else 0.040
+    rf_per_period = rf_annual / periods_per_year
+
+    has_ai_eval = any(r.ai_verdict is not None or bool(r.ai_reasoning) for r in record_list)
+
+    strategy_specs: List[tuple[str, str, str, str, Callable[[BacktestTradeRecord], bool]]] = [
+        (
+            "all",
+            "全市場樣本 (基準 Benchmark)",
+            "#64748b",
+            "dash",
+            lambda r: True,
+        ),
+        (
+            "seven_gate",
+            "純 7 大關通過組 (不卡分數)",
+            "#f59e0b",
+            "solid",
+            lambda r: bool(r.is_statistically_submartingale),
+        ),
+        (
+            "quant_only",
+            f"純量化基準組 (過 7 大關且 >= {quant_score_threshold:.0f})",
+            "#2563eb",
+            "solid",
+            lambda r: bool(r.is_statistically_submartingale) and r.quant_score >= quant_score_threshold,
+        ),
+    ]
+    if has_ai_eval:
+        strategy_specs.append(
+            (
+                "hybrid",
+                "量化＋AI 混合組 (Quant + AI Filter)",
+                "#10b981",
+                "solid",
+                lambda r: bool(r.is_statistically_submartingale)
+                and (r.ai_verdict is not None or bool(r.ai_reasoning))
+                and r.final_composite_score >= quant_score_threshold
+                and r.ai_verdict != "BROKEN",
+            )
+        )
+
+    def _compute_mdd(equity_series: Sequence[float]) -> float:
+        arr = np.asarray(equity_series, dtype=float)
+        if arr.size == 0:
+            return 0.0
+        peaks = np.maximum.accumulate(arr)
+        drawdowns = arr / np.where(peaks > 0.0, peaks, 1.0) - 1.0
+        return float(np.min(drawdowns))
+
+    computed: List[Dict[str, Any]] = []
+    bm_period_returns: Optional[np.ndarray] = None
+    bm_cum_return: float = 0.0
+    bm_sharpe: Optional[float] = None
+    bm_mdd: float = 0.0
+
+    for key, label, color, dash, pred in strategy_specs:
+        period_returns: List[float] = []
+        exposures: List[float] = []
+        counts: List[int] = []
+        equity_curve: List[float] = [1.0]
+        matched_trades: List[BacktestTradeRecord] = []
+
+        eq = 1.0
+        for d in raw_dates:
+            day_all = by_date[d]
+            total_n = len(day_all)
+            day_sel = [r for r in day_all if pred(r)]
+            sel_n = len(day_sel)
+            matched_trades.extend(day_sel)
+            counts.append(sel_n)
+            exposures.append(float(sel_n / total_n) if total_n > 0 else 0.0)
+
+            if sel_n > 0:
+                simple_rets = [float(np.exp(r.realized_log_return) - 1.0) for r in day_sel]
+                p_ret = float(np.mean(simple_rets))
+            else:
+                p_ret = 0.0
+            period_returns.append(p_ret)
+            eq *= max(1e-6, 1.0 + p_ret)
+            equity_curve.append(round(eq, 6))
+
+        p_arr = np.asarray(period_returns, dtype=float)
+        cum_return = float(equity_curve[-1] - 1.0)
+        mdd = _compute_mdd(equity_curve)
+
+        sharpe: Optional[float] = None
+        if num_dates >= 2:
+            std_p = float(np.std(p_arr, ddof=1))
+            if std_p > 1e-12:
+                sharpe = float(((float(np.mean(p_arr)) - rf_per_period) / std_p) * np.sqrt(periods_per_year))
+
+        # Trade-level win rate, payoff ratio & profit factor (simple return basis)
+        total_trades = len(matched_trades)
+        if total_trades > 0:
+            trade_simple = [float(np.exp(r.realized_log_return) - 1.0) for r in matched_trades]
+            wins = [x for x in trade_simple if x > 0.0]
+            losses = [x for x in trade_simple if x <= 0.0]
+            win_rate = float(len(wins) / total_trades)
+            if wins and losses:
+                avg_win = float(np.mean(wins))
+                avg_loss_abs = abs(float(np.mean(losses)))
+                payoff_ratio: Optional[float] = avg_win / avg_loss_abs if avg_loss_abs > 1e-12 else float("inf")
+                sum_loss_abs = abs(float(np.sum(losses)))
+                profit_factor: Optional[float] = float(np.sum(wins)) / sum_loss_abs if sum_loss_abs > 1e-12 else float("inf")
+            elif wins and not losses:
+                payoff_ratio = float("inf")
+                profit_factor = float("inf")
+            else:
+                payoff_ratio = 0.0
+                profit_factor = 0.0
+        else:
+            win_rate = 0.0
+            payoff_ratio = None
+            profit_factor = None
+
+        avg_exposure = float(np.mean(exposures)) if exposures else 0.0
+        cash_checkpoints = int(sum(1 for c in counts if c == 0))
+
+        if key == "all":
+            bm_period_returns = p_arr
+            bm_cum_return = cum_return
+            bm_sharpe = sharpe
+            bm_mdd = mdd
+            excess_cum_return: Optional[float] = 0.0
+            sharpe_vs_bm: Optional[float] = 0.0 if sharpe is not None else None
+            mdd_vs_bm: Optional[float] = 0.0
+            beat_bm_rate: Optional[float] = None
+            info_ratio: Optional[float] = None
+        else:
+            excess_cum_return = cum_return - bm_cum_return
+            sharpe_vs_bm = (sharpe - bm_sharpe) if (sharpe is not None and bm_sharpe is not None) else None
+            mdd_vs_bm = mdd - bm_mdd
+            assert bm_period_returns is not None
+            diff_arr = p_arr - bm_period_returns
+            beat_bm_rate = float(np.mean(diff_arr > 1e-12))
+            info_ratio = None
+            if num_dates >= 2:
+                te = float(np.std(diff_arr, ddof=1))
+                if te > 1e-12:
+                    info_ratio = float((float(np.mean(diff_arr)) / te) * np.sqrt(periods_per_year))
+
+        computed.append(
+            {
+                "key": key,
+                "label": label,
+                "color": color,
+                "dash": dash,
+                "equity_curve": equity_curve,
+                "period_returns": period_returns,
+                "exposures": exposures,
+                "counts": counts,
+                "total_trades": total_trades,
+                "cumulative_return": cum_return,
+                "excess_cumulative_return": excess_cum_return,
+                "sharpe": sharpe,
+                "sharpe_vs_benchmark": sharpe_vs_bm,
+                "mdd": mdd,
+                "mdd_vs_benchmark": mdd_vs_bm,
+                "win_rate": win_rate,
+                "payoff_ratio": payoff_ratio,
+                "profit_factor": profit_factor,
+                "avg_exposure": avg_exposure,
+                "cash_checkpoints": cash_checkpoints,
+                "num_checkpoints": num_dates,
+                "beat_benchmark_rate": beat_bm_rate,
+                "information_ratio": info_ratio,
+            }
+        )
+
+    return {
+        "dates": dates_with_start,
+        "raw_dates": raw_dates,
+        "strategies": computed,
+    }
