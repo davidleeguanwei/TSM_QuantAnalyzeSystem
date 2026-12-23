@@ -183,6 +183,7 @@ class BacktestTradeRecord(BaseModel):
     is_winner: bool
     quant_score: float
     is_statistically_submartingale: bool = False
+    target_vol_weight: float = 0.0
     ai_verdict: Optional[VerdictType] = None
     ai_drift_score: Optional[int] = None
     final_composite_score: float
@@ -1258,6 +1259,7 @@ async def run_backtest_async(
                     is_winner=slice_res.is_winner,
                     quant_score=quant_res.quant_score,
                     is_statistically_submartingale=quant_res.is_statistically_submartingale,
+                    target_vol_weight=float(quant_res.target_vol_weight or 0.0),
                     ai_verdict=ai_verdict,
                     ai_drift_score=ai_drift_score,
                     final_composite_score=final_composite_score,
@@ -1425,6 +1427,7 @@ def compute_checkpoint_portfolio_analytics(
     for key, label, color, dash, pred in strategy_specs:
         period_returns: List[float] = []
         exposures: List[float] = []
+        capital_exposures: List[float] = []
         counts: List[int] = []
         equity_curve: List[float] = [1.0]
         matched_trades: List[BacktestTradeRecord] = []
@@ -1438,6 +1441,17 @@ def compute_checkpoint_portfolio_analytics(
             matched_trades.extend(day_sel)
             counts.append(sel_n)
             exposures.append(float(sel_n / total_n) if total_n > 0 else 0.0)
+
+            if key == "all":
+                cap_exp = 1.0 if total_n > 0 else 0.0
+            elif sel_n > 0:
+                raw_w = sum(max(0.0, float(r.target_vol_weight)) for r in day_sel)
+                if raw_w <= 1e-12:
+                    raw_w = min(1.0, sel_n * 0.25)
+                cap_exp = min(1.0, float(raw_w))
+            else:
+                cap_exp = 0.0
+            capital_exposures.append(cap_exp)
 
             if sel_n > 0:
                 simple_rets = [float(np.exp(r.realized_log_return) - 1.0) for r in day_sel]
@@ -1494,6 +1508,8 @@ def compute_checkpoint_portfolio_analytics(
             profit_factor = None
 
         avg_exposure = float(np.mean(exposures)) if exposures else 0.0
+        avg_capital_exposure = float(np.mean(capital_exposures)) if capital_exposures else 0.0
+        avg_idle_cash = max(0.0, 1.0 - avg_capital_exposure)
         cash_checkpoints = int(sum(1 for c in counts if c == 0))
 
         if key == "all":
@@ -1540,6 +1556,7 @@ def compute_checkpoint_portfolio_analytics(
                 "equity_curve": equity_curve,
                 "period_returns": period_returns,
                 "exposures": exposures,
+                "capital_exposures": capital_exposures,
                 "counts": counts,
                 "total_trades": total_trades,
                 "cumulative_return": cum_return,
@@ -1555,6 +1572,8 @@ def compute_checkpoint_portfolio_analytics(
                 "payoff_ratio": payoff_ratio,
                 "profit_factor": profit_factor,
                 "avg_exposure": avg_exposure,
+                "avg_capital_exposure": avg_capital_exposure,
+                "avg_idle_cash": avg_idle_cash,
                 "cash_checkpoints": cash_checkpoints,
                 "num_checkpoints": num_dates,
                 "beat_benchmark_rate": beat_bm_rate,

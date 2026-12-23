@@ -688,13 +688,53 @@ def _build_backtest_dynamic_exposure_chart(analytics: dict) -> go.Figure:
             )
         )
     fig.update_layout(
-        title="多策略標的入選比例變化圖（精選度 ＝ 當期入選檔數 ÷ 全樣本總檔數；0% 代表當期空手）",
+        title="多策略標的入選比例變化圖（精選度 ＝ 入選檔數 ÷ 總檔數）",
         xaxis_title="歷史評估切點 T0",
         yaxis_title="標的入選比例 / 精選度 (%)",
         yaxis=dict(range=[-3, 108]),
         xaxis_type="category",
         template="plotly_white",
-        height=320,
+        height=330,
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+    )
+    return fig
+
+
+def _build_backtest_capital_exposure_chart(analytics: dict) -> go.Figure:
+    """Plot Tab-2-style volatility-targeted capital exposure & idle cash ratio across checkpoints."""
+    fig = go.Figure()
+    raw_dates = analytics.get("raw_dates", [])
+    for strat in analytics.get("strategies", []):
+        cap_pct = [e * 100.0 for e in strat.get("capital_exposures", [])]
+        idle_pct = [max(0.0, 100.0 - x) for x in cap_pct]
+        is_bm = strat["key"] == "all"
+        fig.add_trace(
+            go.Scatter(
+                name=strat["label"],
+                x=raw_dates,
+                y=cap_pct,
+                mode="lines+markers",
+                fill="tozeroy" if strat["key"] == "quant_only" else None,
+                fillcolor="rgba(16, 185, 129, 0.14)" if strat["key"] == "quant_only" else None,
+                line=dict(
+                    color=strat["color"],
+                    dash=strat["dash"],
+                    width=2.0 if is_bm else 2.5,
+                ),
+                customdata=idle_pct,
+                hovertemplate="%{x}<br>建議資金投入: %{y:.1f}%<br>閒置現金比例: %{customdata:.1f}%<extra>"
+                + strat["label"]
+                + "</extra>",
+            )
+        )
+    fig.update_layout(
+        title="真實資金動態曝險圖（比照嚴格雙軌 target_vol_weight，100% − 曝險 ＝ 閒置資金）",
+        xaxis_title="歷史評估切點 T0",
+        yaxis_title="建議資金投入比例 (%)",
+        yaxis=dict(range=[-3, 108]),
+        xaxis_type="category",
+        template="plotly_white",
+        height=330,
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
     )
     return fig
@@ -1133,7 +1173,11 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                 "注意：下方「標的入選比例」代表篩選精選度（入選檔數 ÷ 總名單檔數），與 Tab 2 嚴格雙軌的「真實資金倉位動態曝險」定義不同。"
             )
             st.plotly_chart(_build_backtest_cumulative_equity_chart(analytics), use_container_width=True)
-            st.plotly_chart(_build_backtest_dynamic_exposure_chart(analytics), use_container_width=True)
+            exp_col1, exp_col2 = st.columns(2)
+            with exp_col1:
+                st.plotly_chart(_build_backtest_dynamic_exposure_chart(analytics), use_container_width=True)
+            with exp_col2:
+                st.plotly_chart(_build_backtest_capital_exposure_chart(analytics), use_container_width=True)
 
             def _fmt_ratio(val: Optional[float]) -> str:
                 if val is None:
@@ -1185,6 +1229,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                         "盈虧比 (Payoff)": _fmt_ratio(s["payoff_ratio"]),
                         "獲利因子 (PF)": _fmt_ratio(s["profit_factor"]),
                         "平均入選比例 (精選度)": f"{s['avg_exposure']:.1%}",
+                        "平均資金曝險 (閒置現金)": f"{s['avg_capital_exposure']:.1%} (閒置 {s['avg_idle_cash']:.1%})",
                         "空手避險期數": f"{s['cash_checkpoints']} / {s['num_checkpoints']}",
                         "切點勝過基準率": "—"
                         if s["beat_benchmark_rate"] is None

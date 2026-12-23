@@ -422,6 +422,7 @@ def test_compute_checkpoint_portfolio_analytics():
             is_winner=True,
             quant_score=75.0,
             is_statistically_submartingale=True,
+            target_vol_weight=0.35,
             final_composite_score=75.0,
         ),
         BacktestTradeRecord(
@@ -484,6 +485,9 @@ def test_compute_checkpoint_portfolio_analytics():
     # Quant-Only: T1 +20% (1/2 exposure), T2 cash 0% (0/2 exposure) -> equity = [1.0, 1.20, 1.20]
     assert q["equity_curve"] == pytest.approx([1.0, 1.20, 1.20], abs=1e-5)
     assert q["exposures"] == pytest.approx([0.5, 0.0])
+    assert q["capital_exposures"] == pytest.approx([0.35, 0.0])
+    assert q["avg_capital_exposure"] == pytest.approx(0.175)
+    assert q["avg_idle_cash"] == pytest.approx(0.825)
     assert q["cash_checkpoints"] == 1
     assert q["mdd"] == pytest.approx(0.0)
     assert np.isinf(q["calmar_ratio"])  # positive return with zero drawdown
