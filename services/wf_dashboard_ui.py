@@ -352,23 +352,45 @@ def render_strict_walk_forward_tab() -> None:
             key="wf_max_single_weight_pct",
         )
 
-        c_act1, c_act2 = st.columns([2.1, 1.3], vertical_alignment="center")
+        cur_daily = load_watchlist_file(DAILY_WATCHLIST_PATH) if DAILY_WATCHLIST_PATH.exists() else []
+
+        c_act1, c_act2, c_act3 = st.columns([1.8, 1.15, 1.25], vertical_alignment="center")
         run_wf_btn = c_act1.button(
             "執行防作弊 Walk-Forward 統計驗證",
             type="primary",
             width="stretch",
             key="wf_run_btn",
         )
-        save_daily_btn = c_act2.button(
-            "⭐ 覆蓋為每日自動掃描觀察名單",
+        load_daily_btn = c_act2.button(
+            "📂 載入每日觀察名單",
             width="stretch",
-            help="將目前上方輸入框內的標的清單直接覆蓋至 configs/daily_watchlist.txt；若已設定 GITHUB_TOKEN 也會自動同步至 GitHub，供隔天 09:00 自動掃描使用。",
+            disabled=not bool(cur_daily),
+            help="一鍵將目前 configs/daily_watchlist.txt 的每日自動掃描名單載入驗證標的池（並自動切換至對應美股／台股軌道），方便定期健檢是否仍為綠燈。",
+            key="wf_load_daily_watchlist_btn",
+        )
+        save_daily_btn = c_act3.button(
+            "⭐ 覆蓋為每日觀察名單",
+            width="stretch",
+            help="將目前上方輸入框內的標的清單直接覆蓋至 configs/daily_watchlist.txt；若已設定 GITHUB_TOKEN 也會自動同步至 GitHub，供隔天 08:45 自動掃描使用。",
             key="wf_save_daily_watchlist_btn",
         )
 
-        cur_daily = load_watchlist_file(DAILY_WATCHLIST_PATH) if DAILY_WATCHLIST_PATH.exists() else []
         if cur_daily:
-            st.caption(f"📌 目前每日 09:00 自動掃描觀察名單（共 {len(cur_daily)} 檔）：`{', '.join(cur_daily)}`")
+            st.caption(f"📌 目前每日自動掃描觀察名單（共 {len(cur_daily)} 檔）：`{', '.join(cur_daily)}`")
+
+    if load_daily_btn and cur_daily:
+        is_tw_pool = all(
+            t.upper().endswith((".TW", ".TWO")) or t.isdigit()
+            for t in cur_daily
+        )
+        target_preset = (
+            "TW 反倖存者平衡個股 (軌道 B)" if is_tw_pool else "US 反倖存者平衡個股 (軌道 B)"
+        )
+        st.session_state["_wf_apply_discovery"] = {
+            "preset_key": target_preset,
+            "tickers_text": ", ".join(cur_daily),
+        }
+        st.rerun()
 
     if save_daily_btn:
         parsed_daily = parse_watchlist_text(wf_tickers_text)
