@@ -103,6 +103,19 @@ def test_slice_historical_bundle_no_lookahead():
     assert sliced.realized_log_return == pytest.approx(holding_days * 0.001, rel=1e-6)
     assert sliced.is_winner is True
 
+    # Verify bilateral friction deduction reduces realized_log_return accurately for TW stocks
+    sliced_net = slice_historical_bundle(
+        full_bundle=full_bundle,
+        eval_date=t0,
+        holding_days=holding_days,
+        lookback_days=365,
+        reference_today=date(2026, 12, 13),
+        apply_friction=True,
+    )
+    assert sliced_net is not None
+    assert sliced_net.realized_log_return < sliced.realized_log_return
+    assert sliced.realized_log_return - sliced_net.realized_log_return == pytest.approx(0.00786, abs=2e-4)
+
     # If T1 has not arrived relative to reference_today, slice must be skipped (None)
     unreached = slice_historical_bundle(
         full_bundle=full_bundle,

@@ -912,10 +912,11 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
         with sub_c1:
             holding_days = st.slider(
                 "樣本外持有交易日數 (H)",
-                min_value=20,
+                min_value=5,
                 max_value=252,
-                value=126,
+                value=21,
                 step=1,
+                help="預設 21 交易日（約 1 個月），與每月月底切點剛好一期接一期不重疊；並已實扣真實雙邊交易摩擦成本。",
                 key="bt_holding_days",
             )
         with sub_c2:
@@ -1003,8 +1004,11 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
         return
 
     meta = st.session_state.get("backtest_meta", {})
+    mkt_code = meta.get("market", "-")
+    friction_note = "台股實扣手續費+證交稅+滑價 (~0.785%)" if mkt_code == "TW" else "美股實扣雙邊滑價 (~0.10%)"
     st.caption(
-        f"回測條件：市場 `{meta.get('market', '-')}` ｜ 持有期 `H={meta.get('holding_days', 126)}` 交易日 ｜ "
+        f"回測條件：市場 `{mkt_code}` ｜ 持有期 `H={meta.get('holding_days', 21)}` 交易日 ｜ "
+        f"交易摩擦 `{friction_note}` ｜ "
         f"量化基準門檻 `>={meta.get('quant_threshold', 60.0):.0f}` ｜ "
         f"AI 盲測 `{'啟用' if meta.get('enable_ai') else '關閉 (純量化)'}`"
     )

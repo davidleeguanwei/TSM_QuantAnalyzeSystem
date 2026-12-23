@@ -17,6 +17,7 @@ from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_ex
 from config import settings
 from engines.ai_evaluator import evaluate_and_build_report, is_fallback_evaluation
 from engines.quant_filter import QuantConfig, evaluate_submartingale
+from engines.strict_walk_forward_backtest import FrictionConfig
 from models.exceptions import InsufficientDataError, InvalidPriceDataError
 from models.schemas import (
     MarketType,
@@ -43,7 +44,7 @@ logger = logging.getLogger(__name__)
 
 MIN_TRADING_DAYS = 60
 DEFAULT_LOOKBACK_DAYS = 365
-DEFAULT_HOLDING_DAYS = 126
+DEFAULT_HOLDING_DAYS = 21
 DEFAULT_NEWS_LOOKBACK_DAYS = 30
 DEFAULT_QUANT_THRESHOLD = 60.0
 _ENTITY_SENTINEL = "\x00ENTITY_PLACEHOLDER\x00"
@@ -144,6 +145,10 @@ class BacktestConfig(BaseModel):
         description="Historical evaluation dates T0 in YYYY-MM-DD format.",
     )
     holding_days: int = Field(default=DEFAULT_HOLDING_DAYS, ge=1)
+    apply_friction: bool = Field(
+        default=True,
+        description="Whether to deduct realistic bilateral market friction (commission, tax, slippage).",
+    )
     enable_ai_blind_test: bool = Field(default=True)
     lookback_days: int = Field(default=DEFAULT_LOOKBACK_DAYS, ge=MIN_TRADING_DAYS)
     history_years: int = Field(default=3, ge=1)
@@ -244,6 +249,7 @@ def slice_historical_bundle(
     lookback_days: int = DEFAULT_LOOKBACK_DAYS,
     min_trading_days: int = MIN_TRADING_DAYS,
     reference_today: Optional[date] = None,
+    apply_friction: bool = False,
 ) -> Optional[HistoricalSliceResult]:
     """Strictly slice historical prices at T0 with zero lookahead and resolve exit price at T1.
 
@@ -305,8 +311,16 @@ def slice_historical_bundle(
         )
         return None
 
-    realized_log_return = float(np.log(exit_point.close / anchor_point.close))
-    is_winner = bool(exit_point.close > anchor_point.close)
+    if apply_friction:
+        friction = FrictionConfig.for_market(full_bundle.market, "STOCK")
+        eff_entry = float(anchor_point.close) * (1.0 + friction.entry_cost_rate)
+        eff_exit = float(exit_point.close) * (1.0 - friction.exit_cost_rate)
+    else:
+        eff_entry = float(anchor_point.close)
+        eff_exit = float(exit_point.close)
+
+    realized_log_return = float(np.log(max(eff_exit, 1e-12) / max(eff_entry, 1e-12)))
+    is_winner = bool(eff_exit > eff_entry)
 
     # Strict anti-lookahead bundle: never leak future prices, live news, or future fetched_at
     sliced_bundle = StockRawBundle(
@@ -1054,6 +1068,7 @@ async def run_backtest_async(
                 holding_days=config.holding_days,
                 lookback_days=config.lookback_days,
                 reference_today=today,
+                apply_friction=config.apply_friction,
             )
             if slice_res is None:
                 continue
