@@ -661,7 +661,7 @@ def _build_backtest_cumulative_equity_chart(analytics: dict) -> go.Figure:
 
 
 def _build_backtest_dynamic_exposure_chart(analytics: dict) -> go.Figure:
-    """Plot multi-checkpoint dynamic exposure (selected / total universe %) across strategies."""
+    """Plot multi-checkpoint selection coverage (selected / total universe %) across strategies."""
     fig = go.Figure()
     raw_dates = analytics.get("raw_dates", [])
     for strat in analytics.get("strategies", []):
@@ -682,15 +682,15 @@ def _build_backtest_dynamic_exposure_chart(analytics: dict) -> go.Figure:
                     width=2.0 if is_bm else 2.5,
                 ),
                 customdata=counts,
-                hovertemplate="%{x}<br>動態曝險: %{y:.1f}% (入選 %{customdata} 檔)<extra>"
+                hovertemplate="%{x}<br>標的入選比例: %{y:.1f}% (入選 %{customdata} 檔)<extra>"
                 + strat["label"]
                 + "</extra>",
             )
         )
     fig.update_layout(
-        title="多策略動態曝險變化圖（當期入選檔數 ÷ 全樣本總檔數，0% 代表該期空手避險）",
+        title="多策略標的入選比例變化圖（精選度 ＝ 當期入選檔數 ÷ 全樣本總檔數；0% 代表當期空手）",
         xaxis_title="歷史評估切點 T0",
-        yaxis_title="動態曝險 / 入選比例 (%)",
+        yaxis_title="標的入選比例 / 精選度 (%)",
         yaxis=dict(range=[-3, 108]),
         xaxis_type="category",
         template="plotly_white",
@@ -1126,11 +1126,11 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
             market=meta.get("market", "TW"),
         )
         if analytics.get("strategies"):
-            st.subheader("📈 多策略累積淨值曲線、動態曝險與進階風控分析（以全市場樣本為基準）")
+            st.subheader("📈 多策略累積淨值曲線、標的入選比例與進階風控分析（以全市場樣本為基準）")
             st.caption(
-                "各切點對當期入選標的採等權重配置並依序連乘為累積淨值（起點 1.00x）；"
-                "若某切點無標的過關（n=0），該期空手避險（報酬 0%、動態曝險 0%）。"
-                "夏普值與資訊比率（IR）依單期持有天數 H 年化計算（需至少 2 個歷史切點）。"
+                "各切點只要有標的過關（n≥1），即以 100% 資金等權重投入當期入選標的並依序連乘為累積淨值（起點 1.00x）；"
+                "僅當某切點無標的過關（n=0）時才空手避險（報酬 0%）。"
+                "注意：下方「標的入選比例」代表篩選精選度（入選檔數 ÷ 總名單檔數），與 Tab 2 嚴格雙軌的「真實資金倉位動態曝險」定義不同。"
             )
             st.plotly_chart(_build_backtest_cumulative_equity_chart(analytics), use_container_width=True)
             st.plotly_chart(_build_backtest_dynamic_exposure_chart(analytics), use_container_width=True)
@@ -1184,7 +1184,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                         "交易勝率": f"{s['win_rate']:.2%}",
                         "盈虧比 (Payoff)": _fmt_ratio(s["payoff_ratio"]),
                         "獲利因子 (PF)": _fmt_ratio(s["profit_factor"]),
-                        "平均動態曝險": f"{s['avg_exposure']:.1%}",
+                        "平均入選比例 (精選度)": f"{s['avg_exposure']:.1%}",
                         "空手避險期數": f"{s['cash_checkpoints']} / {s['num_checkpoints']}",
                         "切點勝過基準率": "—"
                         if s["beat_benchmark_rate"] is None
