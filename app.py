@@ -1116,6 +1116,17 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                     return f"{val:.2%} (基準)"
                 return f"{val:.2%} ({diff:+.2%})"
 
+            def _fmt_calmar(val: Optional[float], diff: Optional[float], is_bm: bool) -> str:
+                if val is None:
+                    return "N/A"
+                if np.isinf(val):
+                    return "∞ (零回撤)"
+                if is_bm:
+                    return f"{val:.2f} (基準)"
+                if diff is None:
+                    return f"{val:.2f}"
+                return f"{val:.2f} ({diff:+.2f})"
+
             risk_rows = []
             for s in analytics["strategies"]:
                 is_bm = s["key"] == "all"
@@ -1129,6 +1140,9 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                         else f"{s['excess_cumulative_return']:+.2%}",
                         "策略夏普 (vs基準)": _fmt_sharpe(s["sharpe"], s["sharpe_vs_benchmark"], is_bm),
                         "策略 MDD (vs基準)": _fmt_mdd(s["mdd"], s["mdd_vs_benchmark"], is_bm),
+                        "報酬回撤比 (Calmar)": _fmt_calmar(
+                            s.get("calmar_ratio"), s.get("calmar_vs_benchmark"), is_bm
+                        ),
                         "交易勝率": f"{s['win_rate']:.2%}",
                         "盈虧比 (Payoff)": _fmt_ratio(s["payoff_ratio"]),
                         "獲利因子 (PF)": _fmt_ratio(s["profit_factor"]),

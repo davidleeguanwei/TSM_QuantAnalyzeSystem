@@ -473,6 +473,7 @@ def test_compute_checkpoint_portfolio_analytics():
     assert q["exposures"] == pytest.approx([0.5, 0.0])
     assert q["cash_checkpoints"] == 1
     assert q["mdd"] == pytest.approx(0.0)
+    assert np.isinf(q["calmar_ratio"])  # positive return with zero drawdown
     assert q["excess_cumulative_return"] == pytest.approx(0.15, abs=1e-4)
     assert q["sharpe"] is not None
     assert q["beat_benchmark_rate"] == pytest.approx(0.5)

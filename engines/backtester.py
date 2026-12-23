@@ -1403,6 +1403,9 @@ def compute_checkpoint_portfolio_analytics(
     bm_cum_return: float = 0.0
     bm_sharpe: Optional[float] = None
     bm_mdd: float = 0.0
+    bm_calmar: Optional[float] = None
+
+    total_years = num_dates / periods_per_year
 
     for key, label, color, dash, pred in strategy_specs:
         period_returns: List[float] = []
@@ -1433,12 +1436,23 @@ def compute_checkpoint_portfolio_analytics(
         p_arr = np.asarray(period_returns, dtype=float)
         cum_return = float(equity_curve[-1] - 1.0)
         mdd = _compute_mdd(equity_curve)
+        cagr = float(equity_curve[-1] ** (1.0 / total_years) - 1.0) if (total_years > 0.0 and equity_curve[-1] > 0.0) else 0.0
 
         sharpe: Optional[float] = None
         if num_dates >= 2:
             std_p = float(np.std(p_arr, ddof=1))
             if std_p > 1e-12:
                 sharpe = float(((float(np.mean(p_arr)) - rf_per_period) / std_p) * np.sqrt(periods_per_year))
+
+        calmar_ratio: Optional[float] = None
+        if len(matched_trades) > 0:
+            abs_mdd = abs(mdd)
+            if abs_mdd > 1e-12:
+                calmar_ratio = float(cagr / abs_mdd)
+            elif cagr > 1e-12:
+                calmar_ratio = float("inf")
+            else:
+                calmar_ratio = 0.0
 
         # Trade-level win rate, payoff ratio & profit factor (simple return basis)
         total_trades = len(matched_trades)
@@ -1472,15 +1486,27 @@ def compute_checkpoint_portfolio_analytics(
             bm_cum_return = cum_return
             bm_sharpe = sharpe
             bm_mdd = mdd
+            bm_calmar = calmar_ratio
             excess_cum_return: Optional[float] = 0.0
             sharpe_vs_bm: Optional[float] = 0.0 if sharpe is not None else None
             mdd_vs_bm: Optional[float] = 0.0
+            calmar_vs_bm: Optional[float] = 0.0 if (calmar_ratio is not None and np.isfinite(calmar_ratio)) else None
             beat_bm_rate: Optional[float] = None
             info_ratio: Optional[float] = None
         else:
             excess_cum_return = cum_return - bm_cum_return
             sharpe_vs_bm = (sharpe - bm_sharpe) if (sharpe is not None and bm_sharpe is not None) else None
             mdd_vs_bm = mdd - bm_mdd
+            calmar_vs_bm = (
+                (calmar_ratio - bm_calmar)
+                if (
+                    calmar_ratio is not None
+                    and bm_calmar is not None
+                    and np.isfinite(calmar_ratio)
+                    and np.isfinite(bm_calmar)
+                )
+                else None
+            )
             assert bm_period_returns is not None
             diff_arr = p_arr - bm_period_returns
             beat_bm_rate = float(np.mean(diff_arr > 1e-12))
@@ -1502,11 +1528,14 @@ def compute_checkpoint_portfolio_analytics(
                 "counts": counts,
                 "total_trades": total_trades,
                 "cumulative_return": cum_return,
+                "cagr": cagr,
                 "excess_cumulative_return": excess_cum_return,
                 "sharpe": sharpe,
                 "sharpe_vs_benchmark": sharpe_vs_bm,
                 "mdd": mdd,
                 "mdd_vs_benchmark": mdd_vs_bm,
+                "calmar_ratio": calmar_ratio,
+                "calmar_vs_benchmark": calmar_vs_bm,
                 "win_rate": win_rate,
                 "payoff_ratio": payoff_ratio,
                 "profit_factor": profit_factor,
