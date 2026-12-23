@@ -583,15 +583,52 @@ _BT_GUIDE_MASKING_MD = r"""
 """
 
 
+_BT_GUIDE_METRICS_MD = r"""
+本頁提供「**單期橫截面選股品質**」與「**跨切點時間序列複利風控**」兩大分析面向，所有進階指標均以 **全市場樣本（All Evaluated）** 作為基準對照：
+
+##### 1. 單期橫截面指標（對照組績效表 ＆ 各切點勝率／報酬雙圖）
+- **勝率 (`S_T1 > S_T0`)**：所有入選樣本中，持有滿 `H` 個交易日後收盤還原價高於進場價的比例。
+- **平均樣本外對數報酬 ＆ 等效簡單報酬率**：單筆對數報酬 $r_i = \ln(S_{T1}/S_{T0})$ 之平均，並透過 $e^{\bar{r}} - 1$ 換算為直觀的簡單報酬百分比。
+- **圖表判讀重點（非累積曲線！）**：上方「各歷史切點平均樣本外對數報酬率」呈現的是**每一個切點當期獨立選股的表現**（用來檢驗選股邏輯跨時期的穩定度）；下期數值較低僅代表新一期報酬較溫和，**不代表吐回前一期獲利**。
+
+---
+
+##### 2. 跨切點累積淨值與動態曝險（複利成長 ＆ 自動避險檢視）
+- **累積淨值曲線 (`Cumulative Equity`，起點 `1.00x`)**：按時間順序將每個切點當期入選標的之等權重簡單報酬 $R_t$ 依序連乘 $E_t = \prod_{j=1}^t (1 + R_j)$；若某切點無標的過關（`n = 0`），該期空手持有現金（報酬 `0%`）。用來評估連續多期滾動後的真實複利差距。
+- **累積總報酬 ＆ 超額總報酬 (`vs 基準`)**：策略期末總報酬 $E_K - 1$ 與全市場基準的差值，正值代表篩選策略確實跑贏無腦買進全名單。
+- **動態曝險變化圖 (`Dynamic Exposure`)**：定義為 `當期入選檔數 ÷ 全樣本總檔數`（全市場基準恆為 `100%`）。
+- **平均動態曝險 ＆ 空手避險期數**：衡量策略平均投入比例與「0 進場空手避險」的切點次數——若在盤整／空頭期自動降至 `0%`、多頭期放大曝險，代表濾網具備良好順勢避險能力。
+
+---
+
+##### 3. 風險調整報酬與下檔風控因子（比照嚴格雙軌標準）
+- **策略夏普值 (`Sharpe Ratio`, `vs 基準`)**：
+  $$\text{Sharpe} = \frac{\bar{R}_S - r_{f,\text{per}}}{\sigma_S} \times \sqrt{\frac{252}{H}}$$
+  （台股無風險利率 `1.5%`、美股 `4.0%`，需至少 2 個切點）。衡量每承擔 1 單位總波動換得的年化超額報酬；括號內為相對全市場基準之差值，**正數代表「賺得更穩」**。
+- **策略最大回撤 (`MDD`, `vs 基準`)**：累積淨值從歷史波峰到波谷的最大跌幅。數值越接近 `0%` 代表最痛套牢幅度越小；括號內為 `策略 MDD − 基準 MDD`，**正數（例如 `+6.50%`）代表比全市場基準少跌的幅度**。
+- **切點勝過基準率 (`Beat-Benchmark Rate`)**：在所有歷史切點中，策略當期報酬嚴格高於全市場基準的比例（例如 `7/9 = 77.8%`），用來確認超額績效是跨期穩定表現，而非單靠某一次運氣。
+- **資訊比率 (`Information Ratio, IR`)**：
+  $$\text{IR} = \frac{\overline{R_S - R_{\text{all}}}}{\text{std}(R_S - R_{\text{all}})} \times \sqrt{\frac{252}{H}}$$
+  （需至少 2 個切點）。衡量主動選股相對於基準的「超額報酬穩定度」：**`> 0.5` 為良好、`> 1.0` 為優異**。
+
+---
+
+##### 4. 交易損益品質因子（檢驗是否「大賺小賠」）
+- **盈虧比 (`Payoff Ratio`)**：$\dfrac{\text{平均獲利單簡單報酬}}{\left|\text{平均虧損單簡單報酬}\right|}$。衡量「看對時平均賺多少 vs 看錯時平均賠多少」，一般 **`> 1.5`** 代表具備良好大賺小賠結構（無虧損單時顯示 `∞`）。
+- **獲利因子 (`Profit Factor, PF`)**：$\dfrac{\sum \text{所有獲利單報酬}}{\left|\sum \text{所有虧損單報酬}\right|}$。綜合考量勝率與盈虧比，代表「每賠 1 元能賺回幾元」：**`> 1.5` 健壯、`> 2.0` 優異、`< 1.0` 代表長期負期望值**。
+"""
+
+
 def render_backtest_ai_guide(
     title: str = "📖 歷史切點回測與 AI 盲測完整說明指南（點擊展開）",
     key_prefix: str = "tab5_bt_guide",
 ) -> None:
-    """Render tabbed Quant+AI Backtest Weighting, Guardrails & Masking Guide inside Tab 5."""
+    """Render tabbed Quant+AI Backtest Weighting, Metrics, Guardrails & Masking Guide inside Tab 5."""
     with st.expander(title, expanded=False, key=f"{key_prefix}_expander"):
-        t_strat, t_score, t_guard, t_mask = st.tabs(
+        t_strat, t_metrics, t_score, t_guard, t_mask = st.tabs(
             [
                 "🎯 三層分工與實戰判讀",
+                "📊 回測指標與風控因子",
                 "⚖️ AI 評分權重與判定",
                 "🛡️ 防呆護欄機制",
                 "🕶️ 盲測去識別化遮罩",
@@ -599,6 +636,8 @@ def render_backtest_ai_guide(
         )
         with t_strat:
             st.markdown(_BT_GUIDE_STRATEGY_MD)
+        with t_metrics:
+            st.markdown(_BT_GUIDE_METRICS_MD)
         with t_score:
             st.markdown(_BT_GUIDE_SCORING_MD)
         with t_guard:
