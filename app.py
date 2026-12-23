@@ -883,7 +883,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
         with cal_col:
             st.date_input(
                 "補充自訂切點（日曆點選，避免手打輸入錯誤）",
-                value=date.fromisoformat(default_1y_dates[-1]),
+                value=date.today(),
                 min_value=date(2015, 1, 1),
                 max_value=date.today(),
                 key="bt_custom_date_picker",
