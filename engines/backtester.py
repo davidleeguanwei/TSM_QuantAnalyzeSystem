@@ -1445,7 +1445,7 @@ def compute_checkpoint_portfolio_analytics(
             if key == "all":
                 cap_exp = 1.0 if total_n > 0 else 0.0
             elif sel_n > 0:
-                raw_w = sum(max(0.0, float(r.target_vol_weight)) for r in day_sel)
+                raw_w = sum(max(0.0, float(getattr(r, "target_vol_weight", 0.0) or 0.0)) for r in day_sel)
                 if raw_w <= 1e-12:
                     raw_w = min(1.0, sel_n * 0.25)
                 cap_exp = min(1.0, float(raw_w))
