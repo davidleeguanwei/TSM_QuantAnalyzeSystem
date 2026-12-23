@@ -1418,6 +1418,7 @@ def compute_checkpoint_portfolio_analytics(
     computed: List[Dict[str, Any]] = []
     bm_period_returns: Optional[np.ndarray] = None
     bm_cum_return: float = 0.0
+    bm_cagr: float = 0.0
     bm_sharpe: Optional[float] = None
     bm_mdd: float = 0.0
     bm_calmar: Optional[float] = None
@@ -1515,10 +1516,12 @@ def compute_checkpoint_portfolio_analytics(
         if key == "all":
             bm_period_returns = p_arr
             bm_cum_return = cum_return
+            bm_cagr = cagr
             bm_sharpe = sharpe
             bm_mdd = mdd
             bm_calmar = calmar_ratio
             excess_cum_return: Optional[float] = 0.0
+            cagr_vs_bm: float = 0.0
             sharpe_vs_bm: Optional[float] = 0.0 if sharpe is not None else None
             mdd_vs_bm: Optional[float] = 0.0
             calmar_vs_bm: Optional[float] = 0.0 if (calmar_ratio is not None and np.isfinite(calmar_ratio)) else None
@@ -1526,6 +1529,7 @@ def compute_checkpoint_portfolio_analytics(
             info_ratio: Optional[float] = None
         else:
             excess_cum_return = cum_return - bm_cum_return
+            cagr_vs_bm = cagr - bm_cagr
             sharpe_vs_bm = (sharpe - bm_sharpe) if (sharpe is not None and bm_sharpe is not None) else None
             mdd_vs_bm = mdd - bm_mdd
             calmar_vs_bm = (
@@ -1561,6 +1565,7 @@ def compute_checkpoint_portfolio_analytics(
                 "total_trades": total_trades,
                 "cumulative_return": cum_return,
                 "cagr": cagr,
+                "cagr_vs_benchmark": cagr_vs_bm,
                 "excess_cumulative_return": excess_cum_return,
                 "sharpe": sharpe,
                 "sharpe_vs_benchmark": sharpe_vs_bm,

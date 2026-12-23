@@ -1241,6 +1241,9 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                         "策略分組": s["label"],
                         "總交易筆數": s["total_trades"],
                         "累積總報酬": f"{s['cumulative_return']:+.2%}",
+                        "年化報酬 TWR (vs基準)": f"{s.get('cagr', 0.0):+.2%} (基準)"
+                        if is_bm
+                        else f"{s.get('cagr', 0.0):+.2%} ({s.get('cagr_vs_benchmark', 0.0):+.2%})",
                         "超額總報酬 (vs基準)": "基準 (0.00%)"
                         if is_bm
                         else f"{s['excess_cumulative_return']:+.2%}",
