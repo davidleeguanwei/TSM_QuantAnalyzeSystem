@@ -6,7 +6,7 @@ import calendar
 import html
 import importlib
 import re
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import List, Optional, Sequence
 
@@ -444,12 +444,17 @@ def _render_quant_diagnostics_table(quant_results: List[QuantCheckResult]) -> No
     )
 
 
+def _taipei_today() -> date:
+    """Return current calendar date in Asia/Taipei (UTC+8) regardless of server UTC timezone."""
+    return datetime.now(timezone(timedelta(hours=8))).date()
+
+
 def _build_recent_month_end_dates(
     total_months: int = 36,
     reference_today: Optional[date] = None,
 ) -> List[str]:
     """Return chronologically sorted completed month-end dates (YYYY-MM-DD) ending before reference_today."""
-    today = reference_today or date.today()
+    today = reference_today or _taipei_today()
     y, m = today.year, today.month
     # Start from the most recently completed calendar month (or current month if today is month-end)
     last_day_cur = calendar.monthrange(y, m)[1]
@@ -881,11 +886,12 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
 
         cal_col, add_col = st.columns([2.4, 1.0], vertical_alignment="bottom")
         with cal_col:
+            taipei_today = _taipei_today()
             st.date_input(
                 "補充自訂切點（日曆點選，避免手打輸入錯誤）",
-                value=date.today(),
+                value=taipei_today,
                 min_value=date(2015, 1, 1),
-                max_value=date.today(),
+                max_value=taipei_today,
                 key="bt_custom_date_picker",
             )
         with add_col:
