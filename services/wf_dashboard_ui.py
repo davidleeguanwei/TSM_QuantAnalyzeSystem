@@ -507,7 +507,7 @@ def render_strict_walk_forward_tab() -> None:
     # --- 2. Executive KPI Cards ---
     fm = report.full_metrics
     k1, k2, k3, k4, k5, k6 = st.columns(6)
-    k1.metric("策略淨年化", f"{fm.net_cagr:+.2%}", f"基準年化報酬 {fm.benchmark_cagr:+.2%}")
+    k1.metric("策略淨年化 (TWR)", f"{fm.net_cagr:+.2%}", f"基準年化 TWR {fm.benchmark_cagr:+.2%}")
     k2.metric("年化超額報酬", f"{fm.mean_excess_return_ann:+.2%}", f"超額 p-value {fm.excess_hac_p_value:.4f}")
     k3.metric("淨報酬 HAC t", f"{fm.net_hac_t_stat:.2f}", f"淨報酬 p-value {fm.net_hac_p_value:.4f}")
     k4.metric("策略夏普", f"{fm.sharpe_ratio:.2f}", f"基準夏普 {fm.benchmark_sharpe:.2f}")
@@ -529,8 +529,8 @@ def render_strict_walk_forward_tab() -> None:
             {
                 "區間": seg.segment_name,
                 "起迄日期": f"{seg.start_date} ~ {seg.end_date}",
-                "策略淨年化": seg.net_cagr,
-                "基準年化報酬": seg.benchmark_cagr,
+                "策略淨年化 (TWR)": seg.net_cagr,
+                "基準年化 (TWR)": seg.benchmark_cagr,
                 "年化超額報酬": seg.mean_excess_return_ann,
                 "淨報酬 HAC t": seg.net_hac_t_stat,
                 "淨報酬 p-value": seg.net_hac_p_value,
@@ -552,8 +552,8 @@ def render_strict_walk_forward_tab() -> None:
         st.dataframe(
             pd.DataFrame(seg_rows).style.format(
                 {
-                    "策略淨年化": "{:+.2%}",
-                    "基準年化報酬": "{:+.2%}",
+                    "策略淨年化 (TWR)": "{:+.2%}",
+                    "基準年化 (TWR)": "{:+.2%}",
                     "年化超額報酬": "{:+.2%}",
                     "淨報酬 HAC t": "{:.2f}",
                     "淨報酬 p-value": "{:.4f}",
@@ -599,8 +599,8 @@ def render_strict_walk_forward_tab() -> None:
             reg_df.style.format(
                 {
                     "期間佔比": "{:.1%}",
-                    "策略淨年化": "{:+.2%}",
-                    "基準年化報酬": "{:+.2%}",
+                    "策略淨年化 (TWR)": "{:+.2%}",
+                    "基準年化 (TWR)": "{:+.2%}",
                     "年化超額報酬": "{:+.2%}",
                     "策略 MDD": "{:.2%}",
                     "基準 MDD": "{:.2%}",
