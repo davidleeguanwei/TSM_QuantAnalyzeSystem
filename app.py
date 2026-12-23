@@ -881,6 +881,20 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
 
     cfg_col1, cfg_col2 = st.columns([1.15, 1.0])
     with cfg_col1:
+        daily_wl_path = BASE_DIR / "configs" / "daily_watchlist.txt"
+        cur_daily_bt = load_watchlist_file(daily_wl_path) if daily_wl_path.exists() else []
+
+        def _on_load_daily_to_bt() -> None:
+            if not cur_daily_bt:
+                return
+            is_tw_pool = all(
+                t.upper().endswith((".TW", ".TWO")) or t.isdigit()
+                for t in cur_daily_bt
+            )
+            target_mkt = "TW" if is_tw_pool else "US"
+            st.session_state["bt_market_radio"] = "台股 (TW)" if is_tw_pool else "美股 (US)"
+            st.session_state[f"bt_watchlist_{target_mkt}"] = ", ".join(cur_daily_bt)
+
         default_idx = 0 if default_market_code != "US" else 1
         bt_market_label = st.radio(
             "回測目標市場",
@@ -896,6 +910,16 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
             height=115,
             key=f"bt_watchlist_{bt_market}",
         )
+        st.button(
+            "📂 載入每日觀察名單",
+            use_container_width=True,
+            disabled=not bool(cur_daily_bt),
+            on_click=_on_load_daily_to_bt,
+            help="一鍵將 configs/daily_watchlist.txt 目前設定的每日掃描觀察名單帶入回測框，並自動切換至對應市場。",
+            key="bt_load_daily_watchlist_btn",
+        )
+        if cur_daily_bt:
+            st.caption(f"📌 目前每日觀察名單（共 {len(cur_daily_bt)} 檔）：`{', '.join(cur_daily_bt)}`")
 
     with cfg_col2:
         month_end_options = _build_recent_month_end_dates(total_months=36)
