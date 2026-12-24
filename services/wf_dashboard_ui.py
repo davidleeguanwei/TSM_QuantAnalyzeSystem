@@ -12,6 +12,14 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from config import BASE_DIR, settings
+from engines.portfolio_diagnostics import (
+    BootstrapStressReport,
+    DiversificationDiagnostics,
+    ParameterPlateauReport,
+    compute_diversification_diagnostics,
+    run_block_bootstrap_stress_test,
+    run_parameter_plateau_check,
+)
 from engines.regime_filter import DEFAULT_BENCHMARK_BY_MARKET, MarketRegimeState
 from engines.strict_walk_forward_backtest import (
     FrictionConfig,
@@ -167,6 +175,126 @@ def _build_wf_exposure_figure(report: WalkForwardReport) -> go.Figure:
         hovermode="x unified",
         template="plotly_white",
         height=260,
+    )
+    return fig
+
+
+def _build_correlation_heatmap_figure(diag: DiversificationDiagnostics) -> go.Figure:
+    """Plot pairwise return correlation matrix heatmap for the evaluated universe."""
+    fig = go.Figure()
+    tickers = diag.tickers
+    if not tickers or not diag.corr_matrix:
+        return fig
+    z_mat = [[diag.corr_matrix.get(r, {}).get(c, 0.0) for c in tickers] for r in tickers]
+    text_mat = [[f"{val:.2f}" for val in row] for row in z_mat]
+    fig.add_trace(
+        go.Heatmap(
+            z=z_mat,
+            x=tickers,
+            y=tickers,
+            zmin=-1.0,
+            zmax=1.0,
+            colorscale="RdBu_r",
+            text=text_mat if len(tickers) <= 15 else None,
+            texttemplate="%{text}" if len(tickers) <= 15 else None,
+            hovertemplate="%{y} ↔ %{x}<br>相關係數: %{z:.3f}<extra></extra>",
+            colorbar=dict(title="相關係數"),
+        )
+    )
+    fig.update_layout(
+        title=f"標的池日報酬相關係數矩陣（近 {diag.aligned_days} 交易日對齊）",
+        template="plotly_white",
+        height=380,
+        margin=dict(l=40, r=20, t=50, b=40),
+        yaxis=dict(autorange="reversed"),
+    )
+    return fig
+
+
+def _build_bootstrap_mdd_figure(boot: BootstrapStressReport) -> go.Figure:
+    """Plot histogram of block-bootstrap simulated MDD with observed & 95% worst-case lines."""
+    fig = go.Figure()
+    if not boot.simulated_mdds:
+        return fig
+    mdd_pcts = [x * 100.0 for x in boot.simulated_mdds]
+    fig.add_trace(
+        go.Histogram(
+            x=mdd_pcts,
+            nbinsx=35,
+            marker_color="rgba(238, 82, 83, 0.65)",
+            name="模擬 MDD 分布 (%)",
+        )
+    )
+    fig.add_vline(
+        x=boot.observed_mdd * 100.0,
+        line_width=2.2,
+        line_dash="dash",
+        line_color="#2e86de",
+        annotation_text=f"歷史實測 {boot.observed_mdd:.1%}",
+        annotation_position="top left",
+    )
+    fig.add_vline(
+        x=boot.boot_mdd_p95 * 100.0,
+        line_width=2.2,
+        line_dash="solid",
+        line_color="#c0392b",
+        annotation_text=f"95% 最壞 {boot.boot_mdd_p95:.1%}",
+        annotation_position="top right",
+    )
+    fig.update_layout(
+        title=f"Block Bootstrap 最大回撤 (MDD) 分布（{boot.n_simulations:,} 次 × {boot.block_size} 日區塊）",
+        xaxis_title="最大回撤 (%)",
+        yaxis_title="模擬路徑次數",
+        template="plotly_white",
+        height=320,
+        showlegend=False,
+    )
+    return fig
+
+
+def _build_plateau_heatmap_figure(plateau: ParameterPlateauReport) -> go.Figure:
+    """Plot 3x3 Sharpe Ratio parameter plateau heatmap."""
+    fig = go.Figure()
+    if not plateau.cells:
+        return fig
+    cell_map = {(c.holding_days, c.significance_level): c for c in plateau.cells}
+    h_labels = [f"H={h}日" for h in plateau.holding_grid]
+    a_labels = [f"α={a:.3f}" for a in plateau.alpha_grid]
+    z_mat = []
+    text_mat = []
+    for a in plateau.alpha_grid:
+        z_row = []
+        t_row = []
+        for h in plateau.holding_grid:
+            c = cell_map.get((h, a))
+            if c is None:
+                z_row.append(0.0)
+                t_row.append("—")
+            else:
+                star = " ★" if c.is_base else ""
+                z_row.append(c.sharpe)
+                t_row.append(f"夏普 {c.sharpe:.2f}{star}<br>OOS {c.oos_cagr:+.1%}")
+        z_mat.append(z_row)
+        text_mat.append(t_row)
+
+    fig.add_trace(
+        go.Heatmap(
+            z=z_mat,
+            x=h_labels,
+            y=a_labels,
+            colorscale="YlGn",
+            text=text_mat,
+            texttemplate="%{text}",
+            hovertemplate="持有期 %{x}｜顯著水準 %{y}<br>策略夏普: %{z:.2f}<extra></extra>",
+            colorbar=dict(title="策略夏普"),
+        )
+    )
+    fig.update_layout(
+        title="3×3 參數高原敏感度熱力圖（★ 為目前基準設定）",
+        xaxis_title="單梯次持有期 (holding_days)",
+        yaxis_title="統計顯著水準 (α)",
+        template="plotly_white",
+        height=320,
     )
     return fig
 
@@ -486,9 +614,27 @@ def render_strict_walk_forward_tab() -> None:
                         benchmark_bundle=bm_bundle,
                         config=wf_cfg,
                     )
+                    prog.progress(0.92, text="計算組合相關性、PCA 分散度與 Block Bootstrap 壓力測試...")
+                    div_diag = compute_diversification_diagnostics(
+                        asset_bundles=bundles,
+                        market=wf_market,
+                        lookback_days=252,
+                    )
+                    boot_diag = run_block_bootstrap_stress_test(
+                        report=report,
+                        block_size=21,
+                        n_simulations=1000,
+                        seed=42,
+                    )
                     prog.progress(1.0, text="Walk-Forward 驗證與統計報表產出完成！")
                     st.session_state["strict_wf_report"] = report
                     st.session_state["strict_wf_tickers"] = list(bundles.keys())
+                    st.session_state["strict_wf_diversification"] = div_diag
+                    st.session_state["strict_wf_bootstrap"] = boot_diag
+                    st.session_state["strict_wf_bundles"] = bundles
+                    st.session_state["strict_wf_bm_bundle"] = bm_bundle
+                    st.session_state["strict_wf_config"] = wf_cfg
+                    st.session_state.pop("strict_wf_plateau", None)
                     st.session_state["strict_wf_run_seq"] = int(st.session_state.get("strict_wf_run_seq", 0)) + 1
 
     report: Optional[WalkForwardReport] = st.session_state.get("strict_wf_report")
@@ -691,6 +837,184 @@ def render_strict_walk_forward_tab() -> None:
                 hide_index=True,
                 alt="Walk-Forward 全部已結算交易明細表",
             )
+
+    # --- 6B. Diversification & Pseudo-Diversification Health Check (Zero-Overfitting) ---
+    div_diag: Optional[DiversificationDiagnostics] = st.session_state.get("strict_wf_diversification")
+    if div_diag is not None and div_diag.universe_size >= 1:
+        st.markdown("#### 4️⃣ 組合分散度健檢（相關係數矩陣・PCA 偽分散・產業暴露歸因）")
+        st.caption(
+            "純診斷健檢（不改動任何選股公式與權重，零過擬合風險），協助檢視目前驗證標的池是否出現「看似分散、實質全押單一產業/因子」的隱形風險。"
+        )
+        if div_diag.health_level == "HEALTHY":
+            st.success("標的池具備良好跨標的／跨產業實質分散度，未出現單一因子過度集中現象。", title="分散度健檢：健康")
+        elif div_diag.health_level == "MODERATE":
+            st.warning("標的池存在中度集中傾向，建議留意高相關配對或單一產業權重偏高問題。", title="分散度健檢：中度集中")
+        else:
+            st.error("標的池存在明顯偽分散或單一板塊高度集中風險，極端回檔時可能同步大跌。", title="分散度健檢：高度集中警示")
+
+        d1, d2, d3, d4 = st.columns(4)
+        d1.metric(
+            "平均兩兩相關係數",
+            f"{div_diag.avg_pairwise_corr:.2f}",
+            f"最高配對 {div_diag.max_corr_pair} ({div_diag.max_pairwise_corr:.2f})" if div_diag.max_corr_pair else "—",
+            delta_color="off",
+        )
+        d2.metric(
+            "PCA 第一主成分解釋力",
+            f"{div_diag.pc1_variance_ratio:.1%}",
+            f"等效獨立押注 {div_diag.effective_n_bets:.1f} / {div_diag.universe_size} 檔",
+            delta_color="off",
+        )
+        d3.metric(
+            "最大單一產業佔比",
+            f"{div_diag.top_sector_share:.1%}",
+            div_diag.top_sector or "—",
+            delta_color="off",
+        )
+        d4.metric(
+            "產業集中度 HHI",
+            f"{div_diag.sector_hhi:.2f}",
+            f"共涵蓋 {len(div_diag.sector_breakdown)} 個產業類別",
+            delta_color="off",
+        )
+
+        col_hm, col_sec = st.columns([1.25, 1.0])
+        with col_hm:
+            if div_diag.universe_size >= 2 and div_diag.corr_matrix:
+                st.plotly_chart(
+                    _build_correlation_heatmap_figure(div_diag),
+                    width="stretch",
+                    alt="標的池近一年日對數報酬相關係數熱力圖，辨識高相關同漲同跌配對",
+                )
+            else:
+                st.info("標的池需至少 2 檔標的才可繪製相關係數熱力圖。")
+        with col_sec:
+            if div_diag.sector_breakdown:
+                st.markdown("**產業暴露歸因表（等權結構）**")
+                sec_df = pd.DataFrame(
+                    [
+                        {
+                            "產業類別": s.sector,
+                            "檔數": s.count,
+                            "佔比": s.weight_share,
+                            "涵蓋標的": s.tickers,
+                        }
+                        for s in div_diag.sector_breakdown
+                    ]
+                )
+                st.dataframe(
+                    sec_df.style.format({"佔比": "{:.1%}"}),
+                    width="stretch",
+                    hide_index=True,
+                    alt="標的池各產業類別檔數、佔比與涵蓋標的歸因明細表",
+                )
+            for note in div_diag.summary_notes:
+                st.markdown(f"- {note}")
+
+    # --- 6C. Pre-Live Stress Testing: Block Bootstrap MDD & Parameter Plateau ---
+    boot_diag: Optional[BootstrapStressReport] = st.session_state.get("strict_wf_bootstrap")
+    if boot_diag is not None and boot_diag.n_simulations > 0:
+        st.markdown("#### 5️⃣ 上實盤前壓力測試（Block Bootstrap 最壞回撤 & 參數高原體檢）")
+        if boot_diag.stress_verdict.startswith("🟢"):
+            st.success(boot_diag.stress_verdict, title="區塊重採樣壓力體檢")
+        elif boot_diag.stress_verdict.startswith("🟡"):
+            st.warning(boot_diag.stress_verdict, title="區塊重採樣壓力體檢")
+        else:
+            st.error(boot_diag.stress_verdict, title="區塊重採樣壓力體檢")
+
+        b1, b2, b3, b4 = st.columns(4)
+        b1.metric("歷史實測 MDD", f"{boot_diag.observed_mdd:.2%}", f"中位數模擬 {boot_diag.boot_mdd_p50:.2%}", delta_color="off")
+        b2.metric(
+            "95% 最壞情境 MDD",
+            f"{boot_diag.boot_mdd_p95:.2%}",
+            f"為歷史回撤 {boot_diag.mdd_p95_multiplier:.2f} 倍",
+            delta_color="off",
+        )
+        b3.metric("99% 極端情境 MDD", f"{boot_diag.boot_mdd_p99:.2%}", f"90% 情境 {boot_diag.boot_mdd_p90:.2%}", delta_color="off")
+        b4.metric(
+            "正年化路徑機率",
+            f"{boot_diag.prob_positive_cagr:.1%}",
+            f"5% 倒楣年化 {boot_diag.boot_cagr_p05:+.1%}｜95% {boot_diag.boot_cagr_p95:+.1%}",
+            delta_color="off",
+        )
+
+        st.plotly_chart(
+            _build_bootstrap_mdd_figure(boot_diag),
+            width="stretch",
+            alt="1,000 次 21 日區塊重採樣最大回撤分布直方圖，標示歷史實測 MDD 與 95% 最壞情境 MDD",
+        )
+
+        # On-demand 3x3 Parameter Plateau Check
+        wf_bundles_saved = st.session_state.get("strict_wf_bundles")
+        wf_bm_saved = st.session_state.get("strict_wf_bm_bundle")
+        wf_cfg_saved = st.session_state.get("strict_wf_config")
+        if wf_bundles_saved and wf_bm_saved and wf_cfg_saved:
+            with st.container(border=True):
+                cp1, cp2 = st.columns([2.4, 1.0], vertical_alignment="center")
+                cp1.markdown(
+                    "**🧪 3×3 參數高原敏感度檢驗（防過擬合針尖）**  \n"
+                    "掃描目前「持有期 × 顯著水準 α」周邊 9 組鄰近參數，檢驗策略是否位於穩健高原。"
+                    "（提醒：僅供穩健度體檢，**切勿依單一最高格反覆調參**以免二次過擬合。）"
+                )
+                run_plateau_btn = cp2.button(
+                    "🧪 執行 3×3 參數高原體檢",
+                    width="stretch",
+                    key="btn_run_wf_plateau",
+                )
+                if run_plateau_btn:
+                    with st.spinner("正在計算周邊 9 組鄰近參數之嚴格 Walk-Forward 表現..."):
+                        plateau_rep = run_parameter_plateau_check(
+                            asset_bundles=wf_bundles_saved,
+                            benchmark_bundle=wf_bm_saved,
+                            base_config=wf_cfg_saved,
+                        )
+                        st.session_state["strict_wf_plateau"] = plateau_rep
+
+                plateau_saved: Optional[ParameterPlateauReport] = st.session_state.get("strict_wf_plateau")
+                if plateau_saved is not None and plateau_saved.cells:
+                    if plateau_saved.plateau_verdict.startswith("🟢"):
+                        st.success(plateau_saved.plateau_verdict, title="參數高原判決")
+                    elif plateau_saved.plateau_verdict.startswith("🟡"):
+                        st.warning(plateau_saved.plateau_verdict, title="參數高原判決")
+                    else:
+                        st.error(plateau_saved.plateau_verdict, title="參數高原判決")
+
+                    st.plotly_chart(
+                        _build_plateau_heatmap_figure(plateau_saved),
+                        width="stretch",
+                        alt="3x3 持有期與統計顯著水準鄰近參數夏普熱力圖，檢驗策略是否位於穩健高原",
+                    )
+                    p_df = pd.DataFrame(
+                        [
+                            {
+                                "設定": "★ 基準" if c.is_base else "鄰近",
+                                "持有期 (日)": c.holding_days,
+                                "顯著水準 α": c.significance_level,
+                                "全期淨年化": c.full_cagr,
+                                "樣本外年化 (OOS)": c.oos_cagr,
+                                "策略夏普": c.sharpe,
+                                "策略 MDD": c.mdd,
+                                "Calmar": c.calmar,
+                                "交易次數": c.trade_count,
+                            }
+                            for c in plateau_saved.cells
+                        ]
+                    )
+                    st.dataframe(
+                        p_df.style.format(
+                            {
+                                "顯著水準 α": "{:.3f}",
+                                "全期淨年化": "{:+.2%}",
+                                "樣本外年化 (OOS)": "{:+.2%}",
+                                "策略夏普": "{:.2f}",
+                                "策略 MDD": "{:.2%}",
+                                "Calmar": "{:.2f}",
+                            }
+                        ),
+                        width="stretch",
+                        hide_index=True,
+                        alt="3x3 鄰近參數敏感度完整績效與回撤對照表",
+                    )
 
     # --- 7. Full Downloadable Objective Report ---
     md_text = generate_markdown_report(report)

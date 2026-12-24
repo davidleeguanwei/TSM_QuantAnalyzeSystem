@@ -91,6 +91,10 @@ class WalkForwardConfig(BaseModel):
     enforce_liquidity_guard: bool = Field(default=True)
     enforce_fdr: bool = Field(default=False)
     cash_earns_rf: bool = Field(default=False, description="未投入現金是否計入無風險利率（預設 False 較保守）")
+    rollover_same_ticker: bool = Field(
+        default=True,
+        description="同標的到期續抱差額調倉：同一開盤日同標的續抱之重疊權重免重複扣買賣摩擦",
+    )
     friction: Optional[FrictionConfig] = None
     regime_config: RegimeConfig = Field(default_factory=RegimeConfig)
 
@@ -463,6 +467,35 @@ def run_strict_walk_forward_backtest(
         day_gross_pnl = 0.0
         day_net_pnl = 0.0
 
+        # Pre-compute same-day same-ticker rollover overlap weights (avoids fake double friction)
+        exit_friction_scale: Dict[str, float] = {}
+        entry_friction_scale: Dict[str, float] = {}
+        if config.rollover_same_ticker and active_positions and pending_entries:
+            exit_w_by_t: Dict[str, float] = {}
+            for pos in active_positions:
+                bar = cleaned_universe.get(pos.ticker, {}).get(today_str)
+                if (
+                    idx >= pos.planned_exit_idx
+                    and bar is not None
+                    and not (bar.is_limit_down_locked and idx < len(calendar_dates) - 1)
+                ):
+                    exit_w_by_t[pos.ticker] = exit_w_by_t.get(pos.ticker, 0.0) + (
+                        pos.tranche_weight * tranche_capital_share
+                    )
+            enter_w_by_t: Dict[str, float] = {}
+            for order in pending_entries:
+                bar = cleaned_universe.get(order["ticker"], {}).get(today_str)
+                if bar is not None and not bar.is_limit_up_locked:
+                    enter_w_by_t[order["ticker"]] = enter_w_by_t.get(order["ticker"], 0.0) + (
+                        order["tranche_weight"] * tranche_capital_share
+                    )
+            for t_sym, w_ex in exit_w_by_t.items():
+                w_en = enter_w_by_t.get(t_sym, 0.0)
+                if w_ex > 0.0 and w_en > 0.0:
+                    w_overlap = min(w_ex, w_en)
+                    exit_friction_scale[t_sym] = max(0.0, (w_ex - w_overlap) / w_ex)
+                    entry_friction_scale[t_sym] = max(0.0, (w_en - w_overlap) / w_en)
+
         # 2. Process scheduled exits at TODAY's Open (with TW limit-down deferral)
         still_active: List[_ActivePosition] = []
         for pos in active_positions:
@@ -479,14 +512,14 @@ def run_strict_walk_forward_backtest(
                     still_active.append(pos)
                     continue
 
-                # Exit at today's Open
+                # Exit at today's Open (overlap with same-day re-entry pays zero redundant exit friction)
                 overnight_ret = (bar.open - pos.last_close) / pos.last_close if pos.last_close > 0 else 0.0
-                exit_cost = friction.exit_cost_rate
+                eff_exit_cost = friction.exit_cost_rate * exit_friction_scale.get(pos.ticker, 1.0)
                 day_gross_pnl += port_w * overnight_ret
-                day_net_pnl += port_w * (overnight_ret - exit_cost)
+                day_net_pnl += port_w * (overnight_ret - eff_exit_cost)
 
                 gross_total = (bar.open / pos.entry_open) - 1.0 if pos.entry_open > 0 else 0.0
-                net_total = ((1.0 + gross_total) * (1.0 - friction.exit_cost_rate) / (1.0 + friction.entry_cost_rate)) - 1.0
+                net_total = ((1.0 + gross_total) * (1.0 - eff_exit_cost) / (1.0 + friction.entry_cost_rate)) - 1.0
                 closed_trades.append(
                     WalkForwardTrade(
                         signal_date=pos.signal_date,
@@ -537,7 +570,7 @@ def run_strict_walk_forward_backtest(
 
             # Filled at today's Open -> mark-to-market to today's Close
             port_w = order["tranche_weight"] * tranche_capital_share
-            entry_cost = friction.entry_cost_rate
+            entry_cost = friction.entry_cost_rate * entry_friction_scale.get(order["ticker"], 1.0)
             intraday_ret = (bar.close - bar.open) / bar.open if bar.open > 0 else 0.0
             day_gross_pnl += port_w * intraday_ret
             day_net_pnl += port_w * (intraday_ret - entry_cost)
