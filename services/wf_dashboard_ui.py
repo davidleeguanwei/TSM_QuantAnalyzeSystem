@@ -840,8 +840,36 @@ def render_strict_walk_forward_tab() -> None:
 
     # --- 6B. Diversification & Pseudo-Diversification Health Check (Zero-Overfitting) ---
     div_diag: Optional[DiversificationDiagnostics] = st.session_state.get("strict_wf_diversification")
-    if div_diag is not None and div_diag.universe_size >= 1:
-        st.markdown("#### 4️⃣ 組合分散度健檢（相關係數矩陣・PCA 偽分散・產業暴露歸因）")
+    if div_diag is None:
+        saved_bundles = st.session_state.get("strict_wf_bundles")
+        if saved_bundles:
+            div_diag = compute_diversification_diagnostics(
+                asset_bundles=saved_bundles,
+                market=report.market,
+                lookback_days=252,
+            )
+            st.session_state["strict_wf_diversification"] = div_diag
+        else:
+            saved_tickers = st.session_state.get("strict_wf_tickers") or [a.ticker for a in report.ticker_attribution]
+            if saved_tickers:
+                bt_cache = settings.CACHE_DIR / "strict_wf_history"
+                rehydrated: Dict[str, StockRawBundle] = {}
+                for sym in saved_tickers:
+                    b = load_cached_bundle(sym, cache_dir=bt_cache)
+                    if b is not None:
+                        rehydrated[b.ticker] = b
+                if rehydrated:
+                    div_diag = compute_diversification_diagnostics(
+                        asset_bundles=rehydrated,
+                        market=report.market,
+                        lookback_days=252,
+                    )
+                    st.session_state["strict_wf_diversification"] = div_diag
+
+    st.markdown("#### 4️⃣ 組合分散度健檢（相關係數矩陣・PCA 偽分散・產業暴露歸因）")
+    if div_diag is None or div_diag.universe_size < 1:
+        st.info("請點擊上方「執行嚴格雙軌 Walk-Forward 驗證」按鈕重新執行一次，即可自動產出相關係數熱力圖、PCA 偽分散與產業暴露歸因健檢。")
+    else:
         st.caption(
             "純診斷健檢（不改動任何選股公式與權重，零過擬合風險），協助檢視目前驗證標的池是否出現「看似分散、實質全押單一產業/因子」的隱形風險。"
         )
@@ -913,6 +941,14 @@ def render_strict_walk_forward_tab() -> None:
 
     # --- 6C. Pre-Live Stress Testing: Block Bootstrap MDD & Parameter Plateau ---
     boot_diag: Optional[BootstrapStressReport] = st.session_state.get("strict_wf_bootstrap")
+    if boot_diag is None and report.equity_curve and len(report.equity_curve) >= 40:
+        boot_diag = run_block_bootstrap_stress_test(
+            report=report,
+            block_size=21,
+            n_simulations=1000,
+            seed=42,
+        )
+        st.session_state["strict_wf_bootstrap"] = boot_diag
     if boot_diag is not None and boot_diag.n_simulations > 0:
         st.markdown("#### 5️⃣ 上實盤前壓力測試（Block Bootstrap 最壞回撤 & 參數高原體檢）")
         if boot_diag.stress_verdict.startswith("🟢"):
