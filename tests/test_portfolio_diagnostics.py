@@ -8,8 +8,10 @@ from typing import Dict, List
 import numpy as np
 
 from engines.portfolio_diagnostics import (
+    compute_deflated_sharpe_ratio,
     compute_diversification_diagnostics,
     compute_idle_capital_allocation,
+    estimate_dsr_from_summary,
     resolve_ticker_sector,
     run_block_bootstrap_stress_test,
     run_parameter_plateau_check,
@@ -200,5 +202,31 @@ def test_idle_capital_allocation_vol_target_and_full_invest() -> None:
     assert p_full.remaining_cash <= 0.05
     assert p_full.rows[0].allocated_amount == 625.0
     assert p_full.rows[1].allocated_amount == 375.0
+
+
+def test_deflated_sharpe_ratio_penalizes_trials_and_fat_tails() -> None:
+    # Higher n_trials must raise hurdle_sharpe_ann and lower DSR probability
+    r_small_n = estimate_dsr_from_summary(annualized_sharpe=1.8, trading_days=1260, n_trials=10)
+    r_large_n = estimate_dsr_from_summary(annualized_sharpe=1.8, trading_days=1260, n_trials=40000)
+    assert r_large_n.hurdle_sharpe_ann > r_small_n.hurdle_sharpe_ann
+    assert r_large_n.dsr_probability < r_small_n.dsr_probability
+
+    # Strong Sharpe (2.8 over 5Y even after 40,000 trials) should pass >= 95%
+    r_strong = estimate_dsr_from_summary(annualized_sharpe=2.8, trading_days=1260, n_trials=40000)
+    assert r_strong.dsr_probability >= 0.95
+    assert r_strong.badge.startswith("🟢")
+
+    # Negative skew & fat tails should penalize DSR vs normal distribution
+    r_norm = estimate_dsr_from_summary(annualized_sharpe=2.3, trading_days=1260, n_trials=10000, skewness=0.0, kurtosis=3.0)
+    r_fat = estimate_dsr_from_summary(annualized_sharpe=2.3, trading_days=1260, n_trials=10000, skewness=-1.2, kurtosis=12.0)
+    assert r_fat.dsr_probability < r_norm.dsr_probability
+
+    # Direct series helper
+    rng = np.random.default_rng(7)
+    rets = rng.normal(0.0012, 0.008, size=1260)
+    r_series = compute_deflated_sharpe_ratio(rets, n_trials=500, rf_annual=0.04)
+    assert 0.0 <= r_series.dsr_probability <= 1.0
+    assert r_series.trading_days == 1260
+
 
 

@@ -21,6 +21,9 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import numpy as np
 import pandas as pd
 from pydantic import BaseModel, Field
+from scipy.stats import kurtosis as scipy_kurtosis
+from scipy.stats import norm as scipy_norm
+from scipy.stats import skew as scipy_skew
 
 from engines.strict_walk_forward_backtest import (
     WalkForwardConfig,
@@ -750,4 +753,98 @@ def compute_idle_capital_allocation(
         remaining_cash_pct=round(rem_pct, 4),
         rows=rows,
     )
+
+
+# ---------------------------------------------------------------------------
+# 5. Deflated Sharpe Ratio (DSR — Bailey & Lopez de Prado, 2014)
+# ---------------------------------------------------------------------------
+
+_EULER_MASCHERONI = 0.5772156649015329
+
+
+class DeflatedSharpeResult(BaseModel):
+    """Multiple-testing & non-normality adjusted Deflated Sharpe Ratio (DSR)."""
+
+    dsr_probability: float  # 0.0 ~ 1.0
+    observed_sharpe_ann: float
+    hurdle_sharpe_ann: float
+    n_trials: int
+    trading_days: int
+    skewness: float
+    kurtosis: float
+    badge: str  # "🟢 嚴格通過" | "🟡 優於均值" | "🔴 運氣疑慮"
+
+
+def estimate_dsr_from_summary(
+    annualized_sharpe: float,
+    trading_days: int,
+    n_trials: int,
+    skewness: float = 0.0,
+    kurtosis: float = 3.0,
+) -> DeflatedSharpeResult:
+    """Compute Deflated Sharpe Ratio from summary statistics (Bailey & Lopez de Prado 2014)."""
+    t_obs = max(30, int(trading_days))
+    n_eff = max(2, int(n_trials))
+    sr_daily = float(annualized_sharpe) / np.sqrt(252.0)
+
+    # Expected maximum daily Sharpe under H0 after n_eff independent trials (Eq. 8)
+    z1 = float(scipy_norm.ppf(1.0 - 1.0 / n_eff))
+    z2 = float(scipy_norm.ppf(1.0 - 1.0 / (n_eff * np.e)))
+    z_max = (1.0 - _EULER_MASCHERONI) * z1 + _EULER_MASCHERONI * z2
+    sigma_sr0 = 1.0 / np.sqrt(t_obs - 1.0)
+    sr0_daily = sigma_sr0 * z_max
+    hurdle_ann = sr0_daily * np.sqrt(252.0)
+
+    # Non-normality variance adjustment (Eq. 2)
+    denom_sq = 1.0 - float(skewness) * sr_daily + ((float(kurtosis) - 1.0) / 4.0) * (sr_daily ** 2)
+    denom = float(np.sqrt(max(1e-12, denom_sq)))
+    z_dsr = ((sr_daily - sr0_daily) * np.sqrt(t_obs - 1.0)) / denom
+    dsr_prob = float(scipy_norm.cdf(z_dsr))
+
+    if dsr_prob >= 0.95:
+        badge = "🟢 嚴格通過"
+    elif dsr_prob >= 0.50:
+        badge = "🟡 優於均值"
+    else:
+        badge = "🔴 運氣疑慮"
+
+    return DeflatedSharpeResult(
+        dsr_probability=round(dsr_prob, 4),
+        observed_sharpe_ann=round(float(annualized_sharpe), 3),
+        hurdle_sharpe_ann=round(float(hurdle_ann), 3),
+        n_trials=n_eff,
+        trading_days=t_obs,
+        skewness=round(float(skewness), 3),
+        kurtosis=round(float(kurtosis), 3),
+        badge=badge,
+    )
+
+
+def compute_deflated_sharpe_ratio(
+    daily_net_returns: Sequence[float],
+    n_trials: int,
+    rf_annual: float = 0.0,
+) -> DeflatedSharpeResult:
+    """Compute exact Deflated Sharpe Ratio directly from a daily net return series."""
+    arr = np.asarray(daily_net_returns, dtype=np.float64)
+    arr = arr[np.isfinite(arr)]
+    t_obs = len(arr)
+    if t_obs < 30:
+        return estimate_dsr_from_summary(
+            annualized_sharpe=0.0, trading_days=max(30, t_obs), n_trials=n_trials
+        )
+
+    excess = arr - (rf_annual / 252.0)
+    std_d = float(np.std(excess, ddof=1))
+    sr_ann = (float(np.mean(excess)) / std_d) * np.sqrt(252.0) if std_d > 1e-12 else 0.0
+    sk = float(scipy_skew(excess, bias=False)) if std_d > 1e-12 else 0.0
+    ku = float(scipy_kurtosis(excess, fisher=False, bias=False)) if std_d > 1e-12 else 3.0
+    return estimate_dsr_from_summary(
+        annualized_sharpe=sr_ann,
+        trading_days=t_obs,
+        n_trials=n_trials,
+        skewness=sk,
+        kurtosis=ku,
+    )
+
 

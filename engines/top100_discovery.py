@@ -36,6 +36,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from config import BASE_DIR, settings
+from engines.portfolio_diagnostics import compute_deflated_sharpe_ratio
 from engines.quant_filter import QuantConfig, evaluate_batch
 from engines.regime_filter import DEFAULT_BENCHMARK_BY_MARKET, classify_market_regime
 from engines.strict_walk_forward_backtest import (
@@ -495,6 +496,21 @@ def discover_market_top_portfolios(
             status = "YELLOW"
         else:
             status = "RED"
+
+        # Compute exact Deflated Sharpe Ratio (DSR) penalizing total evaluated subsets
+        eq_vals = np.asarray([p.strategy_equity for p in rep.equity_curve], dtype=np.float64)
+        if len(eq_vals) >= 30:
+            prev_eq = np.concatenate([[1.0], eq_vals[:-1]])
+            d_rets = np.where(prev_eq > 0, (eq_vals / prev_eq) - 1.0, 0.0)
+        else:
+            d_rets = np.asarray([], dtype=np.float64)
+        rf_ann = 0.015 if market == "TW" else 0.04
+        dsr_res = compute_deflated_sharpe_ratio(
+            daily_net_returns=d_rets,
+            n_trials=1 if is_baseline else max(2, len(seen)),
+            rf_annual=rf_ann,
+        )
+
         return {
             "status": status,
             "is_baseline": is_baseline,
@@ -512,6 +528,12 @@ def discover_market_top_portfolios(
             "mdd": round(float(fm.max_drawdown), 4),
             "benchmark_mdd": round(float(fm.benchmark_max_drawdown), 4),
             "total_trades": len(rep.trades),
+            "trading_days": int(fm.trading_days),
+            "dsr": dsr_res.dsr_probability,
+            "dsr_hurdle_sharpe": dsr_res.hurdle_sharpe_ann,
+            "dsr_badge": dsr_res.badge,
+            "skewness": dsr_res.skewness,
+            "kurtosis": dsr_res.kurtosis,
             "verdict": rep.statistical_verdict,
         }
 

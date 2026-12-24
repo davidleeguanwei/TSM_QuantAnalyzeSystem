@@ -18,6 +18,7 @@ from engines.portfolio_diagnostics import (
     ParameterPlateauReport,
     compute_diversification_diagnostics,
     compute_idle_capital_allocation,
+    estimate_dsr_from_summary,
     run_block_bootstrap_stress_test,
     run_parameter_plateau_check,
 )
@@ -1289,9 +1290,18 @@ def _render_top100_discovery_section() -> None:
                     )
 
                     src_label = m_data.get("universe_source", "")
+                    subsets_eval = max(2, int(m_data.get("subsets_evaluated", 100)))
+                    eval_yrs = int(params.get("eval_years", 5))
+                    default_tdays = max(252, eval_yrs * 252)
+                    sample_hurdle = (
+                        float(pools[0].get("dsr_hurdle_sharpe"))
+                        if pools and pools[0].get("dsr_hurdle_sharpe") is not None
+                        else estimate_dsr_from_summary(1.0, default_tdays, subsets_eval).hurdle_sharpe_ann
+                    )
                     st.caption(
                         f"評估區間：`{m_data.get('eval_start_date', '')}` ～ `{m_data.get('eval_end_date', '')}`｜"
-                        f"名單來源：`{src_label}`"
+                        f"名單來源：`{src_label}`｜"
+                        f"🛡️ **DSR 多重檢定門檻夏普（校正 {subsets_eval:,} 次搜尋）：`{sample_hurdle:.2f}`**"
                     )
 
                     if not pools:
@@ -1300,9 +1310,24 @@ def _render_top100_discovery_section() -> None:
                         rows = []
                         for p in pools:
                             badge = "🟢 綠燈" if p.get("status") == "GREEN" else "🟡 黃燈"
+                            if p.get("dsr") is not None and p.get("dsr_badge"):
+                                dsr_val = float(p["dsr"])
+                                dsr_tag = str(p["dsr_badge"])
+                            else:
+                                dsr_est = estimate_dsr_from_summary(
+                                    annualized_sharpe=float(p.get("sharpe", 0.0)),
+                                    trading_days=int(p.get("trading_days", default_tdays)),
+                                    n_trials=subsets_eval,
+                                    skewness=float(p.get("skewness", 0.0)),
+                                    kurtosis=float(p.get("kurtosis", 3.0)),
+                                )
+                                dsr_val = dsr_est.dsr_probability
+                                dsr_tag = dsr_est.badge
                             rows.append(
                                 {
                                     "燈號": badge,
+                                    "DSR 評級": dsr_tag,
+                                    "DSR 校正勝率": dsr_val,
                                     "檔數": int(p.get("pool_size", 0)),
                                     "標的組合清單": p.get("tickers_label", ""),
                                     "全期淨年化": float(p.get("full_cagr", 0.0)),
@@ -1319,6 +1344,7 @@ def _render_top100_discovery_section() -> None:
                         st.dataframe(
                             df_disc.style.format(
                                 {
+                                    "DSR 校正勝率": "{:.1%}",
                                     "全期淨年化": "{:+.2%}",
                                     "樣本內年化": "{:+.2%}",
                                     "樣本外年化": "{:+.2%}",
@@ -1330,7 +1356,7 @@ def _render_top100_discovery_section() -> None:
                             ),
                             width="stretch",
                             hide_index=True,
-                            alt=f"{mkt_code} 前 100 大嚴格雙軌綠燈與黃燈探勘排行表",
+                            alt=f"{mkt_code} 前 100 大嚴格雙軌綠燈與黃燈探勘排行表（含 DSR 多重檢定防過擬合評級）",
                         )
 
                         # One-click inject into Tab 2 Walk-Forward form above
