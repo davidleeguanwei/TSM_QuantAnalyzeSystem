@@ -17,6 +17,7 @@ from engines.portfolio_diagnostics import (
     DiversificationDiagnostics,
     ParameterPlateauReport,
     compute_diversification_diagnostics,
+    compute_idle_capital_allocation,
     run_block_bootstrap_stress_test,
     run_parameter_plateau_check,
 )
@@ -299,6 +300,139 @@ def _build_plateau_heatmap_figure(plateau: ParameterPlateauReport) -> go.Figure:
     return fig
 
 
+def _render_idle_capital_allocator(
+    quant_results: List[QuantCheckResult],
+    reports: List[FinalStockReport],
+    market: str,
+    regime_state: Optional[MarketRegimeState] = None,
+) -> None:
+    """Interactive calculator: enter idle capital to auto-compute per-ticker buy amounts & shares."""
+    passed_any = [q for q in quant_results if q.is_statistically_submartingale]
+    with st.container(border=True):
+        st.markdown("#### 💰 當期閒置資金自動分配試算")
+        if regime_state is not None and regime_state.regime == "BEAR":
+            st.warning(
+                "目前大盤處於 **BEAR（空頭防禦）**，系統風險預算為 `0%`，建議本期保留 100% 現金暫不新開倉。",
+                title="空頭防禦保留現金",
+            )
+            return
+        if not passed_any:
+            st.info("今日觀察清單尚無通過 7 大關的標的，本期建議保留 100% 閒置資金。")
+            return
+
+        is_tw = market == "TW"
+        curr_label = "TWD (NT$)" if is_tw else "USD (US$)"
+        default_cap = 100_000.0 if is_tw else 1_000.0
+        step_cap = 10_000.0 if is_tw else 100.0
+
+        c_in1, c_in2 = st.columns([1.2, 1.8], vertical_alignment="bottom")
+        idle_cap = c_in1.number_input(
+            f"輸入當期總閒置資金（{curr_label}）",
+            min_value=0.0,
+            value=default_cap,
+            step=step_cap,
+            format="%.0f" if is_tw else "%.2f",
+            key=f"live_idle_capital_{market}",
+        )
+        mode_choice = c_in2.segmented_control(
+            "資金分配模式",
+            options=["vol_target", "full_invest"],
+            default="vol_target",
+            format_func=lambda m: (
+                "依系統建議權重（保留餘額為現金）" if m == "vol_target" else "100% 等比滿額分配至過關股"
+            ),
+            key=f"live_alloc_mode_{market}",
+        )
+        eff_mode = mode_choice or "vol_target"
+
+        # Resolve ticker names and latest close prices from reports & local cache (zero network delay)
+        name_map: Dict[str, str] = {r.ticker: r.name for r in reports if getattr(r, "name", "")}
+        price_map: Dict[str, float] = {}
+        for q in passed_any:
+            for cdir in (settings.CACHE_DIR, settings.CACHE_DIR / "strict_wf_history"):
+                b = load_cached_bundle(q.ticker, cache_dir=cdir)
+                if b is not None and b.prices:
+                    if q.ticker not in name_map and b.name:
+                        name_map[q.ticker] = b.name
+                    price_map[q.ticker] = float(b.prices[-1].close)
+                    break
+
+        plan = compute_idle_capital_allocation(
+            quant_results=quant_results,
+            total_capital=idle_cap,
+            market=market,
+            mode=eff_mode,
+            name_map=name_map,
+            price_map=price_map,
+        )
+
+        if not plan.rows:
+            st.info("過關標的目前建議權重為 0%，暫無須投入資金。")
+            return
+
+        fmt_money = (lambda v: f"NT${v:,.0f}") if is_tw else (lambda v: f"US${v:,.2f}")
+        m1, m2, m3 = st.columns(3)
+        m1.metric(
+            "本期預計總投入金額",
+            fmt_money(plan.total_allocated_amount),
+            f"投入比例 {plan.total_allocated_weight:.1%}",
+            delta_color="off",
+        )
+        m2.metric(
+            "保留現金（未投入餘額）",
+            fmt_money(plan.remaining_cash),
+            f"現金比例 {plan.remaining_cash_pct:.1%}" + ("（可停泊短債如 SGOV）" if not is_tw and plan.remaining_cash > 0 else ""),
+            delta_color="off",
+        )
+        m3.metric(
+            "預計買進檔數",
+            f"{len(plan.rows)} 檔",
+            "依波動率反比權重自動分配",
+            delta_color="off",
+        )
+
+        alloc_rows = []
+        for row in plan.rows:
+            if row.estimated_shares is None:
+                shares_str = "—"
+            elif is_tw:
+                lots = row.estimated_shares / 1000.0
+                shares_str = f"{int(row.estimated_shares):,} 股 ({lots:.2f} 張)"
+            else:
+                shares_str = f"{row.estimated_shares:,.4f} 股"
+            alloc_rows.append(
+                {
+                    "代號": row.ticker,
+                    "名稱": row.name,
+                    "量化分": row.quant_score,
+                    "EWMA 波動": row.ewma_volatility,
+                    "分配權重": row.applied_weight,
+                    f"建議投入金額 ({plan.currency_symbol})": row.allocated_amount,
+                    "參考最新收盤價": row.latest_close if row.latest_close is not None else float("nan"),
+                    "預估可買股數（零股/碎股）": shares_str,
+                }
+            )
+        amt_col = f"建議投入金額 ({plan.currency_symbol})"
+        st.dataframe(
+            pd.DataFrame(alloc_rows).style.format(
+                {
+                    "量化分": "{:.1f}",
+                    "EWMA 波動": "{:.1%}",
+                    "分配權重": "{:.1%}",
+                    amt_col: "{:,.0f}" if is_tw else "{:,.2f}",
+                    "參考最新收盤價": "{:,.2f}",
+                },
+                na_rep="—",
+            ),
+            width="stretch",
+            hide_index=True,
+            alt="依當期閒置資金與波動率建議權重自動計算的逐檔投入金額與預估可買股數表",
+        )
+        st.caption(
+            "💡 金額即時試算不重跑掃描；實際下單請依券商開盤即時報價與零股／碎股規則微調（尚未扣除手續費）。"
+        )
+
+
 def render_live_detailed_analysis_report(
     quant_results: List[QuantCheckResult],
     reports: List[FinalStockReport],
@@ -370,6 +504,14 @@ def render_live_detailed_analysis_report(
         width="stretch",
         hide_index=True,
         alt="全體觀察名單雙軌量化檢定明細與客觀判定說明（自動換行展開）",
+    )
+
+    # --- Live Idle Capital Allocation Calculator ---
+    _render_idle_capital_allocator(
+        quant_results=quant_results,
+        reports=reports,
+        market=market,
+        regime_state=regime_state,
     )
 
     md_report = generate_live_screening_markdown_report(

@@ -645,3 +645,109 @@ def run_parameter_plateau_check(
         sharpe_std=round(std_sharpe, 3),
         plateau_verdict=verdict,
     )
+
+
+# ---------------------------------------------------------------------------
+# 4. Live Idle Capital Allocation Calculator (Tab 1 Practical Execution Tool)
+# ---------------------------------------------------------------------------
+
+class CapitalAllocationRow(BaseModel):
+    ticker: str
+    name: str
+    quant_score: float
+    ewma_volatility: float
+    raw_weight: float
+    applied_weight: float
+    allocated_amount: float
+    latest_close: Optional[float] = None
+    estimated_shares: Optional[float] = None
+
+
+class CapitalAllocationPlan(BaseModel):
+    market: str
+    currency_symbol: str
+    total_capital: float
+    mode: str  # "vol_target" | "full_invest"
+    total_allocated_weight: float
+    total_allocated_amount: float
+    remaining_cash: float
+    remaining_cash_pct: float
+    rows: List[CapitalAllocationRow] = Field(default_factory=list)
+
+
+def compute_idle_capital_allocation(
+    quant_results: Sequence[object],
+    total_capital: float,
+    market: str,
+    mode: str = "vol_target",
+    name_map: Optional[Dict[str, str]] = None,
+    price_map: Optional[Dict[str, float]] = None,
+) -> CapitalAllocationPlan:
+    """Compute exact per-ticker dollar & share allocation from passed QuantCheckResults."""
+    cap = max(0.0, float(total_capital))
+    curr = "NT$" if market == "TW" else "US$"
+    names = name_map or {}
+    prices = price_map or {}
+
+    passed = [
+        q
+        for q in quant_results
+        if getattr(q, "is_statistically_submartingale", False)
+        and float(getattr(q, "target_vol_weight", 0.0) or 0.0) > 0.0
+    ]
+    passed.sort(key=lambda q: float(getattr(q, "target_vol_weight", 0.0) or 0.0), reverse=True)
+
+    raw_sum = sum(float(getattr(q, "target_vol_weight", 0.0) or 0.0) for q in passed)
+    scale = (1.0 / raw_sum) if (mode == "full_invest" and raw_sum > 1e-9) else 1.0
+
+    rows: List[CapitalAllocationRow] = []
+    total_alloc_amt = 0.0
+    total_alloc_w = 0.0
+    for q in passed:
+        t = str(getattr(q, "ticker", ""))
+        raw_w = float(getattr(q, "target_vol_weight", 0.0) or 0.0)
+        app_w = raw_w * scale
+        amt = cap * app_w
+        if market == "TW":
+            amt = round(amt, 0)
+        else:
+            amt = round(amt, 2)
+        px = prices.get(t)
+        est_shares: Optional[float] = None
+        if px is not None and px > 0.0 and amt > 0.0:
+            est_shares = float(int(amt // px)) if market == "TW" else round(amt / px, 4)
+
+        total_alloc_amt += amt
+        total_alloc_w += app_w
+        ewma_v = getattr(q, "ewma_volatility", None)
+        vol_val = float(ewma_v) if ewma_v is not None else float(getattr(q, "annualized_volatility", 0.0) or 0.0)
+        rows.append(
+            CapitalAllocationRow(
+                ticker=t,
+                name=names.get(t, t),
+                quant_score=round(float(getattr(q, "quant_score", 0.0) or 0.0), 1),
+                ewma_volatility=round(vol_val, 4),
+                raw_weight=round(raw_w, 4),
+                applied_weight=round(app_w, 4),
+                allocated_amount=amt,
+                latest_close=round(px, 2) if px is not None and px > 0 else None,
+                estimated_shares=est_shares,
+            )
+        )
+
+    rem_cash = max(0.0, cap - total_alloc_amt)
+    rem_cash = round(rem_cash, 0) if market == "TW" else round(rem_cash, 2)
+    rem_pct = (rem_cash / cap) if cap > 0.0 else 0.0
+
+    return CapitalAllocationPlan(
+        market=market,
+        currency_symbol=curr,
+        total_capital=cap,
+        mode=mode,
+        total_allocated_weight=round(min(1.0, total_alloc_w), 4),
+        total_allocated_amount=round(total_alloc_amt, 0 if market == "TW" else 2),
+        remaining_cash=rem_cash,
+        remaining_cash_pct=round(rem_pct, 4),
+        rows=rows,
+    )
+

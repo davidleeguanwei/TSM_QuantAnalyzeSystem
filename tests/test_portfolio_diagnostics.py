@@ -9,6 +9,7 @@ import numpy as np
 
 from engines.portfolio_diagnostics import (
     compute_diversification_diagnostics,
+    compute_idle_capital_allocation,
     resolve_ticker_sector,
     run_block_bootstrap_stress_test,
     run_parameter_plateau_check,
@@ -151,4 +152,53 @@ def test_same_ticker_rollover_reduces_redundant_friction() -> None:
 
     assert rep_yes.full_metrics.total_friction_drag < rep_no.full_metrics.total_friction_drag
     assert rep_yes.full_metrics.net_cagr > rep_no.full_metrics.net_cagr
+
+
+def test_idle_capital_allocation_vol_target_and_full_invest() -> None:
+    from types import SimpleNamespace
+
+    mock_q = [
+        SimpleNamespace(
+            ticker="NVDA",
+            is_statistically_submartingale=True,
+            target_vol_weight=0.25,
+            quant_score=85.0,
+            ewma_volatility=0.38,
+            annualized_volatility=0.40,
+        ),
+        SimpleNamespace(
+            ticker="LLY",
+            is_statistically_submartingale=True,
+            target_vol_weight=0.15,
+            quant_score=78.0,
+            ewma_volatility=0.25,
+            annualized_volatility=0.26,
+        ),
+        SimpleNamespace(
+            ticker="FAIL",
+            is_statistically_submartingale=False,
+            target_vol_weight=0.0,
+            quant_score=30.0,
+            ewma_volatility=0.50,
+            annualized_volatility=0.50,
+        ),
+    ]
+    prices = {"NVDA": 100.0, "LLY": 500.0}
+
+    # Mode 1: vol_target preserves 60% idle cash
+    p_vol = compute_idle_capital_allocation(mock_q, total_capital=1000.0, market="US", mode="vol_target", price_map=prices)
+    assert len(p_vol.rows) == 2
+    assert p_vol.total_allocated_amount == 400.0
+    assert p_vol.remaining_cash == 600.0
+    assert p_vol.rows[0].ticker == "NVDA"
+    assert p_vol.rows[0].allocated_amount == 250.0
+    assert p_vol.rows[0].estimated_shares == 2.5
+
+    # Mode 2: full_invest scales 0.25 / 0.15 proportionally to 100%
+    p_full = compute_idle_capital_allocation(mock_q, total_capital=1000.0, market="US", mode="full_invest", price_map=prices)
+    assert abs(p_full.total_allocated_amount - 1000.0) <= 0.05
+    assert p_full.remaining_cash <= 0.05
+    assert p_full.rows[0].allocated_amount == 625.0
+    assert p_full.rows[1].allocated_amount == 375.0
+
 
