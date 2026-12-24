@@ -505,9 +505,11 @@ def discover_market_top_portfolios(
         else:
             d_rets = np.asarray([], dtype=np.float64)
         rf_ann = 0.015 if market == "TW" else 0.04
+        # Overlapping subsets spanned by active_ids have at most len(active_ids) independent degrees of freedom
+        n_eff_trials = 1 if is_baseline else max(2, min(len(seen), len(active_ids) if active_ids else T))
         dsr_res = compute_deflated_sharpe_ratio(
             daily_net_returns=d_rets,
-            n_trials=1 if is_baseline else max(2, len(seen)),
+            n_trials=n_eff_trials,
             rf_annual=rf_ann,
         )
 
@@ -560,6 +562,7 @@ def discover_market_top_portfolios(
         "loaded_tickers_count": T,
         "active_signal_tickers_count": len(active_ids),
         "subsets_evaluated": len(seen),
+        "dsr_effective_trials": max(2, min(len(seen), len(active_ids) if active_ids else T)),
         "fast_green_count": len(green_candidates),
         "eval_start_date": eval_dates[0],
         "eval_end_date": eval_dates[-1],

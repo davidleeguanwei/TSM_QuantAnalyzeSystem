@@ -1291,17 +1291,24 @@ def _render_top100_discovery_section() -> None:
 
                     src_label = m_data.get("universe_source", "")
                     subsets_eval = max(2, int(m_data.get("subsets_evaluated", 100)))
+                    active_cnt = int(
+                        m_data.get("dsr_effective_trials")
+                        or m_data.get("active_signal_tickers_count")
+                        or m_data.get("loaded_tickers_count")
+                        or subsets_eval
+                    )
+                    n_eff_trials = max(2, min(subsets_eval, active_cnt))
                     eval_yrs = int(params.get("eval_years", 5))
                     default_tdays = max(252, eval_yrs * 252)
                     sample_hurdle = (
                         float(pools[0].get("dsr_hurdle_sharpe"))
-                        if pools and pools[0].get("dsr_hurdle_sharpe") is not None
-                        else estimate_dsr_from_summary(1.0, default_tdays, subsets_eval).hurdle_sharpe_ann
+                        if pools and pools[0].get("dsr_hurdle_sharpe") is not None and m_data.get("dsr_effective_trials")
+                        else estimate_dsr_from_summary(1.0, default_tdays, n_eff_trials).hurdle_sharpe_ann
                     )
                     st.caption(
                         f"評估區間：`{m_data.get('eval_start_date', '')}` ～ `{m_data.get('eval_end_date', '')}`｜"
                         f"名單來源：`{src_label}`｜"
-                        f"🛡️ **DSR 多重檢定門檻夏普（校正 {subsets_eval:,} 次搜尋）：`{sample_hurdle:.2f}`**"
+                        f"🛡️ **DSR 多重檢定門檻夏普（原始搜尋 {subsets_eval:,} 組 → 等效獨立自由度 $N_{{\\text{{eff}}}}={n_eff_trials}$ 次）：`{sample_hurdle:.2f}`**"
                     )
 
                     if not pools:
@@ -1310,14 +1317,14 @@ def _render_top100_discovery_section() -> None:
                         rows = []
                         for p in pools:
                             badge = "🟢 綠燈" if p.get("status") == "GREEN" else "🟡 黃燈"
-                            if p.get("dsr") is not None and p.get("dsr_badge"):
+                            if p.get("dsr") is not None and p.get("dsr_badge") and m_data.get("dsr_effective_trials"):
                                 dsr_val = float(p["dsr"])
                                 dsr_tag = str(p["dsr_badge"])
                             else:
                                 dsr_est = estimate_dsr_from_summary(
                                     annualized_sharpe=float(p.get("sharpe", 0.0)),
                                     trading_days=int(p.get("trading_days", default_tdays)),
-                                    n_trials=subsets_eval,
+                                    n_trials=n_eff_trials,
                                     skewness=float(p.get("skewness", 0.0)),
                                     kurtosis=float(p.get("kurtosis", 3.0)),
                                 )
