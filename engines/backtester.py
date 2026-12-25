@@ -1666,13 +1666,15 @@ def simulate_intra_period_daily_entries(
 
     # 1. Load historical bundles (reuse existing cache; zero network if already run in Tab 5)
     bundles: Dict[str, StockRawBundle] = {}
+    earliest_t0 = date.fromisoformat(eval_dates[0])
+    req_days = max(lookback_days + 365, (date.today() - earliest_t0).days + lookback_days + 60)
+    earliest_needed_str = (earliest_t0 - timedelta(days=int(lookback_days * 1.55) + 30)).isoformat()
     if historical_bundles is not None:
         bundles = dict(historical_bundles)
     else:
-        earliest_t0 = date.fromisoformat(eval_dates[0])
-        req_days = max(lookback_days + 365, (date.today() - earliest_t0).days + lookback_days + 60)
         for sym in tickers:
-            norm = _normalize_ticker(sym, market)
+            raw_s = str(sym).strip().upper()
+            norm = f"{raw_s}.TW" if (market == "TW" and "." not in raw_s) else raw_s
             loaded = None
             for cdir in (bt_cache, wf_cache, settings.CACHE_DIR):
                 b = load_cached_bundle(norm, cache_dir=cdir)
@@ -1681,7 +1683,9 @@ def simulate_intra_period_daily_entries(
                     break
             if loaded is None:
                 try:
-                    loaded = _fetch_full_history_bundle(norm, market, req_days, cache_dir=bt_cache)
+                    loaded = _fetch_full_history_bundle(
+                        norm, market, req_days, earliest_needed_str, cache_dir=bt_cache
+                    )
                 except Exception:
                     continue
             bundles[loaded.ticker] = loaded
@@ -1700,9 +1704,9 @@ def simulate_intra_period_daily_entries(
                 break
         if bm_bnd is None:
             try:
-                earliest_t0 = date.fromisoformat(eval_dates[0])
-                req_days = max(lookback_days + 365, (date.today() - earliest_t0).days + lookback_days + 60)
-                bm_bnd = _fetch_full_history_bundle(bm_ticker, market, req_days, cache_dir=wf_cache)
+                bm_bnd = _fetch_full_history_bundle(
+                    bm_ticker, market, req_days, earliest_needed_str, cache_dir=wf_cache
+                )
             except Exception:
                 bm_bnd = None
 
