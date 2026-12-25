@@ -429,7 +429,8 @@ def compute_xirr(cashflows: Sequence[Tuple[str, float]]) -> float:
             high *= 2.0
             f_high = _npv(high)
         if f_low * f_high <= 0:
-            return float(brentq(_npv, low, high, xtol=1e-9, maxiter=200))
+            raw_root = brentq(_npv, low, high, xtol=1e-9, maxiter=200)
+            return float(raw_root[0] if isinstance(raw_root, tuple) else raw_root)
     except Exception:
         pass
     return 0.0

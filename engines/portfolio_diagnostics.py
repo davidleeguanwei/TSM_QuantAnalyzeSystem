@@ -349,7 +349,8 @@ def compute_diversification_diagnostics(
             continue
         s = pd.Series(closes[valid], index=pd.Index(np.asarray(dates)[valid]))
         s = s[~s.index.duplicated(keep="last")].sort_index()
-        log_ret = np.log(s / s.shift(1)).dropna()
+        ratio = (s / s.shift(1)).dropna()
+        log_ret = pd.Series(np.log(ratio.to_numpy(dtype=np.float64)), index=ratio.index)
         if len(log_ret) >= 20:
             ret_series[bundle.ticker] = log_ret
 
@@ -921,7 +922,7 @@ def estimate_dsr_from_summary(
 
 
 def compute_deflated_sharpe_ratio(
-    daily_net_returns: Sequence[float],
+    daily_net_returns: Sequence[float] | np.ndarray,
     n_trials: int,
     rf_annual: float = 0.0,
 ) -> DeflatedSharpeResult:

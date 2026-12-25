@@ -49,6 +49,16 @@ def _enforce_ohlc_invariants(open_p: float, high_p: float, low_p: float, close_p
     return open_p, fixed_high, fixed_low, close_p
 
 
+@dataclass
+class _MutableBar:
+    date: str
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: int
+
+
 def sanitize_price_points(
     prices: Sequence[PricePoint],
     ticker: str = "",
@@ -76,22 +86,22 @@ def sanitize_price_points(
     if not sorted_dates:
         return []
 
-    raw_rows: List[List[object]] = []
+    raw_rows: List[_MutableBar] = []
     for d in sorted_dates:
         pt = by_date[d]
         o, h, l, c = _enforce_ohlc_invariants(
             float(pt.open), float(pt.high), float(pt.low), float(pt.close)
         )
-        raw_rows.append([d, o, h, l, c, max(0, int(pt.volume))])
+        raw_rows.append(_MutableBar(date=d, open=o, high=h, low=l, close=c, volume=max(0, pt.volume)))
 
     n = len(raw_rows)
     tag = ticker or "UNKNOWN"
 
     # Pass 1: Detect & repair strictly isolated Close V-spikes (requires prev and next bar)
     for i in range(1, n - 1):
-        prev_c = float(raw_rows[i - 1][4])
-        curr_c = float(raw_rows[i][4])
-        next_c = float(raw_rows[i + 1][4])
+        prev_c = raw_rows[i - 1].close
+        curr_c = raw_rows[i].close
+        next_c = raw_rows[i + 1].close
         if prev_c <= 0.0:
             continue
 
@@ -99,24 +109,26 @@ def sanitize_price_points(
         snap_dev = abs(next_c / prev_c - 1.0)
         if jump_dev >= ISOLATED_BAD_TICK_JUMP_THRESHOLD and snap_dev <= ISOLATED_BAD_TICK_SNAPBACK_TOLERANCE:
             repaired_c = round((prev_c + next_c) / 2.0, 6)
-            curr_o = float(raw_rows[i][1])
+            curr_o = raw_rows[i].open
             repaired_o = repaired_c if abs(curr_o / prev_c - 1.0) >= ISOLATED_BAD_TICK_JUMP_THRESHOLD else curr_o
-            ro, rh, rl, rc = _enforce_ohlc_invariants(repaired_o, max(repaired_o, repaired_c), min(repaired_o, repaired_c), repaired_c)
+            ro, rh, rl, rc = _enforce_ohlc_invariants(
+                repaired_o, max(repaired_o, repaired_c), min(repaired_o, repaired_c), repaired_c
+            )
             logger.warning(
                 "Repaired isolated Close bad tick for %s on %s: %.4f -> %.4f (prev=%.4f, next=%.4f)",
                 tag,
-                raw_rows[i][0],
+                raw_rows[i].date,
                 curr_c,
                 rc,
                 prev_c,
                 next_c,
             )
-            raw_rows[i][1], raw_rows[i][2], raw_rows[i][3], raw_rows[i][4] = ro, rh, rl, rc
+            raw_rows[i].open, raw_rows[i].high, raw_rows[i].low, raw_rows[i].close = ro, rh, rl, rc
         elif jump_dev >= EXTREME_NON_ISOLATED_JUMP_WARNING:
             logger.warning(
                 "Extreme non-isolated daily move for %s on %s: %.2f%% (prev=%.4f, curr=%.4f, next=%.4f). Preserved intact.",
                 tag,
-                raw_rows[i][0],
+                raw_rows[i].date,
                 (curr_c / prev_c - 1.0) * 100.0,
                 prev_c,
                 curr_c,
@@ -125,11 +137,11 @@ def sanitize_price_points(
 
     # Pass 2: Detect & repair isolated fat-finger Open prints when Close stays normal
     for i in range(1, n):
-        prev_c = float(raw_rows[i - 1][4])
-        curr_o = float(raw_rows[i][1])
-        curr_h = float(raw_rows[i][2])
-        curr_l = float(raw_rows[i][3])
-        curr_c = float(raw_rows[i][4])
+        prev_c = raw_rows[i - 1].close
+        curr_o = raw_rows[i].open
+        curr_h = raw_rows[i].high
+        curr_l = raw_rows[i].low
+        curr_c = raw_rows[i].close
         if prev_c <= 0.0:
             continue
         open_dev = abs(curr_o / prev_c - 1.0)
@@ -143,22 +155,22 @@ def sanitize_price_points(
             logger.warning(
                 "Repaired isolated Open bad tick for %s on %s: %.4f -> %.4f (prev_close=%.4f, close=%.4f)",
                 tag,
-                raw_rows[i][0],
+                raw_rows[i].date,
                 curr_o,
                 ro,
                 prev_c,
                 curr_c,
             )
-            raw_rows[i][1], raw_rows[i][2], raw_rows[i][3], raw_rows[i][4] = ro, rh, rl, rc
+            raw_rows[i].open, raw_rows[i].high, raw_rows[i].low, raw_rows[i].close = ro, rh, rl, rc
 
     return [
         PricePoint(
-            date=str(r[0]),
-            open=float(r[1]),
-            high=float(r[2]),
-            low=float(r[3]),
-            close=float(r[4]),
-            volume=int(r[5]),
+            date=r.date,
+            open=r.open,
+            high=r.high,
+            low=r.low,
+            close=r.close,
+            volume=r.volume,
         )
         for r in raw_rows
     ]

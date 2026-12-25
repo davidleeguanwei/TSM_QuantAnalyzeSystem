@@ -599,7 +599,7 @@ def _route_after_validation(state: EvaluatorState) -> Literal["retry", "end"]:
 
 def build_evaluator_graph():
     """Compile the 3-node LangGraph StateGraph for AI Submartingale evaluation."""
-    graph = StateGraph(EvaluatorState)
+    graph = StateGraph(EvaluatorState)  # type: ignore[type-var]
     graph.add_node("prepare_context", prepare_context)
     graph.add_node("llm_reasoning_node", llm_reasoning_node)
     graph.add_node("validate_and_guardrail", validate_and_guardrail)

@@ -71,8 +71,8 @@ def _sync_tranche_to_historical_ledger(
             add_ledger_event(
                 ev,
                 ledger_path=DEFAULT_LEDGER_PATH,
-                auto_deposit_on_buy=True,
-                auto_compute_fee=True,
+                auto_deposit_for_buy=True,
+                auto_fill_fees=True,
                 fee_profile="YUANTA_STANDARD",
             )
             added_count += 1

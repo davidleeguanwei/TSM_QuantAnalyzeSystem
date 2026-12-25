@@ -8,7 +8,7 @@ import re
 from datetime import date, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 from pydantic import BaseModel, Field
@@ -25,6 +25,7 @@ from models.schemas import (
     PillarScoreBreakdown,
     PointInTimeFundamentals,
     PricePoint,
+    QuantCheckResult,
     StockRawBundle,
     VerdictType,
 )

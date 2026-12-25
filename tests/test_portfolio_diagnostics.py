@@ -21,13 +21,13 @@ from engines.strict_walk_forward_backtest import (
     WalkForwardConfig,
     run_strict_walk_forward_backtest,
 )
-from models.schemas import PricePoint, StockRawBundle
+from models.schemas import MarketType, PricePoint, StockRawBundle
 
 
 def _make_bundle(
     ticker: str,
     daily_log_rets: np.ndarray,
-    market: str = "US",
+    market: MarketType = "US",
     start: date = date(2021, 1, 4),
 ) -> StockRawBundle:
     prices: List[PricePoint] = []

@@ -8,7 +8,7 @@ import importlib
 import re
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence
 
 import numpy as np
 import pandas as pd
@@ -31,6 +31,7 @@ from engines.regime_filter import DEFAULT_BENCHMARK_BY_MARKET, classify_market_r
 from engines.top100_discovery import load_latest_discovery_report
 from models.schemas import (
     FinalStockReport,
+    MarketType,
     NewsAuditItem,
     PillarScoreBreakdown,
     PointInTimeFundamentals,
@@ -38,6 +39,8 @@ from models.schemas import (
     StockRawBundle,
 )
 from services.cache import load_cached_bundle
+from services.tw_fetcher import fetch_tw_stock
+from services.us_fetcher import fetch_us_stock
 from services.pipeline import (
     load_latest_quant_results,
     load_latest_reports,
@@ -1287,6 +1290,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
         )
 
         bt_mkt_str = str(meta.get("market", "TW"))
+        bt_mkt_typed: MarketType = "TW" if bt_mkt_str == "TW" else "US"
         bt_cutoffs_sorted = sorted({r.eval_date for r in bt_report.records})
         regime_mult_map: Optional[Dict[str, float]] = None
         regime_lbl_map: Dict[str, str] = {}
@@ -1297,7 +1301,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
             records=bt_report.records,
             quant_score_threshold=float(meta.get("quant_threshold", 60.0)),
             holding_days=int(meta.get("holding_days", 126)),
-            market=bt_mkt_str,
+            market=bt_mkt_typed,
             sizing_mode=bt_sizing_mode,
             regime_multipliers_by_date=regime_mult_map,
             max_single_weight=float(bt_max_single_pct) / 100.0,
@@ -1509,7 +1513,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                             f"展開檢視「期內每日分批」逐筆進場明細對照（純 7 大關 {len(e_7g)} 筆 / 過 7 大關且 >= 60 {len(e_q)} 筆）",
                             expanded=False,
                         ):
-                            dt_fmt = {
+                            dt_fmt: Dict[Any, Any] = {
                                 "量化分": "{:.1f}",
                                 "配置權重": "{:.1%}",
                                 "進場價": "{:.2f}",

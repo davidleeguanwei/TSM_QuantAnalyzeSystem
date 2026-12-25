@@ -248,8 +248,11 @@ def extract_sec_quarterly_series(
             # HARD ZERO-LOOKAHEAD INVARIANT
             if filed_dt > t0_date or end_dt > t0_date:
                 continue
+            raw_val = entry.get("val")
+            if raw_val is None:
+                continue
             try:
-                val = float(entry.get("val"))
+                val = float(raw_val)
             except (TypeError, ValueError):
                 continue
             if not np.isfinite(val):
@@ -366,9 +369,9 @@ def _normalize_prices_df(
             return pd.DataFrame(columns=["date", "close"])
         df = prices_df.copy()
         if "date" in df.columns:
-            df["_dt"] = df["date"].apply(_to_date)
+            df = df.assign(_dt=df["date"].apply(_to_date))
         else:
-            df["_dt"] = [_to_date(idx) for idx in df.index]
+            df = df.assign(_dt=pd.Series([_to_date(idx) for idx in df.index], index=df.index))
 
         close_col = None
         for col in ("close", "Close", "Adj Close", "adj_close"):

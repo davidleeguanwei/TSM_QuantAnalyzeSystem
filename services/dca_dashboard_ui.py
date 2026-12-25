@@ -448,8 +448,10 @@ def render_dca_benchmark_tab() -> None:
                 f"於**完全相同的日期投入完全相同的每期金額**（共 `{fair['deposit_count']}` 期，累積本金 `{fair['total_principal']:,.0f}`），"
                 "分別依 DCA 單位淨值與嚴格雙軌主動策略單位淨值（已內含閒置現金 0% 利息與摩擦成本）換算期末總資產與 XIRR。"
             )
-            diff_val = float(fair["diff_wf_minus_dca"])
-            diff_pct = float(fair["diff_pct"])
+            raw_dv = fair["diff_wf_minus_dca"]
+            raw_dp = fair["diff_pct"]
+            diff_val = float(raw_dv) if isinstance(raw_dv, (int, float)) else 0.0
+            diff_pct = float(raw_dp) if isinstance(raw_dp, (int, float)) else 0.0
             if diff_val > 0.0:
                 st.success(
                     f"🏆 **嚴格雙軌主動策略勝出！** 投入相同定期定額本金，最終總資產多出 **`+{diff_val:,.0f}`（`{diff_pct:+.2%}`）**。",

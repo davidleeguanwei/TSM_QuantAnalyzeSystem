@@ -64,7 +64,7 @@ def _fetch_finmind_stock_info() -> pd.DataFrame:
     """Fetch TaiwanStockInfo table from FinMind (skipped when FINMIND_TOKEN is unset to save RAM)."""
     if not settings.FINMIND_TOKEN:
         return pd.DataFrame()
-    from FinMind.data import DataLoader
+    from FinMind.data import DataLoader  # type: ignore[import-not-found]
 
     dl = DataLoader()
     dl.login_by_token(api_token=settings.FINMIND_TOKEN)
@@ -99,9 +99,9 @@ def _get_tw_stock_info_map() -> Dict[str, Tuple[str, str]]:
 
     if not mapping:
         try:
-            from services.fx_fetcher import _load_tw_stock_name_map
+            from services.fx_fetcher import _load_or_fetch_tw_chinese_name_map
 
-            for code, zh_name in _load_tw_stock_name_map().items():
+            for code, zh_name in _load_or_fetch_tw_chinese_name_map().items():
                 if code and zh_name and code not in mapping:
                     mapping[code] = (".TW", zh_name)
         except Exception as exc:
@@ -119,7 +119,7 @@ def _get_tw_stock_info_map() -> Dict[str, Tuple[str, str]]:
 )
 def _fetch_finmind_adjusted_history(raw_code: str, lookback_days: int = 365) -> pd.DataFrame:
     """Fallback fetcher using FinMind TaiwanStockPrice + TaiwanStockDividendResult."""
-    from FinMind.data import DataLoader
+    from FinMind.data import DataLoader  # type: ignore[import-not-found]
 
     dl = DataLoader()
     if settings.FINMIND_TOKEN:
@@ -147,7 +147,10 @@ def _fetch_finmind_adjusted_history(raw_code: str, lookback_days: int = 365) -> 
         div_df = dl.taiwan_stock_dividend_result(stock_id=raw_code, start_date=start_date)
         if isinstance(div_df, pd.DataFrame) and not div_df.empty:
             for _, row in div_df.iterrows():
-                ex_date = pd.to_datetime(row.get("date"))
+                raw_ex_date = row.get("date")
+                if raw_ex_date is None:
+                    continue
+                ex_date = pd.to_datetime(str(raw_ex_date))
                 before_p = float(row.get("before_price", 0) or 0)
                 after_p = float(row.get("after_price", 0) or 0)
                 if before_p > 0 and after_p > 0:

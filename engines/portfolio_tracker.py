@@ -131,7 +131,8 @@ def compute_xirr(cash_flows: Sequence[Tuple[str, float]]) -> Optional[float]:
             return float(curr_r)
         if prev_v * curr_v <= 0.0:
             try:
-                root = float(brentq(_npv, prev_r, curr_r, xtol=1e-12, rtol=1e-12, maxiter=200))
+                raw_root = brentq(_npv, prev_r, curr_r, xtol=1e-12, rtol=1e-12, maxiter=200)
+                root = float(raw_root[0] if isinstance(raw_root, tuple) else raw_root)
                 if math.isfinite(root):
                     return root
             except Exception:

@@ -242,7 +242,8 @@ async def test_batch_news_search_asyncio():
             }
         ]
     }
-    targets = [("NVDA", "NVIDIA", "US"), ("AAPL", "Apple", "US")]
+    from models.schemas import MarketType
+    targets: list[tuple[str, str, MarketType]] = [("NVDA", "NVIDIA", "US"), ("AAPL", "Apple", "US")]
     result = await search_stock_news_batch(targets, max_concurrency=5, client=mock_client)
     assert set(result.keys()) == {"NVDA", "AAPL"}
     assert len(result["NVDA"]) == 1

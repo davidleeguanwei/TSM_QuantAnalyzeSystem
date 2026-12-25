@@ -45,7 +45,7 @@ from engines.strict_walk_forward_backtest import (
     clean_and_enrich_prices,
     run_strict_walk_forward_backtest,
 )
-from models.schemas import MarketType, PricePoint, StockRawBundle
+from models.schemas import MarketType, PricePoint, RegimeType, StockRawBundle
 from services.cache import load_cached_bundle, save_cached_bundle
 from services.tw_fetcher import fetch_tw_stock
 from services.us_fetcher import fetch_us_stock
@@ -383,9 +383,12 @@ def discover_market_top_portfolios(
                         market=market,
                         prices=[PricePoint(date=b.date, open=b.open, high=b.high, low=b.low, close=b.close, volume=b.volume) for b in past],
                     )
-                    q = evaluate_batch([sb], config=quant_cfg, market_regime=regime_code_at_rebal[cal_idx])[0]
-                    if q.is_statistically_submartingale and (q.target_vol_weight or 0.0) > 0.0:
-                        pending = {"w": float(q.target_vol_weight), "def": 0}
+                    reg_raw = regime_code_at_rebal[cal_idx]
+                    reg_typed: RegimeType = "BULL" if reg_raw == "BULL" else ("BEAR" if reg_raw == "BEAR" else "SIDEWAYS")
+                    q = evaluate_batch([sb], config=quant_cfg, market_regime=reg_typed)[0]
+                    tw_w = q.target_vol_weight
+                    if q.is_statistically_submartingale and tw_w is not None and tw_w > 0.0:
+                        pending = {"w": float(tw_w), "def": 0}
 
     wr_mat = raw_w_mat * unit_ret_mat
     active_ids = [i for i in range(T) if raw_w_mat[i].sum() > 0]
@@ -410,11 +413,11 @@ def discover_market_top_portfolios(
         scores = np.where(is_green, 10.0, 0.0) + ex_t + 0.4 * net_t + np.where(is_eq > 1.05, 0.4, -0.8)
         return is_green, scores
 
-    seen = set()
+    seen: set[Tuple[int, ...]] = set()
     green_candidates: List[Tuple[float, Tuple[int, ...]]] = []
     best_overall: List[Tuple[float, Tuple[int, ...]]] = []
 
-    s1 = [(i,) for i in active_ids]
+    s1: List[Tuple[int, ...]] = [(i,) for i in active_ids]
     is_g, sc = eval_batch_subsets(s1)
     beam: List[Tuple[float, Tuple[int, ...]]] = []
     for k, cand in enumerate(s1):

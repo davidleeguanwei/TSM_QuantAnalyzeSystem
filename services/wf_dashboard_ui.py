@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -434,7 +434,7 @@ def _render_idle_capital_allocator(
             alloc_rows.append(item_dict)
 
         amt_col = f"建議投入金額 ({plan.currency_symbol})"
-        fmt_dict = {
+        fmt_dict: Dict[Any, Any] = {
             "量化分": "{:.1f}",
             "EWMA 波動": "{:.1%}",
             "分配權重": "{:.1%}",

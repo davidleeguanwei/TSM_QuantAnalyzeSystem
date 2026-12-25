@@ -310,7 +310,7 @@ def build_paper_rebalance_plan(
         if is_matured or is_next_t0_check:
             in_wl = sym in wl_set
             passed, q = _passes_entry_gate(sym)
-            if in_wl and passed:
+            if in_wl and passed and q is not None:
                 orders.append(
                     PlannedOrder(
                         action="HOLD_ROLLOVER",
@@ -668,7 +668,7 @@ def execute_orders_on_ibkr_paper(
             else:
                 # IBKR supports fractional US stock orders via cashQty!
                 ib_order = MarketOrder("BUY", 0)
-                ib_order.cashQty = round(order.est_notional_usd, 2)
+                ib_order.cashQty = round(order.est_notional_usd, 2)  # type: ignore[assignment]
 
             trade = ib.placeOrder(contract, ib_order)
             # Wait up to 15s for Paper fill confirmation

@@ -319,7 +319,9 @@ def _compute_segment_metrics(
     # Non-overlapping monthly win rate
     df_tmp = pd.DataFrame({"date": pd.to_datetime(list(dates)), "ret": net_rets}).set_index("date")
     monthly_rets = df_tmp["ret"].resample("ME").apply(lambda s: float(np.prod(1.0 + s) - 1.0))
-    monthly_win_rate = float((monthly_rets > 0.0).mean()) if len(monthly_rets) > 0 else 0.0
+    monthly_win_rate = (
+        float(np.mean(monthly_rets.to_numpy(dtype=np.float64) > 0.0)) if len(monthly_rets) > 0 else 0.0
+    )
 
     # Trade-level win rate & payoff ratio
     t_count = len(trades)
