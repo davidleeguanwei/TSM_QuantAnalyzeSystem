@@ -93,6 +93,9 @@ def test_sector_resolver_tw_and_us() -> None:
     assert resolve_ticker_sector("2330.TW", "TW") == "半導體"
     assert resolve_ticker_sector("0050.TW", "TW") == "大盤指數 ETF"
     assert resolve_ticker_sector("NVDA", "US") == "半導體/AI"
+    assert resolve_ticker_sector("BNY", "US") == "金融"
+    assert resolve_ticker_sector("GEV", "US") == "工業/能源設備"
+    assert resolve_ticker_sector("MO", "US") == "必需消費"
     assert resolve_ticker_sector("UNKNOWN_XYZ", "US") == "其他/未分類"
 
 

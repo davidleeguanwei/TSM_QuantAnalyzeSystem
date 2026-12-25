@@ -16,6 +16,8 @@ scoring formulas, or Walk-Forward parameters:
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
@@ -25,6 +27,7 @@ from scipy.stats import kurtosis as scipy_kurtosis
 from scipy.stats import norm as scipy_norm
 from scipy.stats import skew as scipy_skew
 
+from config import settings
 from engines.strict_walk_forward_backtest import (
     WalkForwardConfig,
     WalkForwardReport,
@@ -45,37 +48,49 @@ US_SECTOR_MAP: Dict[str, str] = {
     "CRM": "科技/軟體", "ADBE": "科技/軟體", "NOW": "科技/軟體", "INTU": "科技/軟體",
     "PLTR": "科技/軟體", "PANW": "科技/軟體", "CRWD": "科技/軟體", "SHOP": "科技/軟體",
     "IBM": "科技/軟體", "ACN": "科技/軟體", "CSCO": "科技/硬體", "ANET": "科技/硬體",
+    "DELL": "科技/硬體", "HPQ": "科技/硬體", "APP": "科技/軟體", "SNPS": "科技/軟體",
+    "CDNS": "科技/軟體", "FTNT": "科技/軟體", "ARM": "半導體/AI", "MRVL": "半導體/AI",
     # Communication & Consumer Discretionary
     "GOOGL": "通訊/網路", "GOOG": "通訊/網路", "META": "通訊/網路", "NFLX": "通訊/網路",
     "DIS": "通訊/網路", "VZ": "通訊/網路", "T": "通訊/網路", "TMUS": "通訊/網路",
+    "CMCSA": "通訊/網路", "CHTR": "通訊/網路",
     "AMZN": "非必需消費", "TSLA": "非必需消費", "HD": "非必需消費", "LOW": "非必需消費",
     "MCD": "非必需消費", "NKE": "非必需消費", "SBUX": "非必需消費", "BKNG": "非必需消費",
-    "TJX": "非必需消費", "UBER": "非必需消費", "MELI": "非必需消費",
+    "TJX": "非必需消費", "UBER": "非必需消費", "MELI": "非必需消費", "TGT": "非必需消費",
+    "F": "非必需消費", "GM": "非必需消費", "ABNB": "非必需消費", "CMG": "非必需消費",
     # Consumer Staples
     "WMT": "必需消費", "COST": "必需消費", "PG": "必需消費", "KO": "必需消費",
-    "PEP": "必需消費", "PM": "必需消費", "MDLZ": "必需消費",
+    "PEP": "必需消費", "PM": "必需消費", "MDLZ": "必需消費", "MO": "必需消費",
+    "CL": "必需消費", "KHC": "必需消費", "KR": "必需消費",
     # Financials
     "BRK-B": "金融", "JPM": "金融", "V": "金融", "MA": "金融", "BAC": "金融",
     "WFC": "金融", "GS": "金融", "MS": "金融", "AXP": "金融", "SPGI": "金融",
     "BLK": "金融", "C": "金融", "SCHW": "金融", "CB": "金融", "ICE": "金融",
-    "CME": "金融",
+    "CME": "金融", "BNY": "金融", "BK": "金融", "COF": "金融", "AIG": "金融",
+    "MET": "金融", "USB": "金融", "PYPL": "金融", "PNC": "金融", "MMC": "金融",
     # Healthcare
     "LLY": "醫療保健", "UNH": "醫療保健", "JNJ": "醫療保健", "ABBV": "醫療保健",
     "TMO": "醫療保健", "MRK": "醫療保健", "ABT": "醫療保健", "ISRG": "醫療保健",
     "DHR": "醫療保健", "AMGN": "醫療保健", "PFE": "醫療保健", "SYK": "醫療保健",
-    "GILD": "醫療保健", "BMY": "醫療保健",
-    # Industrials & Aerospace
+    "GILD": "醫療保健", "BMY": "醫療保健", "CVS": "醫療保健", "ELV": "醫療保健",
+    "CI": "醫療保健", "VRTX": "醫療保健", "REGN": "醫療保健", "BSX": "醫療保健",
+    # Industrials, Energy Equipment & Aerospace
     "GE": "工業/國防", "CAT": "工業/國防", "RTX": "工業/國防", "HON": "工業/國防",
     "UNP": "工業/國防", "LMT": "工業/國防", "DE": "工業/國防", "BA": "工業/國防",
-    "UPS": "工業/國防", "ADP": "工業/國防", "GWW": "工業/國防",
+    "UPS": "工業/國防", "ADP": "工業/國防", "GWW": "工業/國防", "GD": "工業/國防",
+    "NOC": "工業/國防", "EMR": "工業/國防", "FDX": "工業/國防", "MMM": "工業/國防",
+    "ETN": "工業/能源設備", "GEV": "工業/能源設備", "VRT": "工業/能源設備",
     # Energy, Materials, Utilities, REITs
-    "XOM": "能源", "CVX": "能源", "COP": "能源",
-    "LIN": "原物料", "NEE": "公用事業", "SO": "公用事業", "DUK": "公用事業",
-    "PLD": "不動產",
+    "XOM": "能源", "CVX": "能源", "COP": "能源", "SLB": "能源", "EOG": "能源",
+    "LIN": "原物料", "SHW": "原物料", "FCX": "原物料", "NEM": "原物料",
+    "NEE": "公用事業", "SO": "公用事業", "DUK": "公用事業", "CEG": "公用事業",
+    "VST": "公用事業", "EXC": "公用事業", "AEP": "公用事業",
+    "PLD": "不動產", "AMT": "不動產", "EQIX": "不動產", "SPG": "不動產",
     # Core ETFs
     "SPY": "大盤指數 ETF", "VOO": "大盤指數 ETF", "VTI": "大盤指數 ETF",
     "QQQ": "科技指數 ETF", "SMH": "半導體 ETF", "SOXX": "半導體 ETF",
     "TLT": "長天期美債 ETF", "IEF": "中天期美債 ETF", "SHY": "短天期美債 ETF",
+    "SGOV": "短天期美債 ETF", "BIL": "短天期美債 ETF",
     "GLD": "黃金商品 ETF", "IAU": "黃金商品 ETF", "DBC": "商品 ETF",
     "VNQ": "不動產 ETF", "EFA": "已開發國際 ETF", "EEM": "新興市場 ETF",
     "XLF": "金融 ETF", "XLE": "能源 ETF", "XLV": "醫療 ETF", "XLP": "必需消費 ETF",
@@ -130,8 +145,55 @@ TW_SECTOR_MAP: Dict[str, str] = {
 }
 
 
-def resolve_ticker_sector(ticker: str, market: MarketType) -> str:
-    """Resolve a ticker's sector using fast built-in maps (zero network latency)."""
+_GICS_EN_TO_ZH: Dict[str, str] = {
+    "Technology": "科技",
+    "Financial Services": "金融",
+    "Financials": "金融",
+    "Healthcare": "醫療保健",
+    "Health Care": "醫療保健",
+    "Consumer Defensive": "必需消費",
+    "Consumer Staples": "必需消費",
+    "Consumer Cyclical": "非必需消費",
+    "Consumer Discretionary": "非必需消費",
+    "Industrials": "工業/製造",
+    "Energy": "能源",
+    "Utilities": "公用事業",
+    "Communication Services": "通訊/網路",
+    "Basic Materials": "原物料",
+    "Materials": "原物料",
+    "Real Estate": "不動產",
+}
+
+_SECTOR_CACHE_PATH: Path = settings.CACHE_DIR / "sector_cache.json"
+_SECTOR_MEM_CACHE: Optional[Dict[str, str]] = None
+
+
+def _load_sector_cache() -> Dict[str, str]:
+    global _SECTOR_MEM_CACHE
+    if _SECTOR_MEM_CACHE is not None:
+        return _SECTOR_MEM_CACHE
+    try:
+        if _SECTOR_CACHE_PATH.exists():
+            data = json.loads(_SECTOR_CACHE_PATH.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                _SECTOR_MEM_CACHE = {str(k): str(v) for k, v in data.items()}
+                return _SECTOR_MEM_CACHE
+    except Exception:
+        pass
+    _SECTOR_MEM_CACHE = {}
+    return _SECTOR_MEM_CACHE
+
+
+def _save_sector_cache(cache: Dict[str, str]) -> None:
+    try:
+        _SECTOR_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        _SECTOR_CACHE_PATH.write_text(json.dumps(cache, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def resolve_ticker_sector(ticker: str, market: MarketType, allow_network: bool = False) -> str:
+    """Resolve a ticker's sector via built-in maps -> local disk cache -> optional yfinance GICS lookup."""
     clean = ticker.upper().replace(".TW", "").replace(".TWO", "").strip()
     if market == "TW":
         if clean in TW_SECTOR_MAP:
@@ -141,6 +203,32 @@ def resolve_ticker_sector(ticker: str, market: MarketType) -> str:
     else:
         if clean in US_SECTOR_MAP:
             return US_SECTOR_MAP[clean]
+
+    cache_key = f"{market}:{clean}"
+    cache = _load_sector_cache()
+    if cache_key in cache and cache[cache_key]:
+        return cache[cache_key]
+
+    if allow_network:
+        try:
+            import yfinance as yf
+
+            yf_sym = ticker if (market == "US" or "." in ticker) else f"{clean}.TW"
+            info = yf.Ticker(yf_sym).info or {}
+            quote_type = str(info.get("quoteType", "")).upper()
+            raw_sec = str(info.get("sector", "")).strip()
+            resolved = ""
+            if raw_sec:
+                resolved = _GICS_EN_TO_ZH.get(raw_sec, raw_sec)
+            elif quote_type == "ETF":
+                resolved = "台股 ETF" if market == "TW" else "美股 ETF"
+            if resolved:
+                cache[cache_key] = resolved
+                _save_sector_cache(cache)
+                return resolved
+        except Exception:
+            pass
+
     return "其他/未分類"
 
 
@@ -238,6 +326,7 @@ def compute_diversification_diagnostics(
     market: MarketType,
     lookback_days: int = 252,
     ticker_weights: Optional[Dict[str, float]] = None,
+    allow_sector_network: bool = False,
 ) -> DiversificationDiagnostics:
     """Compute pairwise return correlation, PCA effective bets, and sector concentration."""
     if not asset_bundles:
@@ -281,7 +370,7 @@ def compute_diversification_diagnostics(
     sec_buckets: Dict[str, List[str]] = {}
     sec_weights: Dict[str, float] = {}
     for t in tickers:
-        sec = resolve_ticker_sector(t, market)
+        sec = resolve_ticker_sector(t, market, allow_network=allow_sector_network)
         sec_buckets.setdefault(sec, []).append(t)
         sec_weights[sec] = sec_weights.get(sec, 0.0) + raw_weights.get(t, 0.0)
 

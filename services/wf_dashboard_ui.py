@@ -762,6 +762,7 @@ def render_strict_walk_forward_tab() -> None:
                         asset_bundles=bundles,
                         market=wf_market,
                         lookback_days=252,
+                        allow_sector_network=True,
                     )
                     boot_diag = run_block_bootstrap_stress_test(
                         report=report,
@@ -990,6 +991,7 @@ def render_strict_walk_forward_tab() -> None:
                 asset_bundles=saved_bundles,
                 market=report.market,
                 lookback_days=252,
+                allow_sector_network=True,
             )
             st.session_state["strict_wf_diversification"] = div_diag
         else:
@@ -1006,6 +1008,7 @@ def render_strict_walk_forward_tab() -> None:
                         asset_bundles=rehydrated,
                         market=report.market,
                         lookback_days=252,
+                        allow_sector_network=True,
                     )
                     st.session_state["strict_wf_diversification"] = div_diag
 
