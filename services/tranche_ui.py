@@ -124,8 +124,8 @@ def render_strategy_tranche_panel(
                 "本次預計投入總資金 (TWD)",
                 min_value=1000.0,
                 max_value=100_000_000.0,
-                value=100_000.0,
-                step=10_000.0,
+                value=50_000.0,
+                step=5_000.0,
                 key="tranche_invest_twd",
             )
             holding_days = rc2.segmented_control(

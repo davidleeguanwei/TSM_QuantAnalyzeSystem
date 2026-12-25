@@ -323,8 +323,8 @@ def _render_idle_capital_allocator(
 
         is_tw = market == "TW"
         curr_label = "TWD (NT$)" if is_tw else "USD (US$)"
-        default_cap = 100_000.0 if is_tw else 1_000.0
-        step_cap = 10_000.0 if is_tw else 100.0
+        default_cap = 50_000.0 if is_tw else 1_000.0
+        step_cap = 5_000.0 if is_tw else 100.0
 
         c_in1, c_in2 = st.columns([1.2, 1.8], vertical_alignment="bottom")
         idle_cap = c_in1.number_input(
