@@ -1277,7 +1277,10 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
             max_value=100,
             value=25,
             step=5,
-            help="調整單一標的最高倉位上限（如 25%、33%、50%、100%），即時重算淨值與曝險曲線（免重跑回測）。",
+            help=(
+                "僅套用於左側「🛡️ 實戰風控加權」口徑之淨值、夏普、MDD 與真實資金動態曝險圖"
+                "（即時重算、免重跑回測）；「⚖️ 滿倉等權重」口徑固定以 100% 等權計算報酬，不受此上限影響。"
+            ),
             key="bt_max_single_weight_pct",
         )
 
