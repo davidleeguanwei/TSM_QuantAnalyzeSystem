@@ -1502,25 +1502,39 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                         alt="期內每日分批進場實戰模擬績效、資金動用率與風險指標明細表",
                     )
 
-                    if daily_sim.get("entries"):
+                    if daily_sim.get("entries") or daily_sim.get("entries_quant"):
+                        e_7g = daily_sim.get("entries", [])
+                        e_q = daily_sim.get("entries_quant", [])
                         with st.expander(
-                            f"展開檢視「期內每日分批・純 7 大關」逐筆進場明細（共 {len(daily_sim['entries'])} 筆）",
+                            f"展開檢視「期內每日分批」逐筆進場明細對照（純 7 大關 {len(e_7g)} 筆 / 過 7 大關且 >= 60 {len(e_q)} 筆）",
                             expanded=False,
                         ):
-                            st.dataframe(
-                                pd.DataFrame(daily_sim["entries"]).style.format(
-                                    {
-                                        "量化分": "{:.1f}",
-                                        "配置權重": "{:.1%}",
-                                        "進場價": "{:.2f}",
-                                        "出場結算價": "{:.2f}",
-                                        "扣摩擦淨報酬": "{:+.2%}",
-                                    }
-                                ),
-                                width="stretch",
-                                hide_index=True,
-                                alt="期內每日分批進場逐筆交易時間、權重與扣摩擦淨報酬明細",
+                            dt_fmt = {
+                                "量化分": "{:.1f}",
+                                "配置權重": "{:.1%}",
+                                "進場價": "{:.2f}",
+                                "出場結算價": "{:.2f}",
+                                "扣摩擦淨報酬": "{:+.2%}",
+                            }
+                            tab_e1, tab_e2 = st.tabs(
+                                [f"純 7 大關明細 ({len(e_7g)} 筆)", f"過 7 大關且 >= 60 明細 ({len(e_q)} 筆)"]
                             )
+                            with tab_e1:
+                                if e_7g:
+                                    st.dataframe(
+                                        pd.DataFrame(e_7g).style.format(dt_fmt),
+                                        width="stretch",
+                                        hide_index=True,
+                                        alt="期內每日分批純7大關逐筆進場明細",
+                                    )
+                            with tab_e2:
+                                if e_q:
+                                    st.dataframe(
+                                        pd.DataFrame(e_q).style.format(dt_fmt),
+                                        width="stretch",
+                                        hide_index=True,
+                                        alt="期內每日分批過7大關且達量化門檻逐筆進場明細",
+                                    )
 
     # 4. Individual Trade Records Table
     st.subheader("📋 歷史切點樣本外驗證明細")

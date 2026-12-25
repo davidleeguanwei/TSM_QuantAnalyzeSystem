@@ -1834,7 +1834,7 @@ def simulate_intra_period_daily_entries(
     dates_with_start = ["起點 (1.0x)", *valid_eval_dates]
 
     out_strategies: List[Dict[str, Any]] = []
-    all_entry_logs: List[Dict[str, Any]] = []
+    entries_by_strategy: Dict[str, List[Dict[str, Any]]] = {"daily_7gate": [], "daily_quant": []}
 
     for s_key, s_label, s_color, s_dash, pred in strategy_defs:
         period_returns: List[float] = []
@@ -1908,22 +1908,21 @@ def simulate_intra_period_daily_entries(
                     p_entries += 1
                     trade_simple_rets.append(float(net_r))
 
-                    if s_key == "daily_7gate":
-                        all_entry_logs.append(
-                            {
-                                "切點期別": d0,
-                                "實際進場日": t_day,
-                                "期內第幾天": day_offset + 1,
-                                "實抱滿H日出場": exit_d,
-                                "代號": t_sym,
-                                "當日大盤體制": reg_lbl,
-                                "量化分": round(q_res.quant_score, 1),
-                                "配置權重": round(alloc_w, 4),
-                                "進場價": round(p_in, 2),
-                                "出場結算價": round(p_out, 2),
-                                "扣摩擦淨報酬": round(float(net_r), 5),
-                            }
-                        )
+                    entries_by_strategy[s_key].append(
+                        {
+                            "切點期別": d0,
+                            "實際進場日": t_day,
+                            "期內第幾天": day_offset + 1,
+                            "實抱滿H日出場": exit_d,
+                            "代號": t_sym,
+                            "當日大盤體制": reg_lbl,
+                            "量化分": round(q_res.quant_score, 1),
+                            "配置權重": round(alloc_w, 4),
+                            "進場價": round(p_in, 2),
+                            "出場結算價": round(p_out, 2),
+                            "扣摩擦淨報酬": round(float(net_r), 5),
+                        }
+                    )
 
             period_returns.append(float(p_ret))
             capital_exposures.append(min(1.0, float(allocated)))
@@ -2002,7 +2001,8 @@ def simulate_intra_period_daily_entries(
         "dates": dates_with_start,
         "raw_dates": valid_eval_dates,
         "strategies": out_strategies,
-        "entries": all_entry_logs,
+        "entries": entries_by_strategy["daily_7gate"],
+        "entries_quant": entries_by_strategy["daily_quant"],
         "max_single_weight": cap_single,
         "use_regime_filter": use_regime_filter,
     }
