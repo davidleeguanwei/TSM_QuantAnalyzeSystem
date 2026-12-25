@@ -1390,6 +1390,10 @@ def _render_top100_discovery_section() -> None:
                                     "策略 MDD": "{:.2%}",
                                 }
                             ),
+                            column_config={
+                                "燈號": st.column_config.TextColumn("燈號", width=165),
+                                "DSR 評級": st.column_config.TextColumn("DSR 評級", width=110),
+                            },
                             width="stretch",
                             hide_index=True,
                             alt=f"{mkt_code} 前 100 大嚴格雙軌綠燈與黃燈探勘排行表（含 DSR 多重檢定防過擬合評級）",
