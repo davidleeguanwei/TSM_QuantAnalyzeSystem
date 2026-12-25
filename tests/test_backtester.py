@@ -494,3 +494,30 @@ def test_compute_checkpoint_portfolio_analytics():
     assert q["excess_cumulative_return"] == pytest.approx(0.15, abs=1e-4)
     assert q["sharpe"] is not None
     assert q["beat_benchmark_rate"] == pytest.approx(0.5)
+
+    # Now test vol_regime mode: T1 has target_vol_weight=0.35 under BULL (1.0) -> +20% * 0.35 = +7.0%
+    res_vr_bull = compute_checkpoint_portfolio_analytics(
+        records=records,
+        quant_score_threshold=60.0,
+        holding_days=126,
+        market="TW",
+        sizing_mode="vol_regime",
+        regime_multipliers_by_date={"2025-03-31": 1.0, "2025-06-30": 0.5},
+    )
+    q_vr = {s["key"]: s for s in res_vr_bull["strategies"]}["quant_only"]
+    assert q_vr["equity_curve"] == pytest.approx([1.0, 1.07, 1.07], abs=1e-5)
+    assert q_vr["capital_exposures"] == pytest.approx([0.35, 0.0])
+
+    # Under BEAR (0.0) at T1 -> forced 0% exposure & 0% return
+    res_vr_bear = compute_checkpoint_portfolio_analytics(
+        records=records,
+        quant_score_threshold=60.0,
+        holding_days=126,
+        market="TW",
+        sizing_mode="vol_regime",
+        regime_multipliers_by_date={"2025-03-31": 0.0, "2025-06-30": 0.0},
+    )
+    q_bear = {s["key"]: s for s in res_vr_bear["strategies"]}["quant_only"]
+    assert q_bear["equity_curve"] == pytest.approx([1.0, 1.0, 1.0], abs=1e-5)
+    assert q_bear["capital_exposures"] == pytest.approx([0.0, 0.0])
+

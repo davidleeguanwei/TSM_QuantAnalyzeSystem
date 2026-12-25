@@ -26,6 +26,7 @@ from engines.backtester import (
     compute_checkpoint_portfolio_analytics,
     run_backtest,
 )
+from engines.regime_filter import DEFAULT_BENCHMARK_BY_MARKET, classify_market_regime
 from engines.top100_discovery import load_latest_discovery_report
 from models.schemas import (
     FinalStockReport,
@@ -75,6 +76,46 @@ CONTENT_TYPE_LABELS = {
     "SUBJECTIVE_OPINION": "⚠️ 主觀情緒雜訊",
     "MIXED": "🔀 事實與評論混合",
 }
+
+
+def _compute_cutoff_regime_multipliers(
+    market: str, cutoff_dates: Sequence[str]
+) -> tuple[Dict[str, float], Dict[str, str]]:
+    """Compute strictly point-in-time market regime risk_multiplier (1.0/0.5/0.0) for each cutoff T0."""
+    if not cutoff_dates:
+        return {}, {}
+    mkt: MarketType = "TW" if market == "TW" else "US"
+    bm_ticker = DEFAULT_BENCHMARK_BY_MARKET[mkt]
+    bm_bundle: Optional[StockRawBundle] = None
+    earliest = min(cutoff_dates)
+    for cdir in (settings.CACHE_DIR / "strict_wf_history", settings.CACHE_DIR):
+        b = load_cached_bundle(bm_ticker, cache_dir=cdir)
+        if b is not None and len(b.prices) >= 260 and b.prices[0].date <= earliest:
+            bm_bundle = b
+            break
+    if bm_bundle is None:
+        try:
+            fetcher = fetch_tw_stock if mkt == "TW" else fetch_us_stock
+            bm_bundle = fetcher(
+                ticker=bm_ticker,
+                lookback_days=3 * 365 + 120,
+                fetch_news=False,
+                use_cache=False,
+                cache_dir=settings.CACHE_DIR / "strict_wf_history",
+            )
+        except Exception:
+            return {}, {}
+
+    mult_map: Dict[str, float] = {}
+    label_map: Dict[str, str] = {}
+    for d in cutoff_dates:
+        past_pts = [p for p in bm_bundle.prices if p.date <= d]
+        st_reg = classify_market_regime(
+            past_pts, market=mkt, benchmark_ticker=bm_ticker, as_of_date=d
+        )
+        mult_map[d] = float(st_reg.risk_multiplier)
+        label_map[d] = str(st_reg.regime)
+    return mult_map, label_map
 
 
 def _get_top100_best_tickers(market_code: str) -> tuple[List[str], str]:
@@ -1217,19 +1258,49 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
             st.plotly_chart(_build_backtest_return_chart(bt_report), use_container_width=True)
 
         # 3.5 Multi-Checkpoint Cumulative Equity, Dynamic Exposure & Walk-Forward-Style Risk Table
+        st.subheader("📈 多策略累積淨值曲線、標的入選比例與進階風控分析（以全市場樣本為基準）")
+        bt_sizing_mode = st.segmented_control(
+            "投資組合倉位計算口徑（即時切換、免重跑回測）",
+            options=["vol_regime", "equal_weight"],
+            default="vol_regime",
+            format_func=lambda m: (
+                "🛡️ 實戰風控加權（波動率權重 ＋ 大盤體制降倉，對齊 Tab 1 / Tab 2）"
+                if m == "vol_regime"
+                else "⚖️ 滿倉等權重（純測橫截面選股力，不控倉位）"
+            ),
+            key="bt_portfolio_sizing_mode",
+        ) or "vol_regime"
+
+        bt_mkt_str = str(meta.get("market", "TW"))
+        bt_cutoffs_sorted = sorted({r.eval_date for r in bt_report.records})
+        regime_mult_map: Optional[Dict[str, float]] = None
+        regime_lbl_map: Dict[str, str] = {}
+        if bt_sizing_mode == "vol_regime" and bt_cutoffs_sorted:
+            regime_mult_map, regime_lbl_map = _compute_cutoff_regime_multipliers(bt_mkt_str, bt_cutoffs_sorted)
+
         analytics = compute_checkpoint_portfolio_analytics(
             records=bt_report.records,
             quant_score_threshold=float(meta.get("quant_threshold", 60.0)),
             holding_days=int(meta.get("holding_days", 126)),
-            market=meta.get("market", "TW"),
+            market=bt_mkt_str,
+            sizing_mode=bt_sizing_mode,
+            regime_multipliers_by_date=regime_mult_map,
         )
         if analytics.get("strategies"):
-            st.subheader("📈 多策略累積淨值曲線、標的入選比例與進階風控分析（以全市場樣本為基準）")
-            st.caption(
-                "各切點只要有標的過關（n≥1），即以 100% 資金等權重投入當期入選標的並依序連乘為累積淨值（起點 1.00x）；"
-                "僅當某切點無標的過關（n=0）時才空手避險（報酬 0%）。"
-                "注意：下方「標的入選比例」代表篩選精選度（入選檔數 ÷ 總名單檔數），與 Tab 2 嚴格雙軌的「真實資金倉位動態曝險」定義不同。"
-            )
+            if bt_sizing_mode == "vol_regime":
+                bull_n = sum(1 for v in regime_lbl_map.values() if v == "BULL")
+                side_n = sum(1 for v in regime_lbl_map.values() if v == "SIDEWAYS")
+                bear_n = sum(1 for v in regime_lbl_map.values() if v == "BEAR")
+                st.caption(
+                    f"🛡️ **實戰風控加權口徑**：各切點依過關股之 `target_vol_weight` 配置倉位，並嚴格套用當下大盤體制總預算上限"
+                    f"（本期共 `BULL 100%` **{bull_n}** 期 / `SIDEWAYS 50%` **{side_n}** 期 / `BEAR 0%` **{bear_n}** 期），"
+                    "未投入資金保留為現金（保守計息 `0%`）；全市場基準維持 `100%` 等權對照。"
+                )
+            else:
+                st.caption(
+                    "⚖️ **滿倉等權重口徑**：各切點只要有標的過關（n≥1），即以 `100%` 資金等權重投入當期入選標的並依序連乘為累積淨值（起點 `1.00x`）；"
+                    "僅當某切點無標的過關（n=0）時才空手避險（報酬 `0%`），適合純粹衡量選股能力。"
+                )
             st.plotly_chart(_build_backtest_cumulative_equity_chart(analytics), use_container_width=True)
             exp_col1, exp_col2 = st.columns(2)
             with exp_col1:

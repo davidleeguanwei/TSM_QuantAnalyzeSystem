@@ -1344,13 +1344,17 @@ def compute_checkpoint_portfolio_analytics(
     quant_score_threshold: float = DEFAULT_QUANT_THRESHOLD,
     holding_days: int = DEFAULT_HOLDING_DAYS,
     market: MarketType = "TW",
+    sizing_mode: str = "equal_weight",
+    regime_multipliers_by_date: Optional[Dict[str, float]] = None,
 ) -> Dict[str, Any]:
     """Compute multi-checkpoint cumulative equity curves, dynamic exposures, Sharpe, MDD, Payoff, PF & IR.
 
     Benchmark is always 'all' (equal-weight across all evaluated stocks at each checkpoint T0).
-    For filtered strategies (7-Gate, Quant-Only, Quant+AI), each checkpoint equally weights
-    qualifying stocks; when zero stocks qualify at a checkpoint, the strategy stays in cash
-    (0% period return and 0% dynamic exposure).
+    For filtered strategies (7-Gate, Quant-Only, Quant+AI):
+      - ``sizing_mode="equal_weight"``: 100% equal-weight across qualifying stocks (pure stock-picking test).
+      - ``sizing_mode="vol_regime"``: real-account sizing matching Tab 1/2 — uses each qualifying stock's
+        ``target_vol_weight`` capped by the cutoff's market regime ``risk_multiplier`` (BULL 100% /
+        SIDEWAYS 50% / BEAR 0%), with unallocated cash earning 0%.
     """
     record_list = list(records)
     if not record_list:
@@ -1445,20 +1449,37 @@ def compute_checkpoint_portfolio_analytics(
 
             if key == "all":
                 cap_exp = 1.0 if total_n > 0 else 0.0
+                if sel_n > 0:
+                    simple_rets = [float(np.exp(r.realized_log_return) - 1.0) for r in day_sel]
+                    p_ret = float(np.mean(simple_rets))
+                else:
+                    p_ret = 0.0
             elif sel_n > 0:
-                raw_w = sum(max(0.0, float(getattr(r, "target_vol_weight", 0.0) or 0.0)) for r in day_sel)
-                if raw_w <= 1e-12:
-                    raw_w = min(1.0, sel_n * 0.25)
-                cap_exp = min(1.0, float(raw_w))
+                budget_cap = (
+                    max(0.0, min(1.0, float(regime_multipliers_by_date.get(d, 1.0))))
+                    if (sizing_mode == "vol_regime" and regime_multipliers_by_date is not None)
+                    else 1.0
+                )
+                raw_weights = [
+                    max(0.0, float(getattr(r, "target_vol_weight", 0.0) or 0.0)) for r in day_sel
+                ]
+                raw_sum = sum(raw_weights)
+                if raw_sum <= 1e-12:
+                    raw_weights = [min(0.25, 1.0 / sel_n) for _ in day_sel]
+                    raw_sum = sum(raw_weights)
+                scale = (budget_cap / raw_sum) if (raw_sum > budget_cap and raw_sum > 1e-12) else 1.0
+                eff_weights = [w * scale for w in raw_weights]
+                cap_exp = min(1.0, float(sum(eff_weights)))
+
+                simple_rets = [float(np.exp(r.realized_log_return) - 1.0) for r in day_sel]
+                if sizing_mode == "vol_regime":
+                    p_ret = float(sum(w * sr for w, sr in zip(eff_weights, simple_rets)))
+                else:
+                    p_ret = float(np.mean(simple_rets))
             else:
                 cap_exp = 0.0
-            capital_exposures.append(cap_exp)
-
-            if sel_n > 0:
-                simple_rets = [float(np.exp(r.realized_log_return) - 1.0) for r in day_sel]
-                p_ret = float(np.mean(simple_rets))
-            else:
                 p_ret = 0.0
+            capital_exposures.append(cap_exp)
             period_returns.append(p_ret)
             eq *= max(1e-6, 1.0 + p_ret)
             equity_curve.append(round(eq, 6))
