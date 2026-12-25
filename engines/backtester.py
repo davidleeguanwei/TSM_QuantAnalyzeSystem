@@ -1921,6 +1921,7 @@ def simulate_intra_period_daily_entries(
                             "進場價": round(p_in, 2),
                             "出場結算價": round(p_out, 2),
                             "扣摩擦淨報酬": round(float(net_r), 5),
+                            "樣本外對數報酬": round(float(np.log(max(1e-9, 1.0 + net_r))), 5),
                         }
                     )
 

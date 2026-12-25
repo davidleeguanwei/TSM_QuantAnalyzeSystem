@@ -1515,6 +1515,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                                 "進場價": "{:.2f}",
                                 "出場結算價": "{:.2f}",
                                 "扣摩擦淨報酬": "{:+.2%}",
+                                "樣本外對數報酬": "{:+.2%}",
                             }
                             tab_e1, tab_e2 = st.tabs(
                                 [f"純 7 大關明細 ({len(e_7g)} 筆)", f"過 7 大關且 >= 60 明細 ({len(e_q)} 筆)"]
@@ -1582,6 +1583,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                 "名稱": rec.name,
                 "T0 還原價": rec.price_at_t0,
                 "T1 還原價": rec.price_at_t1,
+                "扣摩擦淨報酬": float(np.exp(rec.realized_log_return) - 1.0),
                 "樣本外對數報酬": rec.realized_log_return,
                 "是否正報酬": "✅ 勝" if rec.is_winner else "❌ 負",
                 "通過 7 大關": "✅ 通過" if rec.is_statistically_submartingale else "❌ 未通過",
@@ -1600,6 +1602,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                 {
                     "T0 還原價": "{:.2f}",
                     "T1 還原價": "{:.2f}",
+                    "扣摩擦淨報酬": "{:+.2%}",
                     "樣本外對數報酬": "{:+.2%}",
                     "量化分數": "{:.2f}",
                     "綜合分數": "{:.2f}",
