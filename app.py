@@ -1394,8 +1394,8 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                 st.markdown("#### 📅 期內每日逐日分批進場實戰模擬（模擬 Tab 1 每日掃描・解法二）")
                 st.caption(
                     "在每個「切點 T0 ～ T0+H」區間內**逐日掃描**觀察名單：每當有**尚未買過的新標的**通過門檻，"
-                    "立即依下方「單檔權重上限」與當期剩餘預算分批進場並持有至期末結算；同期間已買過的標的絕不重複加碼，"
-                    "當期預算用完後後續過關標的自動略過。可直接與上方「僅 T0 單日買進」比較真實績效差異！"
+                    "立即依下方「單檔權重上限」與當期剩餘預算分批進場，並**每筆皆各自實抱滿 H 個交易日（進場日 + H）才出場結算**；"
+                    "同期間已買過的標的絕不重複加碼，當期預算用完後後續過關標的自動略過。可直接與上方「僅 T0 單日買進」公平比較真實績效！"
                 )
                 sc1, sc2, sc3 = st.columns([1.0, 1.2, 1.1], vertical_alignment="bottom")
                 daily_cap_pct = sc1.number_input(
@@ -1508,7 +1508,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                                         "量化分": "{:.1f}",
                                         "配置權重": "{:.1%}",
                                         "進場價": "{:.2f}",
-                                        "期末結算價": "{:.2f}",
+                                        "出場結算價": "{:.2f}",
                                         "扣摩擦淨報酬": "{:+.2%}",
                                     }
                                 ),

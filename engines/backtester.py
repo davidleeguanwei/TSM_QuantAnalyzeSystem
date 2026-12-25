@@ -1812,7 +1812,7 @@ def simulate_intra_period_daily_entries(
     rf_per_period = rf_annual / periods_per_year
 
     valid_eval_dates: List[str] = []
-    period_windows: Dict[str, tuple[List[str], str]] = {}
+    period_windows: Dict[str, List[tuple[int, str]]] = {}
     for d0 in eval_dates:
         # Locate first trading day >= d0
         start_i = next((i for i, cd in enumerate(cal_dates) if cd >= d0), None)
@@ -1821,10 +1821,10 @@ def simulate_intra_period_daily_entries(
         end_i = start_i + holding_days
         if end_i >= len(cal_dates):
             continue
-        win_days = cal_dates[start_i:end_i]  # [T0, T1)
-        exit_d = cal_dates[end_i]
+        # Store (cal_idx, date_str) for each trading day in [T0, T0+H)
+        win_days = [(i, cal_dates[i]) for i in range(start_i, end_i)]
         valid_eval_dates.append(d0)
-        period_windows[d0] = (win_days, exit_d)
+        period_windows[d0] = win_days
 
     if not valid_eval_dates:
         return {"dates": [], "raw_dates": [], "strategies": [], "entries": []}
@@ -1846,15 +1846,21 @@ def simulate_intra_period_daily_entries(
         eq = 1.0
 
         for d0 in valid_eval_dates:
-            win_days, exit_d = period_windows[d0]
+            win_days = period_windows[d0]
             allocated = 0.0
             invested: set[str] = set()
             p_ret = 0.0
             p_entries = 0
 
-            for day_offset, t_day in enumerate(win_days):
+            for day_offset, (entry_cal_idx, t_day) in enumerate(win_days):
                 if allocated >= 1.0 - 1e-6 or len(invested) >= len(bundles):
                     break
+                # Each entry holds for a FULL holding_days (t_day -> t_day + H)
+                exit_cal_idx = entry_cal_idx + holding_days
+                if exit_cal_idx >= len(cal_dates):
+                    continue
+                exit_d = cal_dates[exit_cal_idx]
+
                 budget_cap, reg_lbl = _get_regime_at(t_day)
                 avail = max(0.0, budget_cap - allocated)
                 if avail <= 1e-6:
@@ -1908,13 +1914,13 @@ def simulate_intra_period_daily_entries(
                                 "切點期別": d0,
                                 "實際進場日": t_day,
                                 "期內第幾天": day_offset + 1,
-                                "期末結算日": exit_d,
+                                "實抱滿H日出場": exit_d,
                                 "代號": t_sym,
                                 "當日大盤體制": reg_lbl,
                                 "量化分": round(q_res.quant_score, 1),
                                 "配置權重": round(alloc_w, 4),
                                 "進場價": round(p_in, 2),
-                                "期末結算價": round(p_out, 2),
+                                "出場結算價": round(p_out, 2),
                                 "扣摩擦淨報酬": round(float(net_r), 5),
                             }
                         )
