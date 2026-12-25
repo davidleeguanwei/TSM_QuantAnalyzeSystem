@@ -1259,7 +1259,8 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
 
         # 3.5 Multi-Checkpoint Cumulative Equity, Dynamic Exposure & Walk-Forward-Style Risk Table
         st.subheader("📈 多策略累積淨值曲線、標的入選比例與進階風控分析（以全市場樣本為基準）")
-        bt_sizing_mode = st.segmented_control(
+        ctrl_m1, ctrl_m2 = st.columns([2.2, 0.9], vertical_alignment="bottom")
+        bt_sizing_mode = ctrl_m1.segmented_control(
             "投資組合倉位計算口徑（即時切換、免重跑回測）",
             options=["vol_regime", "equal_weight"],
             default="vol_regime",
@@ -1270,6 +1271,15 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
             ),
             key="bt_portfolio_sizing_mode",
         ) or "vol_regime"
+        bt_max_single_pct = ctrl_m2.number_input(
+            "單檔權重上限 (%)",
+            min_value=5,
+            max_value=100,
+            value=25,
+            step=5,
+            help="調整單一標的最高倉位上限（如 25%、33%、50%、100%），即時重算淨值與曝險曲線（免重跑回測）。",
+            key="bt_max_single_weight_pct",
+        )
 
         bt_mkt_str = str(meta.get("market", "TW"))
         bt_cutoffs_sorted = sorted({r.eval_date for r in bt_report.records})
@@ -1285,6 +1295,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
             market=bt_mkt_str,
             sizing_mode=bt_sizing_mode,
             regime_multipliers_by_date=regime_mult_map,
+            max_single_weight=float(bt_max_single_pct) / 100.0,
         )
         if analytics.get("strategies"):
             if bt_sizing_mode == "vol_regime":
@@ -1292,8 +1303,8 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                 side_n = sum(1 for v in regime_lbl_map.values() if v == "SIDEWAYS")
                 bear_n = sum(1 for v in regime_lbl_map.values() if v == "BEAR")
                 st.caption(
-                    f"🛡️ **實戰風控加權口徑**：各切點依過關股之 `target_vol_weight` 配置倉位，並嚴格套用當下大盤體制總預算上限"
-                    f"（本期共 `BULL 100%` **{bull_n}** 期 / `SIDEWAYS 50%` **{side_n}** 期 / `BEAR 0%` **{bear_n}** 期），"
+                    f"🛡️ **實戰風控加權口徑（單檔上限 `{bt_max_single_pct}%`）**：各切點依過關股之 `min({bt_max_single_pct}%, 15% / EWMA波動)` 配置倉位，"
+                    f"並嚴格套用當下大盤體制總預算上限（本期共 `BULL 100%` **{bull_n}** 期 / `SIDEWAYS 50%` **{side_n}** 期 / `BEAR 0%` **{bear_n}** 期），"
                     "未投入資金保留為現金（保守計息 `0%`）；全市場基準維持 `100%` 等權對照。"
                 )
             else:

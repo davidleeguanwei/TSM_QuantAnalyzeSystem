@@ -469,6 +469,7 @@ def test_compute_checkpoint_portfolio_analytics():
         quant_score_threshold=60.0,
         holding_days=126,
         market="TW",
+        max_single_weight=1.0,
     )
     assert res["dates"] == ["起點 (1.0x)", "2025-03-31", "2025-06-30"]
     by_key = {s["key"]: s for s in res["strategies"]}
@@ -507,6 +508,20 @@ def test_compute_checkpoint_portfolio_analytics():
     q_vr = {s["key"]: s for s in res_vr_bull["strategies"]}["quant_only"]
     assert q_vr["equity_curve"] == pytest.approx([1.0, 1.07, 1.07], abs=1e-5)
     assert q_vr["capital_exposures"] == pytest.approx([0.35, 0.0])
+
+    # Under max_single_weight=0.25 at T1 -> capped at 25% (+20% * 0.25 = +5.0%)
+    res_vr_cap = compute_checkpoint_portfolio_analytics(
+        records=records,
+        quant_score_threshold=60.0,
+        holding_days=126,
+        market="TW",
+        sizing_mode="vol_regime",
+        regime_multipliers_by_date={"2025-03-31": 1.0, "2025-06-30": 0.5},
+        max_single_weight=0.25,
+    )
+    q_cap = {s["key"]: s for s in res_vr_cap["strategies"]}["quant_only"]
+    assert q_cap["equity_curve"] == pytest.approx([1.0, 1.05, 1.05], abs=1e-5)
+    assert q_cap["capital_exposures"] == pytest.approx([0.25, 0.0])
 
     # Under BEAR (0.0) at T1 -> forced 0% exposure & 0% return
     res_vr_bear = compute_checkpoint_portfolio_analytics(

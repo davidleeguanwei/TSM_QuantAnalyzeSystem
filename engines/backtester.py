@@ -184,6 +184,7 @@ class BacktestTradeRecord(BaseModel):
     quant_score: float
     is_statistically_submartingale: bool = False
     target_vol_weight: float = 0.0
+    ewma_volatility: float = 0.0
     ai_verdict: Optional[VerdictType] = None
     ai_drift_score: Optional[int] = None
     final_composite_score: float
@@ -1260,6 +1261,11 @@ async def run_backtest_async(
                     quant_score=quant_res.quant_score,
                     is_statistically_submartingale=quant_res.is_statistically_submartingale,
                     target_vol_weight=float(quant_res.target_vol_weight or 0.0),
+                    ewma_volatility=float(
+                        quant_res.ewma_volatility
+                        if quant_res.ewma_volatility is not None
+                        else quant_res.annualized_volatility
+                    ),
                     ai_verdict=ai_verdict,
                     ai_drift_score=ai_drift_score,
                     final_composite_score=final_composite_score,
@@ -1346,6 +1352,8 @@ def compute_checkpoint_portfolio_analytics(
     market: MarketType = "TW",
     sizing_mode: str = "equal_weight",
     regime_multipliers_by_date: Optional[Dict[str, float]] = None,
+    max_single_weight: float = 1.0,
+    target_annual_vol: float = 0.15,
 ) -> Dict[str, Any]:
     """Compute multi-checkpoint cumulative equity curves, dynamic exposures, Sharpe, MDD, Payoff, PF & IR.
 
@@ -1460,12 +1468,18 @@ def compute_checkpoint_portfolio_analytics(
                     if (sizing_mode == "vol_regime" and regime_multipliers_by_date is not None)
                     else 1.0
                 )
-                raw_weights = [
-                    max(0.0, float(getattr(r, "target_vol_weight", 0.0) or 0.0)) for r in day_sel
-                ]
+                cap_single = max(0.01, min(1.0, float(max_single_weight)))
+                raw_weights = []
+                for r in day_sel:
+                    ewma_v = float(getattr(r, "ewma_volatility", 0.0) or 0.0)
+                    if ewma_v > 1e-6:
+                        raw_weights.append(min(cap_single, float(target_annual_vol) / ewma_v))
+                    else:
+                        saved_w = max(0.0, float(getattr(r, "target_vol_weight", 0.0) or 0.0))
+                        raw_weights.append(min(cap_single, saved_w) if saved_w > 1e-12 else 0.0)
                 raw_sum = sum(raw_weights)
                 if raw_sum <= 1e-12:
-                    raw_weights = [min(0.25, 1.0 / sel_n) for _ in day_sel]
+                    raw_weights = [min(cap_single, 1.0 / sel_n) for _ in day_sel]
                     raw_sum = sum(raw_weights)
                 scale = (budget_cap / raw_sum) if (raw_sum > budget_cap and raw_sum > 1e-12) else 1.0
                 eff_weights = [w * scale for w in raw_weights]
