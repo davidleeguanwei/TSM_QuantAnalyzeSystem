@@ -14,6 +14,7 @@ from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_ex
 from models.exceptions import InsufficientDataError
 from models.schemas import PricePoint, StockRawBundle
 from services.cache import load_cached_bundle, save_cached_bundle
+from services.data_cleaner import sanitize_price_points
 from services.web_searcher import search_stock_news
 
 logger = logging.getLogger(__name__)
@@ -46,8 +47,8 @@ def _fetch_us_yf_data(std_ticker: str, lookback_days: int = 365) -> Tuple[pd.Dat
     return (df if isinstance(df, pd.DataFrame) else pd.DataFrame()), company_name
 
 
-def _clean_us_price_dataframe(df: pd.DataFrame) -> List[PricePoint]:
-    """Drop NaN / zero-volume rows and normalize dates to ascending YYYY-MM-DD PricePoints."""
+def _clean_us_price_dataframe(df: pd.DataFrame, ticker: str = "") -> List[PricePoint]:
+    """Drop NaN / zero-volume rows, normalize dates, enforce OHLC invariants & guard bad ticks."""
     if df is None or df.empty:
         return []
 
@@ -65,7 +66,7 @@ def _clean_us_price_dataframe(df: pd.DataFrame) -> List[PricePoint]:
     cleaned = cleaned.drop_duplicates(subset=["_date_str"], keep="last")
     cleaned = cleaned.sort_values("_date_str", ascending=True)
 
-    return [
+    raw_points = [
         PricePoint(
             date=str(row["_date_str"]),
             open=float(row["Open"]),
@@ -76,6 +77,7 @@ def _clean_us_price_dataframe(df: pd.DataFrame) -> List[PricePoint]:
         )
         for _, row in cleaned.iterrows()
     ]
+    return sanitize_price_points(raw_points, ticker=ticker)
 
 
 def fetch_us_stock(
@@ -102,7 +104,7 @@ def fetch_us_stock(
             return cached
 
     df, company_name = _fetch_us_yf_data(std_ticker, lookback_days=lookback_days)
-    prices = _clean_us_price_dataframe(df)
+    prices = _clean_us_price_dataframe(df, ticker=std_ticker)
 
     if len(prices) < MIN_TRADING_DAYS:
         raise InsufficientDataError(

@@ -16,6 +16,7 @@ from config import settings
 from models.exceptions import InsufficientDataError
 from models.schemas import PricePoint, StockRawBundle
 from services.cache import load_cached_bundle, save_cached_bundle
+from services.data_cleaner import sanitize_price_points
 from services.web_searcher import search_stock_news
 
 logger = logging.getLogger(__name__)
@@ -238,7 +239,7 @@ def _clean_price_dataframe(df: pd.DataFrame, ticker: str) -> List[PricePoint]:
         )
         prev_close = close_val
 
-    return points
+    return sanitize_price_points(points, ticker=ticker)
 
 
 def _resolve_yf_name(std_ticker: str) -> str:
