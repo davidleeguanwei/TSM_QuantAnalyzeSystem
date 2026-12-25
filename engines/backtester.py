@@ -1500,7 +1500,9 @@ def compute_checkpoint_portfolio_analytics(
 
         p_arr = np.asarray(period_returns, dtype=float)
         cum_return = float(equity_curve[-1] - 1.0)
-        mdd = _compute_mdd(equity_curve)
+        eq_arr = np.asarray(equity_curve, dtype=float)
+        run_max = np.maximum.accumulate(eq_arr)
+        mdd = float(np.min((eq_arr - run_max) / np.where(run_max > 0.0, run_max, 1.0))) if len(eq_arr) > 0 else 0.0
         cagr = float(equity_curve[-1] ** (1.0 / total_years) - 1.0) if (total_years > 0.0 and equity_curve[-1] > 0.0) else 0.0
 
         sharpe: Optional[float] = None
@@ -1626,3 +1628,372 @@ def compute_checkpoint_portfolio_analytics(
         "raw_dates": raw_dates,
         "strategies": computed,
     }
+
+
+def simulate_intra_period_daily_entries(
+    tickers: Sequence[str],
+    market: MarketType,
+    evaluation_dates: Sequence[str],
+    holding_days: int = DEFAULT_HOLDING_DAYS,
+    max_single_weight: float = 0.25,
+    quant_score_threshold: float = DEFAULT_QUANT_THRESHOLD,
+    significance_level: float = 0.05,
+    use_regime_filter: bool = True,
+    lookback_days: int = 252,
+    historical_bundles: Optional[Dict[str, StockRawBundle]] = None,
+    benchmark_bundle: Optional[StockRawBundle] = None,
+    cache_dir: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Simulate Tab-1-style daily staggered entries inside each [T0, T0+H] checkpoint window.
+
+    Within each period [T0, T1]:
+    - Starts with 100% fresh period cash budget (capped daily by market regime if enabled).
+    - Scans all not-yet-invested watchlist tickers on EVERY trading day t in [T0, T1) using
+      strictly historical prices <= t (zero look-ahead).
+    - Newly qualified tickers (ordered by quant_score desc) are allocated
+      ``min(avail_budget, min(max_single_weight, 0.15 / ewma_vol))`` and held until T1.
+    - Tickers already invested in this period are never duplicated; signals arriving after
+      the period budget is exhausted are skipped and counted.
+    """
+    from engines.regime_filter import DEFAULT_BENCHMARK_BY_MARKET, classify_market_regime
+
+    eval_dates = sorted(set(evaluation_dates))
+    if not tickers or not eval_dates:
+        return {"dates": [], "raw_dates": [], "strategies": [], "entries": []}
+
+    bt_cache = cache_dir or (settings.CACHE_DIR / "backtest_history")
+    wf_cache = settings.CACHE_DIR / "strict_wf_history"
+
+    # 1. Load historical bundles (reuse existing cache; zero network if already run in Tab 5)
+    bundles: Dict[str, StockRawBundle] = {}
+    if historical_bundles is not None:
+        bundles = dict(historical_bundles)
+    else:
+        earliest_t0 = date.fromisoformat(eval_dates[0])
+        req_days = max(lookback_days + 365, (date.today() - earliest_t0).days + lookback_days + 60)
+        for sym in tickers:
+            norm = _normalize_ticker(sym, market)
+            loaded = None
+            for cdir in (bt_cache, wf_cache, settings.CACHE_DIR):
+                b = load_cached_bundle(norm, cache_dir=cdir)
+                if b is not None and len(b.prices) >= 120:
+                    loaded = b
+                    break
+            if loaded is None:
+                try:
+                    loaded = _fetch_full_history_bundle(norm, market, req_days, cache_dir=bt_cache)
+                except Exception:
+                    continue
+            bundles[loaded.ticker] = loaded
+
+    if not bundles:
+        return {"dates": [], "raw_dates": [], "strategies": [], "entries": []}
+
+    # 2. Load benchmark for regime filter & trading calendar
+    bm_ticker = DEFAULT_BENCHMARK_BY_MARKET[market]
+    bm_bnd = benchmark_bundle
+    if bm_bnd is None:
+        for cdir in (wf_cache, bt_cache, settings.CACHE_DIR):
+            b = load_cached_bundle(bm_ticker, cache_dir=cdir)
+            if b is not None and len(b.prices) >= 200:
+                bm_bnd = b
+                break
+        if bm_bnd is None:
+            try:
+                earliest_t0 = date.fromisoformat(eval_dates[0])
+                req_days = max(lookback_days + 365, (date.today() - earliest_t0).days + lookback_days + 60)
+                bm_bnd = _fetch_full_history_bundle(bm_ticker, market, req_days, cache_dir=wf_cache)
+            except Exception:
+                bm_bnd = None
+
+    # Build fast per-ticker date->index maps
+    price_maps: Dict[str, Dict[str, float]] = {}
+    sorted_prices: Dict[str, List[PricePoint]] = {}
+    all_cal_dates_set = set()
+    for t_sym, bnd in bundles.items():
+        pts = sorted(bnd.prices, key=lambda p: p.date)
+        sorted_prices[t_sym] = pts
+        price_maps[t_sym] = {p.date: float(p.close) for p in pts}
+        for p in pts:
+            all_cal_dates_set.add(p.date)
+
+    if bm_bnd is not None and bm_bnd.prices:
+        bm_pts_sorted = sorted(bm_bnd.prices, key=lambda p: p.date)
+        cal_dates = [p.date for p in bm_pts_sorted]
+    else:
+        bm_pts_sorted = []
+        cal_dates = sorted(all_cal_dates_set)
+
+    if not cal_dates:
+        return {"dates": [], "raw_dates": [], "strategies": [], "entries": []}
+
+    # Pre-compute friction & quant config
+    friction = FrictionConfig.for_market(market, "STOCK")
+    cap_single = max(0.05, min(1.0, float(max_single_weight)))
+    q_cfg = QuantConfig(
+        asset_mode="STOCK",
+        significance_level=significance_level,
+        max_single_weight=cap_single,
+        enforce_liquidity_guard=True,
+        enforce_fdr=False,
+    )
+
+    # Pre-cache daily regime multiplier for dates encountered
+    regime_cache: Dict[str, tuple[float, str]] = {}
+
+    def _get_regime_at(d_str: str) -> tuple[float, str]:
+        if not use_regime_filter or not bm_pts_sorted:
+            return 1.0, "BULL"
+        if d_str not in regime_cache:
+            past_bm = [p for p in bm_pts_sorted if p.date <= d_str]
+            st_r = classify_market_regime(
+                past_bm, market=market, benchmark_ticker=bm_ticker, as_of_date=d_str
+            )
+            regime_cache[d_str] = (float(st_r.risk_multiplier), str(st_r.regime))
+        return regime_cache[d_str]
+
+    # Cache per-(ticker, date) quant evaluation so both strategies share exact computation
+    eval_cache: Dict[tuple[str, str], Optional[QuantCheckResult]] = {}
+
+    def _eval_ticker_on_date(t_sym: str, d_str: str) -> Optional[QuantCheckResult]:
+        key = (t_sym, d_str)
+        if key in eval_cache:
+            return eval_cache[key]
+        pts = sorted_prices[t_sym]
+        # Binary-style fast slice of prices <= d_str
+        # Find rightmost index with date <= d_str
+        lo, hi = 0, len(pts)
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if pts[mid].date <= d_str:
+                lo = mid + 1
+            else:
+                hi = mid
+        if lo < 60:
+            eval_cache[key] = None
+            return None
+        win_pts = pts[max(0, lo - lookback_days) : lo]
+        sub_bnd = StockRawBundle(
+            ticker=t_sym,
+            name=bundles[t_sym].name,
+            market=market,
+            prices=win_pts,
+        )
+        try:
+            res = evaluate_submartingale(sub_bnd, config=q_cfg)
+        except Exception:
+            res = None
+        eval_cache[key] = res
+        return res
+
+    strategy_defs = [
+        (
+            "daily_7gate",
+            f"📅 期內每日分批・純 7 大關 (單檔上限 {int(round(cap_single * 100))}%)",
+            "#059669",
+            "solid",
+            lambda q: q.is_statistically_submartingale,
+        ),
+        (
+            "daily_quant",
+            f"📅 期內每日分批・過 7 大關且 >= {quant_score_threshold:.0f} (上限 {int(round(cap_single * 100))}%)",
+            "#0ea5e9",
+            "dot",
+            lambda q: q.is_statistically_submartingale and q.quant_score >= quant_score_threshold,
+        ),
+    ]
+
+    periods_per_year = 252.0 / max(1.0, float(holding_days))
+    rf_annual = 0.015 if market == "TW" else 0.040
+    rf_per_period = rf_annual / periods_per_year
+
+    valid_eval_dates: List[str] = []
+    period_windows: Dict[str, tuple[List[str], str]] = {}
+    for d0 in eval_dates:
+        # Locate first trading day >= d0
+        start_i = next((i for i, cd in enumerate(cal_dates) if cd >= d0), None)
+        if start_i is None:
+            continue
+        end_i = start_i + holding_days
+        if end_i >= len(cal_dates):
+            continue
+        win_days = cal_dates[start_i:end_i]  # [T0, T1)
+        exit_d = cal_dates[end_i]
+        valid_eval_dates.append(d0)
+        period_windows[d0] = (win_days, exit_d)
+
+    if not valid_eval_dates:
+        return {"dates": [], "raw_dates": [], "strategies": [], "entries": []}
+
+    num_dates = len(valid_eval_dates)
+    total_years = num_dates / periods_per_year
+    dates_with_start = ["起點 (1.0x)", *valid_eval_dates]
+
+    out_strategies: List[Dict[str, Any]] = []
+    all_entry_logs: List[Dict[str, Any]] = []
+
+    for s_key, s_label, s_color, s_dash, pred in strategy_defs:
+        period_returns: List[float] = []
+        capital_exposures: List[float] = []
+        counts: List[int] = []
+        equity_curve: List[float] = [1.0]
+        trade_simple_rets: List[float] = []
+        skipped_budget_count = 0
+        eq = 1.0
+
+        for d0 in valid_eval_dates:
+            win_days, exit_d = period_windows[d0]
+            allocated = 0.0
+            invested: set[str] = set()
+            p_ret = 0.0
+            p_entries = 0
+
+            for day_offset, t_day in enumerate(win_days):
+                if allocated >= 1.0 - 1e-6 or len(invested) >= len(bundles):
+                    break
+                budget_cap, reg_lbl = _get_regime_at(t_day)
+                avail = max(0.0, budget_cap - allocated)
+                if avail <= 1e-6:
+                    continue
+
+                newly_passed: List[tuple[str, QuantCheckResult]] = []
+                for t_sym in bundles.keys():
+                    if t_sym in invested:
+                        continue
+                    if t_day not in price_maps[t_sym] or exit_d not in price_maps[t_sym]:
+                        continue
+                    q_res = _eval_ticker_on_date(t_sym, t_day)
+                    if q_res is not None and pred(q_res):
+                        newly_passed.append((t_sym, q_res))
+
+                # Highest quant_score gets priority when remaining budget is limited
+                newly_passed.sort(key=lambda item: item[1].quant_score, reverse=True)
+
+                for t_sym, q_res in newly_passed:
+                    if avail <= 1e-6:
+                        skipped_budget_count += 1
+                        continue
+                    ewma_v = float(
+                        q_res.ewma_volatility
+                        if q_res.ewma_volatility is not None
+                        else q_res.annualized_volatility
+                    )
+                    desired_w = min(cap_single, 0.15 / ewma_v) if ewma_v > 1e-6 else cap_single
+                    alloc_w = min(avail, desired_w)
+                    if alloc_w <= 1e-6:
+                        skipped_budget_count += 1
+                        continue
+
+                    p_in = price_maps[t_sym][t_day]
+                    p_out = price_maps[t_sym][exit_d]
+                    if p_in <= 0.0 or p_out <= 0.0:
+                        continue
+                    gross_r = (p_out / p_in) - 1.0
+                    net_r = ((1.0 + gross_r) * (1.0 - friction.exit_cost_rate) / (1.0 + friction.entry_cost_rate)) - 1.0
+
+                    p_ret += alloc_w * net_r
+                    allocated += alloc_w
+                    avail = max(0.0, avail - alloc_w)
+                    invested.add(t_sym)
+                    p_entries += 1
+                    trade_simple_rets.append(float(net_r))
+
+                    if s_key == "daily_7gate":
+                        all_entry_logs.append(
+                            {
+                                "切點期別": d0,
+                                "實際進場日": t_day,
+                                "期內第幾天": day_offset + 1,
+                                "期末結算日": exit_d,
+                                "代號": t_sym,
+                                "當日大盤體制": reg_lbl,
+                                "量化分": round(q_res.quant_score, 1),
+                                "配置權重": round(alloc_w, 4),
+                                "進場價": round(p_in, 2),
+                                "期末結算價": round(p_out, 2),
+                                "扣摩擦淨報酬": round(float(net_r), 5),
+                            }
+                        )
+
+            period_returns.append(float(p_ret))
+            capital_exposures.append(min(1.0, float(allocated)))
+            counts.append(p_entries)
+            eq *= max(1e-6, 1.0 + p_ret)
+            equity_curve.append(round(eq, 6))
+
+        p_arr = np.asarray(period_returns, dtype=float)
+        cum_return = float(equity_curve[-1] - 1.0)
+        eq_arr = np.asarray(equity_curve, dtype=float)
+        run_max = np.maximum.accumulate(eq_arr)
+        mdd = float(np.min((eq_arr - run_max) / np.where(run_max > 0.0, run_max, 1.0))) if len(eq_arr) > 0 else 0.0
+        cagr = float(equity_curve[-1] ** (1.0 / total_years) - 1.0) if (total_years > 0.0 and equity_curve[-1] > 0.0) else 0.0
+
+        sharpe: Optional[float] = None
+        if num_dates >= 2:
+            std_p = float(np.std(p_arr, ddof=1))
+            if std_p > 1e-12:
+                sharpe = float(((float(np.mean(p_arr)) - rf_per_period) / std_p) * np.sqrt(periods_per_year))
+
+        calmar_ratio: Optional[float] = None
+        if trade_simple_rets:
+            if abs(mdd) > 1e-12:
+                calmar_ratio = float(cagr / abs(mdd))
+            elif cagr > 1e-12:
+                calmar_ratio = float("inf")
+            else:
+                calmar_ratio = 0.0
+
+        total_trades = len(trade_simple_rets)
+        if total_trades > 0:
+            wins = [x for x in trade_simple_rets if x > 0.0]
+            losses = [x for x in trade_simple_rets if x <= 0.0]
+            win_rate = float(len(wins) / total_trades)
+            if wins and losses:
+                payoff_ratio: Optional[float] = float(np.mean(wins)) / abs(float(np.mean(losses)))
+                profit_factor: Optional[float] = float(np.sum(wins)) / abs(float(np.sum(losses)))
+            elif wins:
+                payoff_ratio = float("inf")
+                profit_factor = float("inf")
+            else:
+                payoff_ratio = 0.0
+                profit_factor = 0.0
+        else:
+            win_rate = 0.0
+            payoff_ratio = None
+            profit_factor = None
+
+        out_strategies.append(
+            {
+                "key": s_key,
+                "label": s_label,
+                "color": s_color,
+                "dash": s_dash,
+                "equity_curve": equity_curve,
+                "period_returns": period_returns,
+                "capital_exposures": capital_exposures,
+                "counts": counts,
+                "total_trades": total_trades,
+                "skipped_budget_count": skipped_budget_count,
+                "cumulative_return": cum_return,
+                "cagr": cagr,
+                "sharpe": sharpe,
+                "mdd": mdd,
+                "calmar_ratio": calmar_ratio,
+                "win_rate": win_rate,
+                "payoff_ratio": payoff_ratio,
+                "profit_factor": profit_factor,
+                "avg_capital_exposure": float(np.mean(capital_exposures)) if capital_exposures else 0.0,
+                "avg_idle_cash": max(0.0, 1.0 - (float(np.mean(capital_exposures)) if capital_exposures else 0.0)),
+                "cash_checkpoints": int(sum(1 for c in counts if c == 0)),
+            }
+        )
+
+    return {
+        "dates": dates_with_start,
+        "raw_dates": valid_eval_dates,
+        "strategies": out_strategies,
+        "entries": all_entry_logs,
+        "max_single_weight": cap_single,
+        "use_regime_filter": use_regime_filter,
+    }
+

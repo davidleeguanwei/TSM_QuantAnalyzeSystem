@@ -17,6 +17,7 @@ from engines.backtester import (
     fetch_historical_blind_news,
     format_backtest_summary_table,
     run_backtest,
+    simulate_intra_period_daily_entries,
     slice_historical_bundle,
 )
 from models.schemas import (
@@ -535,4 +536,44 @@ def test_compute_checkpoint_portfolio_analytics():
     q_bear = {s["key"]: s for s in res_vr_bear["strategies"]}["quant_only"]
     assert q_bear["equity_curve"] == pytest.approx([1.0, 1.0, 1.0], abs=1e-5)
     assert q_bear["capital_exposures"] == pytest.approx([0.0, 0.0])
+
+
+def test_simulate_intra_period_daily_entries_respects_budget_and_no_duplicates():
+    """Verify intra-period daily staggered entries allocate without duplicating tickers or exceeding 100%."""
+    rng = np.random.default_rng(21)
+    n_days = 360
+    dt = 1.0 / 252.0
+    bm = _make_synthetic_history_bundle(
+        "SPY", "SPY", "US", "2024-01-02", n_days, rng.normal(0.18 * dt, 0.08 * np.sqrt(dt), size=n_days - 1)
+    )
+    s1 = _make_synthetic_history_bundle(
+        "AAA", "AAA", "US", "2024-01-02", n_days, rng.normal(0.35 * dt, 0.10 * np.sqrt(dt), size=n_days - 1)
+    )
+    s2 = _make_synthetic_history_bundle(
+        "BBB", "BBB", "US", "2024-01-02", n_days, rng.normal(0.32 * dt, 0.10 * np.sqrt(dt), size=n_days - 1)
+    )
+    s3 = _make_synthetic_history_bundle(
+        "CCC", "CCC", "US", "2024-01-02", n_days, rng.normal(0.30 * dt, 0.10 * np.sqrt(dt), size=n_days - 1)
+    )
+    res = simulate_intra_period_daily_entries(
+        tickers=["AAA", "BBB", "CCC"],
+        market="US",
+        evaluation_dates=["2025-02-03", "2025-03-04"],
+        holding_days=21,
+        max_single_weight=0.40,
+        quant_score_threshold=60.0,
+        use_regime_filter=True,
+        historical_bundles={"AAA": s1, "BBB": s2, "CCC": s3},
+        benchmark_bundle=bm,
+    )
+    assert len(res["strategies"]) == 2
+    s_7g = res["strategies"][0]
+    assert len(s_7g["equity_curve"]) == len(res["raw_dates"]) + 1
+    assert all(0.0 <= exp <= 1.0 + 1e-6 for exp in s_7g["capital_exposures"])
+    seen_pairs = set()
+    for e in res["entries"]:
+        pair = (e["切點期別"], e["代號"])
+        assert pair not in seen_pairs
+        seen_pairs.add(pair)
+
 

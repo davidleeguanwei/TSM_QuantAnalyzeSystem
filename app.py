@@ -25,6 +25,7 @@ from engines.backtester import (
     BacktestSummaryReport,
     compute_checkpoint_portfolio_analytics,
     run_backtest,
+    simulate_intra_period_daily_entries,
 )
 from engines.regime_filter import DEFAULT_BENCHMARK_BY_MARKET, classify_market_regime
 from engines.top100_discovery import load_latest_discovery_report
@@ -1124,6 +1125,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
             )
             bt_report = run_backtest(bt_config, progress_callback=_on_bt_progress)
             st.session_state["backtest_report"] = bt_report
+            st.session_state.pop("bt_daily_sim_result", None)
             st.session_state["backtest_meta"] = {
                 "market": bt_market,
                 "holding_days": holding_days,
@@ -1386,6 +1388,134 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                     }
                 )
             st.dataframe(pd.DataFrame(risk_rows), use_container_width=True, hide_index=True)
+
+            # 3.6 Intra-Period Daily Staggered-Entry Simulation (Simulates Tab 1 Daily Scanning)
+            with st.container(border=True):
+                st.markdown("#### 📅 期內每日逐日分批進場實戰模擬（模擬 Tab 1 每日掃描・解法二）")
+                st.caption(
+                    "在每個「切點 T0 ～ T0+H」區間內**逐日掃描**觀察名單：每當有**尚未買過的新標的**通過門檻，"
+                    "立即依下方「單檔權重上限」與當期剩餘預算分批進場並持有至期末結算；同期間已買過的標的絕不重複加碼，"
+                    "當期預算用完後後續過關標的自動略過。可直接與上方「僅 T0 單日買進」比較真實績效差異！"
+                )
+                sc1, sc2, sc3 = st.columns([1.0, 1.2, 1.1], vertical_alignment="bottom")
+                daily_cap_pct = sc1.number_input(
+                    "期內分批・單檔權重上限 (%)",
+                    min_value=5,
+                    max_value=100,
+                    value=int(bt_max_single_pct),
+                    step=5,
+                    key="bt_daily_max_single_pct",
+                )
+                daily_use_regime = sc2.toggle(
+                    "套用每日大盤體制風險預算上限（BULL 100% / SIDEWAYS 50% / BEAR 0%）",
+                    value=True,
+                    key="bt_daily_use_regime",
+                )
+                run_daily_sim_btn = sc3.button(
+                    "▶️ 執行期內每日分批實戰模擬",
+                    width="stretch",
+                    key="btn_run_bt_daily_sim",
+                )
+
+                if run_daily_sim_btn:
+                    bt_tickers_used = sorted({r.ticker for r in bt_report.records})
+                    with st.spinner("正在逐日掃描每個切點區間之過關訊號與分批資金配置..."):
+                        daily_sim_res = simulate_intra_period_daily_entries(
+                            tickers=bt_tickers_used,
+                            market=bt_mkt_str,  # type: ignore[arg-type]
+                            evaluation_dates=bt_cutoffs_sorted,
+                            holding_days=int(meta.get("holding_days", 21)),
+                            max_single_weight=float(daily_cap_pct) / 100.0,
+                            quant_score_threshold=float(meta.get("quant_threshold", 60.0)),
+                            significance_level=float(p_value_limit),
+                            use_regime_filter=bool(daily_use_regime),
+                        )
+                        st.session_state["bt_daily_sim_result"] = daily_sim_res
+
+                daily_sim = st.session_state.get("bt_daily_sim_result")
+                if daily_sim and daily_sim.get("strategies"):
+                    # Overlay comparison chart: Benchmark + Single-Day Cutoff (7-gate) + Daily Staggered (7-gate)
+                    fig_cmp = go.Figure()
+                    for s in analytics["strategies"]:
+                        if s["key"] in ("all", "seven_gate"):
+                            fig_cmp.add_trace(
+                                go.Scatter(
+                                    x=analytics["dates"],
+                                    y=s["equity_curve"],
+                                    mode="lines+markers",
+                                    name=f"{s['label']}（{s['equity_curve'][-1]:.2f}x）",
+                                    line=dict(color=s["color"], width=2.0, dash=s["dash"]),
+                                )
+                            )
+                    for ds in daily_sim["strategies"]:
+                        fig_cmp.add_trace(
+                            go.Scatter(
+                                x=daily_sim["dates"],
+                                y=ds["equity_curve"],
+                                mode="lines+markers",
+                                name=f"{ds['label']}（{ds['equity_curve'][-1]:.2f}x）",
+                                line=dict(color=ds["color"], width=2.8, dash=ds["dash"]),
+                            )
+                        )
+                    fig_cmp.update_layout(
+                        title="單日切點進場 vs. 期內每日逐日分批進場 — 累積淨值對照（起點 = 1.00x）",
+                        xaxis_title="歷史評估期別 T0",
+                        yaxis_title="累積淨值倍數 (x)",
+                        hovermode="x unified",
+                        template="plotly_white",
+                        height=380,
+                        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+                    )
+                    st.plotly_chart(
+                        fig_cmp,
+                        width="stretch",
+                        alt="全市場基準、單日切點進場與期內每日分批進場之累積淨值比較曲線",
+                    )
+
+                    sim_rows = []
+                    for ds in daily_sim["strategies"]:
+                        sim_rows.append(
+                            {
+                                "策略模式": ds["label"],
+                                "期內總進場筆數": ds["total_trades"],
+                                "預算用盡略過次數": ds["skipped_budget_count"],
+                                "累積總報酬": f"{ds['cumulative_return']:+.2%}",
+                                "年化報酬 TWR": f"{ds['cagr']:+.2%}",
+                                "策略夏普": "N/A" if ds["sharpe"] is None else f"{ds['sharpe']:.2f}",
+                                "策略 MDD": f"{ds['mdd']:.2%}",
+                                "Calmar": _fmt_calmar(ds.get("calmar_ratio"), None, True).replace(" (基準)", ""),
+                                "交易勝率": f"{ds['win_rate']:.2%}",
+                                "盈虧比": _fmt_ratio(ds["payoff_ratio"]),
+                                "獲利因子 (PF)": _fmt_ratio(ds["profit_factor"]),
+                                "平均資金動用率": f"{ds['avg_capital_exposure']:.1%} (閒置 {ds['avg_idle_cash']:.1%})",
+                            }
+                        )
+                    st.dataframe(
+                        pd.DataFrame(sim_rows),
+                        width="stretch",
+                        hide_index=True,
+                        alt="期內每日分批進場實戰模擬績效、資金動用率與風險指標明細表",
+                    )
+
+                    if daily_sim.get("entries"):
+                        with st.expander(
+                            f"展開檢視「期內每日分批・純 7 大關」逐筆進場明細（共 {len(daily_sim['entries'])} 筆）",
+                            expanded=False,
+                        ):
+                            st.dataframe(
+                                pd.DataFrame(daily_sim["entries"]).style.format(
+                                    {
+                                        "量化分": "{:.1f}",
+                                        "配置權重": "{:.1%}",
+                                        "進場價": "{:.2f}",
+                                        "期末結算價": "{:.2f}",
+                                        "扣摩擦淨報酬": "{:+.2%}",
+                                    }
+                                ),
+                                width="stretch",
+                                hide_index=True,
+                                alt="期內每日分批進場逐筆交易時間、權重與扣摩擦淨報酬明細",
+                            )
 
     # 4. Individual Trade Records Table
     st.subheader("📋 歷史切點樣本外驗證明細")
