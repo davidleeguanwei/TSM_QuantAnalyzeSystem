@@ -1267,12 +1267,38 @@ def _render_top100_discovery_section() -> None:
                         continue
 
                     pools = m_data.get("top_portfolios", [])
-                    greens = [p for p in pools if p.get("status") == "GREEN"]
-                    yellows = [p for p in pools if p.get("status") == "YELLOW"]
+
+                    def _resolve_pool_tier(p: dict) -> tuple[str, str]:
+                        if p.get("status") == "GREEN":
+                            return "GREEN", "🟢 綠燈"
+                        sub = p.get("yellow_subtype")
+                        if sub == "YELLOW_A":
+                            return "YELLOW_A", "🟡 黃燈 A (風控勝)"
+                        if sub == "YELLOW_B":
+                            return "YELLOW_B", "🟡 黃燈 B (買大盤佳)"
+                        verdict_str = str(p.get("verdict", ""))
+                        if "風控顯著改善" in verdict_str:
+                            return "YELLOW_A", "🟡 黃燈 A (風控勝)"
+                        if "未擊敗大盤" in verdict_str:
+                            return "YELLOW_B", "🟡 黃燈 B (買大盤佳)"
+                        # Fallback to exact risk-improvement rule
+                        bm_sh = float(p.get("benchmark_sharpe", m_data.get("benchmark_sharpe", 0.0)))
+                        bm_mdd = float(p.get("benchmark_mdd", m_data.get("benchmark_mdd", -0.25)))
+                        risk_ok = (float(p.get("sharpe", 0.0)) > bm_sh) or (
+                            abs(float(p.get("mdd", -1.0))) < abs(bm_mdd) * 0.80
+                        )
+                        return ("YELLOW_A", "🟡 黃燈 A (風控勝)") if risk_ok else ("YELLOW_B", "🟡 黃燈 B (買大盤佳)")
+
+                    greens = [p for p in pools if _resolve_pool_tier(p)[0] == "GREEN"]
+                    yellow_a = [p for p in pools if _resolve_pool_tier(p)[0] == "YELLOW_A"]
+                    yellow_b = [p for p in pools if _resolve_pool_tier(p)[0] == "YELLOW_B"]
                     baseline = m_data.get("baseline_all100", {})
 
                     k1, k2, k3, k4 = st.columns(4)
-                    k1.metric("🟢 綠燈 / 🟡 黃燈", f"{len(greens)} 綠 / {len(yellows)} 黃")
+                    k1.metric(
+                        "🟢 綠 / 🟡 黃A(風控勝) / 黃B",
+                        f"{len(greens)} 綠 / {len(yellow_a)} 黃A / {len(yellow_b)} 黃B",
+                    )
                     k2.metric(
                         f"基準年化 ({m_data.get('benchmark_ticker', '')})",
                         f"{float(m_data.get('benchmark_cagr', 0.0)):+.2%}",
@@ -1319,7 +1345,7 @@ def _render_top100_discovery_section() -> None:
                     else:
                         rows = []
                         for p in pools:
-                            badge = "🟢 綠燈" if p.get("status") == "GREEN" else "🟡 黃燈"
+                            _, badge = _resolve_pool_tier(p)
                             if p.get("dsr") is not None and p.get("dsr_badge") and m_data.get("dsr_effective_trials"):
                                 dsr_val = float(p["dsr"])
                                 dsr_tag = str(p["dsr_badge"])
@@ -1371,7 +1397,7 @@ def _render_top100_discovery_section() -> None:
 
                         # One-click inject into Tab 2 Walk-Forward form above
                         pick_options = [
-                            f"{'🟢' if p['status'] == 'GREEN' else '🟡'} ({p['pool_size']}檔 | 年化 {p['full_cagr']:+.1%} | 夏普 {p['sharpe']:.2f}) {p['tickers_label']}"
+                            f"{_resolve_pool_tier(p)[1]} ({p['pool_size']}檔 | 年化 {p['full_cagr']:+.1%} | 夏普 {p['sharpe']:.2f}) {p['tickers_label']}"
                             for p in pools
                         ]
                         c_sel, c_btn = st.columns([3, 1], vertical_alignment="bottom")

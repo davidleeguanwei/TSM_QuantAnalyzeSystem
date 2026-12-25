@@ -492,10 +492,13 @@ def discover_market_top_portfolios(
         oos = rep.out_of_sample_metrics or fm
         if rep.statistical_verdict.startswith("✅"):
             status = "GREEN"
+            yellow_subtype = None
         elif rep.statistical_verdict.startswith("🟡"):
             status = "YELLOW"
+            yellow_subtype = "YELLOW_A" if "風控顯著改善" in rep.statistical_verdict else "YELLOW_B"
         else:
             status = "RED"
+            yellow_subtype = None
 
         # Compute exact Deflated Sharpe Ratio (DSR) penalizing total evaluated subsets
         eq_vals = np.asarray([p.strategy_equity for p in rep.equity_curve], dtype=np.float64)
@@ -515,6 +518,7 @@ def discover_market_top_portfolios(
 
         return {
             "status": status,
+            "yellow_subtype": yellow_subtype,
             "is_baseline": is_baseline,
             "pool_size": len(pool_tickers),
             "tickers": pool_tickers if not is_baseline else [],
@@ -550,8 +554,15 @@ def discover_market_top_portfolios(
         if res["status"] in ("GREEN", "YELLOW"):
             verified_pools.append(res)
 
-    # Sort: GREEN first, then YELLOW; within same status sort by Sharpe desc then OOS excess p asc
-    verified_pools.sort(key=lambda r: (0 if r["status"] == "GREEN" else 1, -r["sharpe"], r["oos_excess_p"]))
+    # Sort: GREEN -> YELLOW_A (risk improved) -> YELLOW_B; within same tier sort by Sharpe desc then OOS excess p asc
+    def _tier_rank(r: Dict[str, Any]) -> int:
+        if r["status"] == "GREEN":
+            return 0
+        if r.get("yellow_subtype") == "YELLOW_A":
+            return 1
+        return 2
+
+    verified_pools.sort(key=lambda r: (_tier_rank(r), -r["sharpe"], r["oos_excess_p"]))
 
     baseline = _verify_pool(tuple(range(T)), is_baseline=True)
 
