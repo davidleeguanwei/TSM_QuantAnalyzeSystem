@@ -33,6 +33,7 @@ from engines.strict_walk_forward_backtest import (
 from engines.top100_discovery import load_latest_discovery_report, run_full_top100_discovery
 from models.schemas import AssetModeType, FinalStockReport, MarketType, QuantCheckResult, StockRawBundle
 from services.cache import load_cached_bundle, save_cached_bundle
+from services.fx_fetcher import get_fx_rate_to_twd
 from services.metrics_guide_ui import render_walk_forward_guide
 from services.pipeline import load_watchlist_file, parse_watchlist_text
 from services.report_formatter import generate_live_screening_markdown_report
@@ -322,18 +323,15 @@ def _render_idle_capital_allocator(
             return
 
         is_tw = market == "TW"
-        curr_label = "TWD (NT$)" if is_tw else "USD (US$)"
-        default_cap = 50_000.0 if is_tw else 1_000.0
-        step_cap = 5_000.0 if is_tw else 100.0
 
         c_in1, c_in2 = st.columns([1.2, 1.8], vertical_alignment="bottom")
-        idle_cap = c_in1.number_input(
-            f"輸入當期總閒置資金（{curr_label}）",
+        idle_cap_twd = c_in1.number_input(
+            "輸入當期總閒置資金（TWD / NT$）",
             min_value=0.0,
-            value=default_cap,
-            step=step_cap,
-            format="%.0f" if is_tw else "%.2f",
-            key=f"live_idle_capital_{market}",
+            value=50_000.0,
+            step=5_000.0,
+            format="%.0f",
+            key=f"live_idle_capital_twd_{market}",
         )
         mode_choice = c_in2.segmented_control(
             "資金分配模式",
@@ -345,6 +343,21 @@ def _render_idle_capital_allocator(
             key=f"live_alloc_mode_{market}",
         )
         eff_mode = mode_choice or "vol_target"
+
+        fx_rate = 1.0
+        effective_cap = idle_cap_twd
+        if not is_tw:
+            try:
+                fx_rate = float(get_fx_rate_to_twd("USD", date.today().isoformat()))
+                if fx_rate <= 0.0:
+                    fx_rate = 32.0
+            except Exception:
+                fx_rate = 32.0
+            effective_cap = round(idle_cap_twd / fx_rate, 2)
+            st.caption(
+                f"💱 今日參考匯率：`1 USD ≈ {fx_rate:.2f} TWD`｜"
+                f"輸入總閒置資金 **`NT${idle_cap_twd:,.0f}`** 自動換算約合 **`US${effective_cap:,.2f}`**"
+            )
 
         # Resolve ticker names and latest close prices from reports & local cache (zero network delay)
         name_map: Dict[str, str] = {r.ticker: r.name for r in reports if getattr(r, "name", "")}
@@ -361,7 +374,7 @@ def _render_idle_capital_allocator(
         budget_cap = regime_state.risk_multiplier if regime_state is not None else 1.0
         plan = compute_idle_capital_allocation(
             quant_results=quant_results,
-            total_capital=idle_cap,
+            total_capital=effective_cap,
             market=market,
             mode=eff_mode,
             name_map=name_map,
@@ -375,16 +388,19 @@ def _render_idle_capital_allocator(
 
         fmt_money = (lambda v: f"NT${v:,.0f}") if is_tw else (lambda v: f"US${v:,.2f}")
         m1, m2, m3 = st.columns(3)
+        alloc_twd_eq = round(plan.total_allocated_amount * fx_rate, 0)
+        rem_twd_eq = round(plan.remaining_cash * fx_rate, 0)
         m1.metric(
             "本期預計總投入金額",
             fmt_money(plan.total_allocated_amount),
-            f"投入比例 {plan.total_allocated_weight:.1%}",
+            f"投入比例 {plan.total_allocated_weight:.1%}" + ("" if is_tw else f"（約 NT${alloc_twd_eq:,.0f}）"),
             delta_color="off",
         )
         m2.metric(
             "保留現金（未投入餘額）",
             fmt_money(plan.remaining_cash),
-            f"現金比例 {plan.remaining_cash_pct:.1%}" + ("（可停泊短債如 SGOV）" if not is_tw and plan.remaining_cash > 0 else ""),
+            f"現金比例 {plan.remaining_cash_pct:.1%}"
+            + ("" if is_tw else f"（約 NT${rem_twd_eq:,.0f}，可停泊 SGOV）"),
             delta_color="off",
         )
         m3.metric(
@@ -403,30 +419,32 @@ def _render_idle_capital_allocator(
                 shares_str = f"{int(row.estimated_shares):,} 股 ({lots:.2f} 張)"
             else:
                 shares_str = f"{row.estimated_shares:,.4f} 股"
-            alloc_rows.append(
-                {
-                    "代號": row.ticker,
-                    "名稱": row.name,
-                    "量化分": row.quant_score,
-                    "EWMA 波動": row.ewma_volatility,
-                    "分配權重": row.applied_weight,
-                    f"建議投入金額 ({plan.currency_symbol})": row.allocated_amount,
-                    "參考最新收盤價": row.latest_close if row.latest_close is not None else float("nan"),
-                    "預估可買股數（零股/碎股）": shares_str,
-                }
-            )
+            item_dict = {
+                "代號": row.ticker,
+                "名稱": row.name,
+                "量化分": row.quant_score,
+                "EWMA 波動": row.ewma_volatility,
+                "分配權重": row.applied_weight,
+                f"建議投入金額 ({plan.currency_symbol})": row.allocated_amount,
+            }
+            if not is_tw:
+                item_dict["約合台幣 (NT$)"] = round(row.allocated_amount * fx_rate, 0)
+            item_dict["參考最新收盤價"] = row.latest_close if row.latest_close is not None else float("nan")
+            item_dict["預估可買股數（零股/碎股）"] = shares_str
+            alloc_rows.append(item_dict)
+
         amt_col = f"建議投入金額 ({plan.currency_symbol})"
+        fmt_dict = {
+            "量化分": "{:.1f}",
+            "EWMA 波動": "{:.1%}",
+            "分配權重": "{:.1%}",
+            amt_col: "{:,.0f}" if is_tw else "{:,.2f}",
+            "參考最新收盤價": "{:,.2f}",
+        }
+        if not is_tw:
+            fmt_dict["約合台幣 (NT$)"] = "{:,.0f}"
         st.dataframe(
-            pd.DataFrame(alloc_rows).style.format(
-                {
-                    "量化分": "{:.1f}",
-                    "EWMA 波動": "{:.1%}",
-                    "分配權重": "{:.1%}",
-                    amt_col: "{:,.0f}" if is_tw else "{:,.2f}",
-                    "參考最新收盤價": "{:,.2f}",
-                },
-                na_rep="—",
-            ),
+            pd.DataFrame(alloc_rows).style.format(fmt_dict, na_rep="—"),
             width="stretch",
             hide_index=True,
             alt="依當期閒置資金與波動率建議權重自動計算的逐檔投入金額與預估可買股數表",
