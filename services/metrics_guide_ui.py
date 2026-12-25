@@ -485,7 +485,12 @@ _WF_DIAGNOSTICS_AND_STRESS_MD = r"""
     2. **PCA 拆解對象對應真實資金風險**：斯皮爾曼相關矩陣在數學上雖同為對稱半正定，但其 PCA 拆解的僅是「排名的變異數」，無法映射回真實帳戶損益波動；**唯有皮爾遜相關矩陣才能直接對應報酬率變異數的幾何結構**，讓 PCA 第一主成分解釋力與等效獨立押注數 $N_{\text{eff}}$ 具備真實資金風險拆解的意義。
     3. **保留尾部暴跌訊號**：斯皮爾曼只看漲跌排名，會把股災單日大跌 `-8%` 壓縮成普通名次而低估齊跌風險；皮爾遜保留真實跌幅，更能抓出極端行情齊跌的偽分散配對。（對照：衡量「選股因子排序預測力 Rank IC」時才適合用斯皮爾曼。）
 - **PCA 第一主成分解釋力（`pc1_variance_ratio`）＆ 等效獨立押注數（`effective_n_bets`）**：
-  - 透過主成分分析（PCA）拆解標的池背後的獨立風險來源；等效獨立押注數公式為 $N_{\text{eff}} = \dfrac{(\sum \lambda_i)^2}{\sum \lambda_i^2}$。
+  - **PCA 計算步驟**：
+    1. **建立相關矩陣 $\mathbf{R}$**：以上述 $M \times M$ 皮爾遜相關係數矩陣 $\mathbf{R}$ 作為輸入（等價於先將各標的日對數報酬標準化為均值 `0`、標準差 `1` 再算協方差，避免單一高波動股霸佔主成分）。
+    2. **特徵值分解（Eigenvalue Decomposition）**：求解 $\mathbf{R}\mathbf{v}_k = \lambda_k \mathbf{v}_k$ 得到 $M$ 個由大到小排序的特徵值 $\lambda_1 \ge \lambda_2 \ge \dots \ge \lambda_M \ge 0$（且總和恆等於標的檔數 $\sum_{k=1}^{M} \lambda_k = M$）。每個 $\lambda_k$ 代表第 $k$ 個彼此正交（完全不相關）的「隱藏共同因子」所貢獻的波動能量。
+    3. **指標公式**：
+       - **PCA 第一主成分解釋力**：$\dfrac{\lambda_1}{\sum_{k=1}^{M} \lambda_k} = \dfrac{\lambda_1}{M}$（最大單一共同因子主導了全組合多少比例的波動；**`>= 55%` 觸發偽分散警示**）。
+       - **等效獨立押注數（Participation Ratio）**：$N_{\text{eff}} = \dfrac{\left(\sum_{k=1}^{M} \lambda_k\right)^2}{\sum_{k=1}^{M} \lambda_k^2} = \dfrac{M^2}{\sum_{k=1}^{M} \lambda_k^2}$（範圍介於 `1` ～ $M$：全部獨立時 $\lambda_k$ 皆為 `1` → $N_{\text{eff}} = M$；全部完全同步時 $\lambda_1 = M$、其餘為 `0` → $N_{\text{eff}} = 1$）。
   - **實戰意義**：若您選了 10 檔股票，但 `pc1_variance_ratio = 72%`、`N_eff = 2.1`，代表這 10 檔實質上只相當於 **2 個獨立押注**（極可能是偽分散），股災時會一起重挫。
 - **最大單一產業佔比 ＆ 產業集中度 HHI**：
   - $\text{HHI} = \sum w_{\text{sector}}^2$（完全集中於 1 個產業為 `1.0`，平均分散於 5 個產業為 `0.20`）。
