@@ -1438,12 +1438,17 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                     fig_cmp = go.Figure()
                     for s in analytics["strategies"]:
                         if s["key"] in ("all", "seven_gate"):
+                            if s["key"] == "seven_gate":
+                                mode_tag = f"上限 {bt_max_single_pct}%" if bt_sizing_mode == "vol_regime" else "滿倉等權"
+                                trace_name = f"🎯 單日切點進場 (僅 T0 買)・純 7 大關 ({mode_tag})（{s['equity_curve'][-1]:.2f}x）"
+                            else:
+                                trace_name = f"{s['label']}（{s['equity_curve'][-1]:.2f}x）"
                             fig_cmp.add_trace(
                                 go.Scatter(
                                     x=analytics["dates"],
                                     y=s["equity_curve"],
                                     mode="lines+markers",
-                                    name=f"{s['label']}（{s['equity_curve'][-1]:.2f}x）",
+                                    name=trace_name,
                                     line=dict(color=s["color"], width=2.0, dash=s["dash"]),
                                 )
                             )
