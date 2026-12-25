@@ -487,7 +487,7 @@ _WF_DIAGNOSTICS_AND_STRESS_MD = r"""
 - **PCA 第一主成分解釋力（`pc1_variance_ratio`）＆ 等效獨立押注數（`effective_n_bets`）**：
   - **PCA 計算步驟**：
     1. **建立相關矩陣 $\mathbf{R}$**：以上述 $M \times M$ 皮爾遜相關係數矩陣 $\mathbf{R}$ 作為輸入（等價於先將各標的日對數報酬標準化為均值 `0`、標準差 `1` 再算協方差，避免單一高波動股霸佔主成分）。
-    2. **特徵值分解（Eigenvalue Decomposition）**：求解 $\mathbf{R}\mathbf{v}_k = \lambda_k \mathbf{v}_k$ 得到 $M$ 個由大到小排序的特徵值 $\lambda_1 \ge \lambda_2 \ge \dots \ge \lambda_M \ge 0$（且總和恆等於標的檔數 $\sum_{k=1}^{M} \lambda_k = M$）。每個 $\lambda_k$ 代表第 $k$ 個彼此正交（完全不相關）的「隱藏共同因子」所貢獻的波動能量。
+    2. **特徵值分解（Eigenvalue Decomposition）**：求解 $\mathbf{R}\mathbf{v}_k = \lambda_k \mathbf{v}_k$ 得到 $M$ 個由大到小排序的特徵值 $\lambda_1 \ge \lambda_2 \ge \dots \ge \lambda_M \ge 0$（總和恆等於標的檔數 $\sum_{k=1}^{M} \lambda_k = M$）。其中 **$\mathbf{v}_k$ 為第 $k$ 個單位特徵向量（主成分方向權重向量，長度為 $M$）**，代表把 $M$ 檔股票依特定權重線性組合成第 $k$ 個互不相關的「隱藏共同因子」（例如 $\mathbf{v}_1$ 通常對應「大盤／核心板塊齊漲齊跌」的共同方向）；而對應的 **$\lambda_k$** 則是沿著該 $\mathbf{v}_k$ 方向所解釋的波動變異量大小。
     3. **指標公式**：
        - **PCA 第一主成分解釋力**：$\dfrac{\lambda_1}{\sum_{k=1}^{M} \lambda_k} = \dfrac{\lambda_1}{M}$（最大單一共同因子主導了全組合多少比例的波動；**`>= 55%` 觸發偽分散警示**）。
        - **等效獨立押注數（Participation Ratio）**：$N_{\text{eff}} = \dfrac{\left(\sum_{k=1}^{M} \lambda_k\right)^2}{\sum_{k=1}^{M} \lambda_k^2} = \dfrac{M^2}{\sum_{k=1}^{M} \lambda_k^2}$（範圍介於 `1` ～ $M$：全部獨立時 $\lambda_k$ 皆為 `1` → $N_{\text{eff}} = M$；全部完全同步時 $\lambda_1 = M$、其餘為 `0` → $N_{\text{eff}} = 1$）。
