@@ -746,9 +746,8 @@ def run_ai_shadow_checks(
                     pit_fund = fetch_point_in_time_fundamentals(
                         ticker=sym,
                         market="US",
-                        t0_date=run_date.isoformat(),
-                        prices_df=None,
-                        price_points=bundle.prices,
+                        eval_date=run_date.isoformat(),
+                        prices_df=bundle.prices,
                     )
                     bundle = bundle.model_copy(update={"fundamentals": pit_fund})
                 except Exception:
