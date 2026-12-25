@@ -1096,8 +1096,16 @@ def render_strict_walk_forward_tab() -> None:
                         for s in div_diag.sector_breakdown
                     ]
                 )
+                max_ticker_chars = max((len(s.tickers) for s in div_diag.sector_breakdown), default=24)
+                tickers_col_px = max(260, min(720, max_ticker_chars * 8 + 32))
                 st.dataframe(
                     sec_df.style.format({"佔比": "{:.1%}"}),
+                    column_config={
+                        "產業類別": st.column_config.TextColumn("產業類別", width=115),
+                        "檔數": st.column_config.NumberColumn("檔數", width=55),
+                        "佔比": st.column_config.Column("佔比", width=70),
+                        "涵蓋標的": st.column_config.TextColumn("涵蓋標的", width=tickers_col_px),
+                    },
                     width="stretch",
                     hide_index=True,
                     alt="標的池各產業類別檔數、佔比與涵蓋標的歸因明細表",
