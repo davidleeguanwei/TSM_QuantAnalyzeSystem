@@ -34,6 +34,7 @@ from services.fx_fetcher import (
 from services.raw_dividend_fetcher import normalize_dca_ticker
 
 DEFAULT_LEDGER_PATH = BASE_DIR / "data" / "historical_ledger.json"
+PAPER_LEDGER_PATH = BASE_DIR / "data" / "paper_ledger.json"
 
 BrokerFeeProfile = Literal["YUANTA_STANDARD", "YUANTA_DCA"]
 
@@ -678,15 +679,24 @@ def save_ledger(
     content_text = json.dumps(serialized, ensure_ascii=False, indent=2)
     ledger_path.write_text(content_text, encoding="utf-8")
 
-    # Auto-sync to private GitHub repo ONLY when writing the production default ledger path
+    # Auto-sync to private GitHub repo ONLY when writing the production real or paper ledger paths
     try:
-        if ledger_path.resolve() == DEFAULT_LEDGER_PATH.resolve():
+        resolved_path = ledger_path.resolve()
+        if resolved_path == DEFAULT_LEDGER_PATH.resolve():
             from services.watchlist_sync import sync_repo_file_to_github
 
             sync_repo_file_to_github(
                 rel_path="data/historical_ledger.json",
                 content_text=content_text,
                 commit_message=f"chore(ledger): sync historical ledger ({len(final_events)} events)",
+            )
+        elif resolved_path == PAPER_LEDGER_PATH.resolve():
+            from services.watchlist_sync import sync_repo_file_to_github
+
+            sync_repo_file_to_github(
+                rel_path="data/paper_ledger.json",
+                content_text=content_text,
+                commit_message=f"chore(paper-ledger): sync paper trading ledger ({len(final_events)} events)",
             )
     except Exception:
         pass

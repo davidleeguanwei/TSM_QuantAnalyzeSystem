@@ -1,0 +1,845 @@
+"""IBKR Paper Trading Monthly/Daily Automated Rebalance Script.
+
+Implements the user's exact Submartingale SOP on IBKR Paper accounts ONLY:
+1. Monthly 1st (or first run of a new month): check if active watchlist is still GREEN
+   in `data/reports/top100_discovery_latest.json`; if not, rotate to the #1 GREEN portfolio.
+2. Monthly 5th (T0 payday) + Daily Top-Up Safety Valve:
+   - Credit fresh monthly budget (default NT$50,000 converted to USD via live FX) + compound
+     realized profits from closed trades.
+   - Scan active watchlist for `passed 7 gates AND quant_score >= 60 + market regime filter`.
+   - Allocate with `max_single_weight = 25%` and EWMA vol-target sizing.
+   - If T0 ends with 0–1 active holdings, keep scanning on subsequent trading days until
+     `>= 2` active holdings are established, then stop scanning for the rest of the period.
+3. Holding Period (H = 21 trading days) & Next-Period Rollover:
+   - When a position reaches 21 trading days OR on the next period's T0 (5th):
+     - If still in active watchlist AND still passes `7 gates + quant_score >= 60 + regime`:
+       HOLD / ROLLOVER (zero friction, starts fresh 21-day cycle).
+     - Otherwise: SELL and roll settled proceeds into next period's compounding budget.
+4. Auto-sync every executed DEPOSIT / BUY / SELL into `data/paper_ledger.json` so Tab 3's
+   `🧪 模擬交易投資績效（Paper Trading）` sub-tab automatically renders full TWR / XIRR / MDD analytics.
+
+HARD SAFETY LOCKS:
+- Only connects to IBKR Paper ports (`7497` TWS Paper / `4002` IB Gateway Paper).
+- Verifies account ID starts with `"DU"` (aborts immediately if a Live `"U"` account is detected).
+- Defaults to `--dry-run` preview mode; requires `--execute` to place orders and update ledgers.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from dataclasses import asdict, dataclass, field
+from datetime import date, datetime
+from pathlib import Path
+from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple
+
+import numpy as np
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from config import BASE_DIR
+from engines.quant_filter import QuantConfig, evaluate_batch
+from engines.regime_filter import DEFAULT_BENCHMARK_BY_MARKET, MarketRegimeState, classify_market_regime
+from models.schemas import HistoricalLedgerEvent, QuantCheckResult
+from services.fx_fetcher import get_fx_rate_to_twd
+from services.portfolio_store import PAPER_LEDGER_PATH, add_ledger_event, generate_event_id, load_ledger
+from services.us_fetcher import fetch_us_stock
+
+ALLOWED_PAPER_PORTS: Tuple[int, ...] = (7497, 4002)
+DEFAULT_TOP100_REPORT_PATH = BASE_DIR / "data" / "reports" / "top100_discovery_latest.json"
+DEFAULT_WATCHLIST_PATH = BASE_DIR / "configs" / "daily_watchlist.txt"
+DEFAULT_STATE_PATH = BASE_DIR / "data" / "paper_rebalance_state.json"
+
+ActionType = Literal["SELL_EXIT", "HOLD_ROLLOVER", "BUY_NEW"]
+
+
+@dataclass
+class PaperPositionState:
+    ticker: str
+    entry_date: str
+    shares: float
+    avg_price: float
+    period_month: str
+
+
+@dataclass
+class PaperRebalanceState:
+    last_watchlist_review_month: Optional[str] = None
+    current_period_month: Optional[str] = None
+    period_payday_deposited: bool = False
+    period_scan_stopped: bool = False
+    settled_cash_usd: float = 0.0
+    positions: Dict[str, PaperPositionState] = field(default_factory=dict)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "last_watchlist_review_month": self.last_watchlist_review_month,
+            "current_period_month": self.current_period_month,
+            "period_payday_deposited": self.period_payday_deposited,
+            "period_scan_stopped": self.period_scan_stopped,
+            "settled_cash_usd": round(float(self.settled_cash_usd), 4),
+            "positions": {k: asdict(v) for k, v in self.positions.items()},
+        }
+
+    @classmethod
+    def from_dict(cls, payload: Dict[str, Any]) -> "PaperRebalanceState":
+        raw_pos = payload.get("positions") or {}
+        positions: Dict[str, PaperPositionState] = {}
+        for sym, item in raw_pos.items():
+            if not isinstance(item, dict):
+                continue
+            positions[str(sym).upper()] = PaperPositionState(
+                ticker=str(item.get("ticker") or sym).upper(),
+                entry_date=str(item["entry_date"]),
+                shares=float(item["shares"]),
+                avg_price=float(item["avg_price"]),
+                period_month=str(item.get("period_month") or item["entry_date"][:7]),
+            )
+        return cls(
+            last_watchlist_review_month=payload.get("last_watchlist_review_month"),
+            current_period_month=payload.get("current_period_month"),
+            period_payday_deposited=bool(payload.get("period_payday_deposited", False)),
+            period_scan_stopped=bool(payload.get("period_scan_stopped", False)),
+            settled_cash_usd=float(payload.get("settled_cash_usd", 0.0)),
+            positions=positions,
+        )
+
+
+@dataclass
+class PlannedOrder:
+    action: ActionType
+    ticker: str
+    shares: float
+    est_price_usd: float
+    est_notional_usd: float
+    reason: str
+    quant_score: Optional[float] = None
+
+
+@dataclass
+class RebalancePlan:
+    run_date: str
+    period_month: str
+    regime: str
+    risk_multiplier: float
+    fx_rate_usd_to_twd: float
+    watchlist_review_action: str
+    active_watchlist: List[str]
+    fresh_deposit_twd: float
+    fresh_deposit_usd: float
+    compounded_cash_before_usd: float
+    total_equity_usd: float
+    orders: List[PlannedOrder]
+    scan_stopped_after: bool
+    notes: List[str] = field(default_factory=list)
+
+
+def assert_paper_account_safe(port: int, account_id: str) -> None:
+    """Hard safety lock: block any non-Paper port or Live account ID (must start with 'DU')."""
+    if int(port) not in ALLOWED_PAPER_PORTS:
+        raise RuntimeError(
+            f"安全鎖攔截：Port {port} 不是 IBKR Paper 模擬交易專用埠（僅允許 {ALLOWED_PAPER_PORTS}），已強制中止！"
+        )
+    cleaned_acc = (account_id or "").strip().upper()
+    if not cleaned_acc or not cleaned_acc.startswith("DU"):
+        raise RuntimeError(
+            f"安全鎖攔截：偵測到非模擬交易帳號 `{account_id}`（IBKR Paper 帳號必須以 `DU` 開頭），已強制中止以防誤觸實盤！"
+        )
+
+
+def load_watchlist_tickers(watchlist_path: Path = DEFAULT_WATCHLIST_PATH) -> List[str]:
+    if not watchlist_path.exists():
+        return []
+    tickers: List[str] = []
+    for line in watchlist_path.read_text(encoding="utf-8").splitlines():
+        cleaned = line.strip()
+        if not cleaned or cleaned.startswith("#"):
+            continue
+        sym = cleaned.split()[0].upper()
+        if sym not in tickers:
+            tickers.append(sym)
+    return tickers
+
+
+def save_watchlist_tickers(
+    tickers: Sequence[str],
+    watchlist_path: Path = DEFAULT_WATCHLIST_PATH,
+    source_note: str = "IBKR Paper 每月初一自動汰弱擇強",
+) -> None:
+    header = [
+        "# 每日週一至週五自動掃描觀察清單（每行一檔，# 開頭為註解）",
+        f"# 最後更新時間：{datetime.now().strftime('%Y-%m-%d %H:%M')} (US)",
+        f"# 更新來源：{source_note}",
+        "",
+    ]
+    body = [str(t).strip().upper() for t in tickers if str(t).strip()]
+    watchlist_path.parent.mkdir(parents=True, exist_ok=True)
+    watchlist_path.write_text("\n".join(header + body) + "\n", encoding="utf-8")
+
+
+def load_rebalance_state(state_path: Path = DEFAULT_STATE_PATH) -> PaperRebalanceState:
+    if not state_path.exists():
+        return PaperRebalanceState()
+    raw = state_path.read_text(encoding="utf-8").strip()
+    if not raw:
+        return PaperRebalanceState()
+    return PaperRebalanceState.from_dict(json.loads(raw))
+
+
+def save_rebalance_state(state: PaperRebalanceState, state_path: Path = DEFAULT_STATE_PATH) -> None:
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    state_path.write_text(json.dumps(state.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def check_watchlist_health_and_rotation(
+    current_watchlist: Sequence[str],
+    top100_report_path: Path = DEFAULT_TOP100_REPORT_PATH,
+    market: str = "US",
+) -> Tuple[str, List[str]]:
+    """Verify if active watchlist is still GREEN in latest Top-100 report; else propose #1 GREEN portfolio."""
+    cur_clean = [t.strip().upper() for t in current_watchlist if t.strip()]
+    cur_set = set(cur_clean)
+    if not top100_report_path.exists():
+        return "NO_REPORT_KEEP_CURRENT", cur_clean
+
+    try:
+        payload = json.loads(top100_report_path.read_text(encoding="utf-8"))
+        top_portfolios = payload.get("markets", {}).get(market, {}).get("top_portfolios", [])
+    except Exception:
+        return "REPORT_PARSE_ERROR_KEEP_CURRENT", cur_clean
+
+    green_portfolios = [
+        p for p in top_portfolios if str(p.get("status", "")).upper() == "GREEN" and p.get("tickers")
+    ]
+    if not green_portfolios:
+        return "NO_GREEN_FOUND_KEEP_CURRENT", cur_clean
+
+    for p in green_portfolios:
+        p_set = {str(t).strip().upper() for t in p["tickers"]}
+        if p_set == cur_set:
+            return "KEEP_STILL_GREEN", cur_clean
+
+    best_green = [str(t).strip().upper() for t in green_portfolios[0]["tickers"]]
+    return "ROTATED_TO_BEST_GREEN", best_green
+
+
+def count_trading_days_between(start_iso: str, end_iso: str) -> int:
+    """Count weekday trading sessions elapsed between entry_date and run_date."""
+    start_dt = date.fromisoformat(start_iso)
+    end_dt = date.fromisoformat(end_iso)
+    if end_dt <= start_dt:
+        return 0
+    return int(np.busday_count(start_dt.isoformat(), end_dt.isoformat()))
+
+
+def build_paper_rebalance_plan(
+    run_date: date,
+    state: PaperRebalanceState,
+    active_watchlist: Sequence[str],
+    quant_results: Sequence[QuantCheckResult],
+    latest_prices_usd: Dict[str, float],
+    regime_state: MarketRegimeState,
+    fx_rate_usd_to_twd: float,
+    monthly_budget_twd: float = 50000.0,
+    payday_day: int = 5,
+    holding_days: int = 21,
+    min_quant_score: float = 60.0,
+    max_single_weight: float = 0.25,
+    target_vol: float = 0.15,
+    min_holdings_to_stop: int = 2,
+    compound_profits: bool = True,
+    top100_report_path: Path = DEFAULT_TOP100_REPORT_PATH,
+    watchlist_review_action_override: Optional[str] = None,
+) -> RebalancePlan:
+    """Pure, deterministic SOP planner (100% offline-testable without IB Gateway)."""
+    run_iso = run_date.isoformat()
+    month_str = run_iso[:7]
+    notes: List[str] = []
+
+    # 1. Monthly 1st watchlist review (triggers once per new YYYY-MM month)
+    if watchlist_review_action_override is not None:
+        wl_action = watchlist_review_action_override
+        resolved_watchlist = [t.strip().upper() for t in active_watchlist if t.strip()]
+    elif state.last_watchlist_review_month != month_str:
+        wl_action, resolved_watchlist = check_watchlist_health_and_rotation(
+            current_watchlist=active_watchlist,
+            top100_report_path=top100_report_path,
+            market="US",
+        )
+        if wl_action == "ROTATED_TO_BEST_GREEN":
+            notes.append(f"每月初一觀察池健檢：原清單已非綠燈，將汰弱擇強切換為最新最佳綠燈組合 ({', '.join(resolved_watchlist)})。")
+        else:
+            notes.append(f"每月初一觀察池健檢：{wl_action}（維持 {len(resolved_watchlist)} 檔觀察池）。")
+    else:
+        wl_action = "ALREADY_REVIEWED_THIS_MONTH"
+        resolved_watchlist = [t.strip().upper() for t in active_watchlist if t.strip()]
+
+    wl_set = set(resolved_watchlist)
+    quant_by_ticker: Dict[str, QuantCheckResult] = {q.ticker.upper(): q for q in quant_results}
+
+    def _passes_entry_gate(sym: str) -> Tuple[bool, Optional[QuantCheckResult]]:
+        q = quant_by_ticker.get(sym.upper())
+        if q is None:
+            return False, None
+        passed = bool(q.is_statistically_submartingale) and float(q.quant_score) >= min_quant_score
+        if regime_state.risk_multiplier <= 0.0:
+            passed = False
+        return passed, q
+
+    # 2. Check if we are in a new monthly T0 payday cycle (day >= payday_day)
+    is_new_period_start = (run_date.day >= payday_day) and (state.current_period_month != month_str)
+    active_period_month = month_str if (run_date.day >= payday_day) else (state.current_period_month or month_str)
+
+    # 3. Evaluate existing positions for maturity (H >= 21 trading days) OR next-period T0 check
+    orders: List[PlannedOrder] = []
+    projected_cash_usd = float(state.settled_cash_usd)
+    kept_positions: Dict[str, PaperPositionState] = {}
+    est_sell_proceeds_usd = 0.0
+
+    for sym, pos in sorted(state.positions.items()):
+        if pos.shares <= 1e-8:
+            continue
+        days_held = count_trading_days_between(pos.entry_date, run_iso)
+        is_matured = days_held >= holding_days
+        is_next_t0_check = is_new_period_start and (pos.period_month != month_str)
+        cur_px = float(latest_prices_usd.get(sym, pos.avg_price))
+
+        if is_matured or is_next_t0_check:
+            in_wl = sym in wl_set
+            passed, q = _passes_entry_gate(sym)
+            if in_wl and passed:
+                orders.append(
+                    PlannedOrder(
+                        action="HOLD_ROLLOVER",
+                        ticker=sym,
+                        shares=pos.shares,
+                        est_price_usd=cur_px,
+                        est_notional_usd=round(pos.shares * cur_px, 2),
+                        reason=(
+                            f"到期/T0 複檢通過（仍在觀察池、過 7 大關且量化分 {q.quant_score:.1f} >= {min_quant_score:.0f}），"
+                            "無縫續抱（零摩擦、重啟 21 日持有期）"
+                        ),
+                        quant_score=(float(q.quant_score) if q else None),
+                    )
+                )
+                kept_positions[sym] = PaperPositionState(
+                    ticker=sym,
+                    entry_date=run_iso,
+                    shares=pos.shares,
+                    avg_price=pos.avg_price,
+                    period_month=active_period_month,
+                )
+            else:
+                why_parts: List[str] = []
+                if not in_wl:
+                    why_parts.append("已移出最新觀察池")
+                if regime_state.risk_multiplier <= 0.0:
+                    why_parts.append(f"大盤進入 {regime_state.regime} 空頭防禦")
+                elif q is None:
+                    why_parts.append("查無量化檢定結果")
+                elif not q.is_statistically_submartingale:
+                    why_parts.append("未通過 7 大量化濾網")
+                elif q.quant_score < min_quant_score:
+                    why_parts.append(f"量化分 {q.quant_score:.1f} < {min_quant_score:.0f}")
+                notional = round(pos.shares * cur_px, 2)
+                est_sell_proceeds_usd += notional
+                orders.append(
+                    PlannedOrder(
+                        action="SELL_EXIT",
+                        ticker=sym,
+                        shares=pos.shares,
+                        est_price_usd=cur_px,
+                        est_notional_usd=notional,
+                        reason=f"持有 {days_held} 交易日到期／T0 複檢淘汰（{'、'.join(why_parts)}），送出賣單",
+                        quant_score=(float(q.quant_score) if q else None),
+                    )
+                )
+        else:
+            kept_positions[sym] = pos
+
+    if compound_profits:
+        projected_cash_usd += est_sell_proceeds_usd
+    else:
+        # Non-compounding mode: only return original cost basis to deployable cash
+        cost_basis_sold = sum(
+            state.positions[o.ticker].shares * state.positions[o.ticker].avg_price
+            for o in orders
+            if o.action == "SELL_EXIT" and o.ticker in state.positions
+        )
+        projected_cash_usd += min(est_sell_proceeds_usd, cost_basis_sold)
+
+    # 4. Credit monthly fresh payday budget on T0 (only once per period)
+    fresh_deposit_twd = 0.0
+    fresh_deposit_usd = 0.0
+    if run_date.day >= payday_day and (is_new_period_start or not state.period_payday_deposited):
+        fresh_deposit_twd = float(monthly_budget_twd)
+        fresh_deposit_usd = round(fresh_deposit_twd / max(float(fx_rate_usd_to_twd), 1e-6), 2)
+        projected_cash_usd += fresh_deposit_usd
+        notes.append(
+            f"本月發薪日 T0 入金：NT${fresh_deposit_twd:,.0f}（匯率 {fx_rate_usd_to_twd:.4f} ≈ US${fresh_deposit_usd:,.2f}），"
+            f"合併前期結餘與複利現金後可用現金 US${projected_cash_usd:,.2f}。"
+        )
+
+    # 5. Decide whether to scan for new BUY entries today
+    # - Before payday_day of a new month (e.g., 1st–4th): only do watchlist review & maturity exits
+    # - On T0 (new period start): always scan
+    # - After T0 within same period: scan ONLY if `not period_scan_stopped` AND `len(kept_positions) < min_holdings_to_stop`
+    held_mv_usd = sum(pos.shares * float(latest_prices_usd.get(sym, pos.avg_price)) for sym, pos in kept_positions.items())
+    total_equity_usd = round(held_mv_usd + projected_cash_usd, 2)
+
+    should_scan_buys = False
+    if is_new_period_start:
+        should_scan_buys = True
+    elif run_date.day >= payday_day and not state.period_scan_stopped and len(kept_positions) < min_holdings_to_stop:
+        should_scan_buys = True
+        notes.append(
+            f"啟動期內補倉安全閥：目前僅持有 {len(kept_positions)} 檔（< {min_holdings_to_stop} 檔），今日續掃觀察池。"
+        )
+    elif state.period_scan_stopped and run_date.day >= payday_day:
+        notes.append(f"本期已達停止掃描條件（持有 >= {min_holdings_to_stop} 檔），今日不新增買單。")
+    elif run_date.day < payday_day:
+        notes.append(f"今日為 {run_date.day} 日（尚未到本月發薪日 T0 = {payday_day} 日），僅執行觀察池健檢與到期持股檢查。")
+
+    if should_scan_buys and regime_state.risk_multiplier <= 0.0:
+        notes.append(f"大盤體制為 {regime_state.regime}（風險預算 0%），今日不建立新部位。")
+        should_scan_buys = False
+
+    buy_count = 0
+    if should_scan_buys and total_equity_usd > 0.0:
+        regime_max_invested_usd = total_equity_usd * float(regime_state.risk_multiplier)
+        deployable_usd = min(projected_cash_usd, max(0.0, regime_max_invested_usd - held_mv_usd))
+        single_cap_usd = total_equity_usd * float(max_single_weight)
+
+        candidates: List[QuantCheckResult] = []
+        for sym in resolved_watchlist:
+            if sym in kept_positions:
+                continue
+            passed, q = _passes_entry_gate(sym)
+            if passed and q is not None:
+                candidates.append(q)
+        candidates.sort(key=lambda x: float(x.quant_score), reverse=True)
+
+        for q in candidates:
+            if deployable_usd < 20.0:
+                break
+            sym = q.ticker.upper()
+            px = float(latest_prices_usd.get(sym, 0.0))
+            if px <= 0.0:
+                continue
+            ewma_vol = float(getattr(q, "ewma_volatility", 0.0) or 0.0)
+            vol_weight = min(float(max_single_weight), float(target_vol) / ewma_vol) if ewma_vol > 1e-6 else float(max_single_weight)
+            target_usd = min(single_cap_usd, total_equity_usd * vol_weight, deployable_usd)
+            if target_usd < 20.0:
+                continue
+            est_shares = round(target_usd / px, 4)
+            orders.append(
+                PlannedOrder(
+                    action="BUY_NEW",
+                    ticker=sym,
+                    shares=est_shares,
+                    est_price_usd=px,
+                    est_notional_usd=round(target_usd, 2),
+                    reason=(
+                        f"通過 7 大關且量化分 {q.quant_score:.1f} >= {min_quant_score:.0f} "
+                        f"（單檔上限 {max_single_weight:.0%}，權重 {target_usd / total_equity_usd:.1%}）"
+                    ),
+                    quant_score=float(q.quant_score),
+                )
+            )
+            deployable_usd -= target_usd
+            buy_count += 1
+
+    final_holding_count = len(kept_positions) + buy_count
+    scan_stopped_after = bool(
+        (run_date.day >= payday_day and final_holding_count >= min_holdings_to_stop)
+        or (not is_new_period_start and state.period_scan_stopped)
+    )
+
+    return RebalancePlan(
+        run_date=run_iso,
+        period_month=active_period_month,
+        regime=regime_state.regime,
+        risk_multiplier=float(regime_state.risk_multiplier),
+        fx_rate_usd_to_twd=float(fx_rate_usd_to_twd),
+        watchlist_review_action=wl_action,
+        active_watchlist=resolved_watchlist,
+        fresh_deposit_twd=fresh_deposit_twd,
+        fresh_deposit_usd=fresh_deposit_usd,
+        compounded_cash_before_usd=round(float(state.settled_cash_usd), 2),
+        total_equity_usd=total_equity_usd,
+        orders=orders,
+        scan_stopped_after=scan_stopped_after,
+        notes=notes,
+    )
+
+
+def _record_plan_execution_to_ledger_and_state(
+    plan: RebalancePlan,
+    state: PaperRebalanceState,
+    executed_fills: Dict[Tuple[str, str], Tuple[float, float, float]],
+    ledger_path: Path = PAPER_LEDGER_PATH,
+    state_path: Path = DEFAULT_STATE_PATH,
+) -> PaperRebalanceState:
+    """Persist DEPOSIT / SELL / BUY fills into `data/paper_ledger.json` and update `paper_rebalance_state.json`.
+
+    `executed_fills` maps `(action, ticker)` -> `(filled_shares, avg_fill_price_usd, fee_usd)`.
+    """
+    fx = float(plan.fx_rate_usd_to_twd)
+    new_positions = dict(state.positions)
+    cash_usd = float(state.settled_cash_usd)
+
+    # 1. Record SELL exits first so cash is credited before buys
+    for order in plan.orders:
+        if order.action == "SELL_EXIT":
+            fill_sh, fill_px, fill_fee = executed_fills.get(
+                ("SELL_EXIT", order.ticker),
+                (order.shares, order.est_price_usd, 0.0),
+            )
+            if fill_sh <= 1e-8:
+                continue
+            ev = HistoricalLedgerEvent(
+                event_id=generate_event_id(),
+                date=plan.run_date,
+                event_type="SELL",
+                ticker=order.ticker,
+                market="US",
+                shares=round(fill_sh, 6),
+                price=round(fill_px, 4),
+                cash_amount=0.0,
+                fee=round(fill_fee, 4),
+                tax=0.0,
+                currency="USD",
+                fx_rate_to_twd=fx,
+                note=f"IBKR Paper 自動出場｜{order.reason}",
+                strategy_tag="主動下鞅策略",
+            )
+            add_ledger_event(
+                ev,
+                ledger_path=ledger_path,
+                allow_margin=True,
+                auto_fill_price=False,
+                auto_fill_fx=False,
+                auto_fill_fees=False,
+                auto_deposit_for_buy=False,
+            )
+            cash_usd += max(0.0, fill_sh * fill_px - fill_fee)
+            new_positions.pop(order.ticker, None)
+        elif order.action == "HOLD_ROLLOVER":
+            if order.ticker in new_positions:
+                old_p = new_positions[order.ticker]
+                new_positions[order.ticker] = PaperPositionState(
+                    ticker=order.ticker,
+                    entry_date=plan.run_date,
+                    shares=old_p.shares,
+                    avg_price=old_p.avg_price,
+                    period_month=plan.period_month,
+                )
+
+    # 2. Record monthly payday DEPOSIT
+    if plan.fresh_deposit_usd > 0.0:
+        dep_ev = HistoricalLedgerEvent(
+            event_id=generate_event_id(),
+            date=plan.run_date,
+            event_type="DEPOSIT",
+            ticker=None,
+            market=None,
+            shares=0.0,
+            price=0.0,
+            cash_amount=round(plan.fresh_deposit_usd, 2),
+            fee=0.0,
+            tax=0.0,
+            currency="USD",
+            fx_rate_to_twd=fx,
+            note=f"IBKR Paper 每月發薪日預算入金（NT${plan.fresh_deposit_twd:,.0f} @ {fx:.4f}）",
+            strategy_tag="主動下鞅策略",
+        )
+        add_ledger_event(
+            dep_ev,
+            ledger_path=ledger_path,
+            allow_margin=True,
+            auto_fill_price=False,
+            auto_fill_fx=False,
+            auto_fill_fees=False,
+            auto_deposit_for_buy=False,
+        )
+        cash_usd += plan.fresh_deposit_usd
+
+    # 3. Record BUY new entries
+    for order in plan.orders:
+        if order.action == "BUY_NEW":
+            fill_sh, fill_px, fill_fee = executed_fills.get(
+                ("BUY_NEW", order.ticker),
+                (order.shares, order.est_price_usd, 0.0),
+            )
+            if fill_sh <= 1e-8:
+                continue
+            buy_ev = HistoricalLedgerEvent(
+                event_id=generate_event_id(),
+                date=plan.run_date,
+                event_type="BUY",
+                ticker=order.ticker,
+                market="US",
+                shares=round(fill_sh, 6),
+                price=round(fill_px, 4),
+                cash_amount=0.0,
+                fee=round(fill_fee, 4),
+                tax=0.0,
+                currency="USD",
+                fx_rate_to_twd=fx,
+                note=f"IBKR Paper 自動進場｜{order.reason}",
+                strategy_tag="主動下鞅策略",
+            )
+            add_ledger_event(
+                buy_ev,
+                ledger_path=ledger_path,
+                allow_margin=True,
+                auto_fill_price=False,
+                auto_fill_fx=False,
+                auto_fill_fees=False,
+                auto_deposit_for_buy=False,
+            )
+            cash_usd = max(0.0, cash_usd - (fill_sh * fill_px + fill_fee))
+            new_positions[order.ticker] = PaperPositionState(
+                ticker=order.ticker,
+                entry_date=plan.run_date,
+                shares=round(fill_sh, 6),
+                avg_price=round(fill_px, 4),
+                period_month=plan.period_month,
+            )
+
+    updated_state = PaperRebalanceState(
+        last_watchlist_review_month=plan.run_date[:7],
+        current_period_month=plan.period_month,
+        period_payday_deposited=(state.period_payday_deposited or plan.fresh_deposit_usd > 0.0),
+        period_scan_stopped=plan.scan_stopped_after,
+        settled_cash_usd=round(cash_usd, 4),
+        positions=new_positions,
+    )
+    save_rebalance_state(updated_state, state_path=state_path)
+    return updated_state
+
+
+def execute_orders_on_ibkr_paper(
+    plan: RebalancePlan,
+    host: str = "127.0.0.1",
+    port: int = 4002,
+    client_id: int = 77,
+    timeout_sec: int = 15,
+) -> Dict[Tuple[str, str], Tuple[float, float, float]]:
+    """Connect to local IB Gateway / TWS Paper instance, verify DU account lock, and place market orders."""
+    if int(port) not in ALLOWED_PAPER_PORTS:
+        raise RuntimeError(
+            f"安全鎖攔截：Port {port} 不是 IBKR Paper 模擬交易專用埠（僅允許 {ALLOWED_PAPER_PORTS}）。"
+        )
+
+    try:
+        from ib_async import IB, MarketOrder, Stock  # type: ignore[import-not-found]
+    except ImportError:
+        try:
+            from ib_insync import IB, MarketOrder, Stock  # type: ignore[import-not-found]
+        except ImportError as exc:
+            raise RuntimeError(
+                "尚未安裝 IBKR Python API 套件，請先執行 `pip install ib_async` 後再以 `--execute` 模式連線 IB Gateway Paper。"
+            ) from exc
+
+    ib = IB()
+    ib.connect(host, int(port), clientId=int(client_id), timeout=timeout_sec)
+    try:
+        accounts = list(ib.managedAccounts() or [])
+        if not accounts:
+            raise RuntimeError("連線 IB Gateway 成功，但查無任何受管理帳號。")
+        account_id = str(accounts[0])
+        assert_paper_account_safe(port=int(port), account_id=account_id)
+        print(f"[IBKR Paper Verified] Connected to Paper Account: {account_id} on {host}:{port}")
+
+        fills: Dict[Tuple[str, str], Tuple[float, float, float]] = {}
+        actionable = [o for o in plan.orders if o.action in ("SELL_EXIT", "BUY_NEW")]
+        # Execute SELLs first, then BUYs
+        actionable.sort(key=lambda o: 0 if o.action == "SELL_EXIT" else 1)
+
+        for order in actionable:
+            contract = Stock(order.ticker, "SMART", "USD")
+            ib.qualifyContracts(contract)
+            if order.action == "SELL_EXIT":
+                ib_order = MarketOrder("SELL", round(order.shares, 4))
+            else:
+                # IBKR supports fractional US stock orders via cashQty!
+                ib_order = MarketOrder("BUY", 0)
+                ib_order.cashQty = round(order.est_notional_usd, 2)
+
+            trade = ib.placeOrder(contract, ib_order)
+            # Wait up to 15s for Paper fill confirmation
+            for _ in range(30):
+                ib.sleep(0.5)
+                if trade.isDone():
+                    break
+
+            filled_sh = float(trade.orderStatus.filled or 0.0)
+            avg_px = float(trade.orderStatus.avgFillPrice or order.est_price_usd)
+            commission = sum(
+                float(f.commissionReport.commission or 0.0)
+                for f in (trade.fills or [])
+                if getattr(f, "commissionReport", None) is not None
+            )
+            if filled_sh > 0.0:
+                fills[(order.action, order.ticker)] = (filled_sh, avg_px, commission)
+                print(
+                    f"  [FILLED] {order.action} {order.ticker}: {filled_sh:.4f} sh @ US${avg_px:.4f} (fee US${commission:.2f})"
+                )
+            else:
+                print(
+                    f"  [PENDING/UNFILLED] {order.action} {order.ticker}: status={trade.orderStatus.status} (未寫入帳本)"
+                )
+        return fills
+    finally:
+        ib.disconnect()
+
+
+def fetch_live_market_inputs(
+    tickers: Sequence[str],
+    run_date: date,
+) -> Tuple[List[QuantCheckResult], Dict[str, float], MarketRegimeState, float]:
+    """Fetch live US stock bundles, evaluate v2.0 Quant + Regime, and get latest USDTWD=X rate."""
+    bm_ticker = DEFAULT_BENCHMARK_BY_MARKET["US"]
+    bm_bundle = fetch_us_stock(ticker=bm_ticker, lookback_days=400, fetch_news=False, use_cache=False)
+    regime_state = classify_market_regime(
+        benchmark_prices=bm_bundle.prices,
+        market="US",
+        benchmark_ticker=bm_bundle.ticker,
+    )
+
+    bundles = []
+    latest_prices: Dict[str, float] = {}
+    for sym in tickers:
+        b = fetch_us_stock(ticker=sym, lookback_days=365, fetch_news=False, use_cache=False)
+        bundles.append(b)
+        if b.prices:
+            latest_prices[b.ticker.upper()] = float(b.prices[-1].close)
+
+    cfg = QuantConfig(asset_mode="STOCK", enforce_liquidity_guard=True, enforce_fdr=False)
+    quant_results = evaluate_batch(bundles=bundles, config=cfg, market_regime=regime_state.regime)
+    fx_rate = get_fx_rate_to_twd(currency="USD", target_date=run_date.isoformat(), use_cache=True)
+    return quant_results, latest_prices, regime_state, float(fx_rate)
+
+
+def _print_plan_summary(plan: RebalancePlan, mode_label: str) -> None:
+    print("=" * 78)
+    print(f"IBKR Paper 自動再平衡計畫 | 模式：{mode_label} | 執行日：{plan.run_date}")
+    print(
+        f"大盤體制：{plan.regime}（風險預算 {plan.risk_multiplier:.0%}） | "
+        f"匯率：1 USD = {plan.fx_rate_usd_to_twd:.4f} TWD"
+    )
+    print(f"觀察池健檢：{plan.watchlist_review_action} | 清單：{', '.join(plan.active_watchlist)}")
+    print(
+        f"前期結餘現金：US${plan.compounded_cash_before_usd:,.2f} | "
+        f"本期新入金：NT${plan.fresh_deposit_twd:,.0f} (US${plan.fresh_deposit_usd:,.2f}) | "
+        f"推估總淨值：US${plan.total_equity_usd:,.2f}"
+    )
+    for note in plan.notes:
+        print(f"  - {note}")
+    print("-" * 78)
+    if not plan.orders:
+        print("  (今日無任何買賣或續抱異動指令)")
+    else:
+        for o in plan.orders:
+            print(
+                f"  [{o.action:<13}] {o.ticker:<6} | {o.shares:>9.4f} sh @ US${o.est_price_usd:>8.2f} "
+                f"(~US${o.est_notional_usd:>8.2f}) | {o.reason}"
+            )
+    print("=" * 78)
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description="IBKR Paper Trading Automated Submartingale Rebalancer")
+    parser.add_argument("--execute", action="store_true", help="真正連線 IB Gateway Paper 下單並寫入 data/paper_ledger.json（預設為 Dry-Run 預覽）")
+    parser.add_argument("--simulate-fills", action="store_true", help="離線模擬成交（不連線 IB Gateway，以收盤價直接寫入 data/paper_ledger.json 供測試）")
+    parser.add_argument("--host", default="127.0.0.1", help="IB Gateway / TWS 主機位址（預設 127.0.0.1）")
+    parser.add_argument("--port", type=int, default=4002, help="IBKR Paper 專用 Port（IB Gateway=4002, TWS=7497）")
+    parser.add_argument("--client-id", type=int, default=77, help="IBKR API Client ID（預設 77）")
+    parser.add_argument("--monthly-twd", type=float, default=50000.0, help="每月發薪日預設新投入預算（台幣，預設 50000）")
+    parser.add_argument("--payday", type=int, default=5, help="每月發薪日 T0（預設 5 號）")
+    parser.add_argument("--holding-days", type=int, default=21, help="單筆持有交易日數 H（預設 21 天）")
+    parser.add_argument("--min-score", type=float, default=60.0, help="量化分數門檻（預設 60.0）")
+    parser.add_argument("--max-weight", type=float, default=0.25, help="單檔權重上限（預設 0.25 = 25%%）")
+    parser.add_argument("--no-compound", action="store_true", help="停用獲利複利滾入下期（預設啟用複利）")
+    parser.add_argument("--as-of", default=None, help="指定執行日期 YYYY-MM-DD（預設今天）")
+    args = parser.parse_args(argv)
+
+    run_dt = date.fromisoformat(args.as_of) if args.as_of else date.today()
+    state = load_rebalance_state(DEFAULT_STATE_PATH)
+    current_wl = load_watchlist_tickers(DEFAULT_WATCHLIST_PATH)
+
+    # Preview watchlist rotation first so we fetch market data for both held & rotated tickers
+    wl_action_preview, resolved_wl = (
+        check_watchlist_health_and_rotation(current_wl, DEFAULT_TOP100_REPORT_PATH, market="US")
+        if state.last_watchlist_review_month != run_dt.isoformat()[:7]
+        else ("ALREADY_REVIEWED_THIS_MONTH", current_wl)
+    )
+    all_needed_tickers = list(dict.fromkeys(list(resolved_wl) + list(state.positions.keys())))
+    if not all_needed_tickers:
+        print("觀察清單與現有持倉皆為空，無法執行掃描。")
+        return 1
+
+    quant_results, latest_prices, regime_state, fx_rate = fetch_live_market_inputs(all_needed_tickers, run_dt)
+    plan = build_paper_rebalance_plan(
+        run_date=run_dt,
+        state=state,
+        active_watchlist=resolved_wl,
+        quant_results=quant_results,
+        latest_prices_usd=latest_prices,
+        regime_state=regime_state,
+        fx_rate_usd_to_twd=fx_rate,
+        monthly_budget_twd=float(args.monthly_twd),
+        payday_day=int(args.payday),
+        holding_days=int(args.holding_days),
+        min_quant_score=float(args.min_score),
+        max_single_weight=float(args.max_weight),
+        compound_profits=(not args.no_compound),
+        watchlist_review_action_override=wl_action_preview,
+    )
+
+    mode_label = "EXECUTE (IBKR Paper)" if args.execute else ("SIMULATE-FILLS (Local)" if args.simulate_fills else "DRY-RUN (僅預覽)")
+    _print_plan_summary(plan, mode_label=mode_label)
+
+    if not args.execute and not args.simulate_fills:
+        print("\n💡 目前為 Dry-Run 預覽模式（未送出任何委託、未修改帳本）。確認無誤後請加上 `--execute` 執行 IBKR Paper 下單。")
+        return 0
+
+    if plan.watchlist_review_action == "ROTATED_TO_BEST_GREEN":
+        save_watchlist_tickers(plan.active_watchlist, DEFAULT_WATCHLIST_PATH)
+        print(f"已更新觀察清單檔案：{DEFAULT_WATCHLIST_PATH}")
+
+    if args.execute:
+        fills = execute_orders_on_ibkr_paper(
+            plan=plan,
+            host=args.host,
+            port=args.port,
+            client_id=args.client_id,
+        )
+    else:
+        fills = {
+            (o.action, o.ticker): (o.shares, o.est_price_usd, 0.0)
+            for o in plan.orders
+            if o.action in ("SELL_EXIT", "BUY_NEW")
+        }
+
+    updated = _record_plan_execution_to_ledger_and_state(
+        plan=plan,
+        state=state,
+        executed_fills=fills,
+        ledger_path=PAPER_LEDGER_PATH,
+        state_path=DEFAULT_STATE_PATH,
+    )
+    ledger_events = load_ledger(PAPER_LEDGER_PATH)
+    print(
+        f"\n✅ 執行完成！已同步寫入模擬帳本 `{PAPER_LEDGER_PATH.name}`（共 {len(ledger_events)} 筆紀錄），"
+        f"剩餘現金 US${updated.settled_cash_usd:,.2f}，目前持倉 {len(updated.positions)} 檔。"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

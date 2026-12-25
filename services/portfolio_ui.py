@@ -7,6 +7,7 @@ persistence/validation logic in `services/portfolio_store.py`.
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 from typing import Dict, List, Optional
 
 import pandas as pd
@@ -36,6 +37,7 @@ from services.metrics_guide_ui import (
 from services.portfolio_store import (
     DEFAULT_LEDGER_PATH,
     DEFAULT_STRATEGY_TAGS,
+    PAPER_LEDGER_PATH,
     BrokerFeeProfile,
     LedgerValidationError,
     add_ledger_event,
@@ -221,16 +223,30 @@ def _run_holdings_submartingale_check(
     return all_quant, regime_map, errors
 
 
-def _render_ledger_management_section(events: List[HistoricalLedgerEvent], allow_margin: bool) -> List[HistoricalLedgerEvent]:
+def _render_ledger_management_section(
+    events: List[HistoricalLedgerEvent],
+    allow_margin: bool,
+    ledger_path: Path = DEFAULT_LEDGER_PATH,
+    key_prefix: str = "hp",
+    state_prefix: str = "hist",
+    is_paper: bool = False,
+) -> List[HistoricalLedgerEvent]:
     """Render single-event entry form, CSV batch import/export, and ledger table."""
+    ledger_rel_path = "data/paper_ledger.json" if is_paper else "data/historical_ledger.json"
+    ledger_label = "模擬交易帳本" if is_paper else "真實歷史帳本"
+    record_label = "模擬交易紀錄" if is_paper else "真實歷史紀錄"
+    file_stem = "paper_ledger" if is_paper else "historical_ledger"
+    report_state_key = f"{state_prefix}_portfolio_report"
+    comp_state_key = f"{state_prefix}_strategy_comparison"
+
     with st.expander(
-        "📒 真實歷史帳本管理（新增 / 匯入 / 刪除）",
+        f"📒 {ledger_label}管理（新增 / 匯入 / 刪除）",
         expanded=True,
-        key="hp_ledger_expander",
+        key=f"{key_prefix}_ledger_expander",
     ):
-        st.caption(f"目前帳本共 **{len(events)}** 筆真實歷史紀錄（操作新增、匯入或刪除時會維持展開狀態）。")
+        st.caption(f"目前帳本共 **{len(events)}** 筆{record_label}（檔案：`{ledger_rel_path}`；操作新增、匯入或刪除時會維持展開狀態）。")
         _gh_tok = resolve_github_token()
-        _last_sync = LAST_SYNC_STATUS.get("data/historical_ledger.json")
+        _last_sync = LAST_SYNC_STATUS.get(ledger_rel_path)
         if _gh_tok:
             if _last_sync and _last_sync.get("ok"):
                 st.caption(
@@ -249,10 +265,10 @@ def _render_ledger_management_section(events: List[HistoricalLedgerEvent], allow
         col_form, col_csv = st.columns([1.35, 1.0])
 
         with col_form:
-            st.markdown("##### ➕ 登錄單筆真實歷史事件")
-            with st.form("hist_portfolio_add_event_form", clear_on_submit=False):
+            st.markdown(f"##### ➕ 登錄單筆{record_label}")
+            with st.form(f"{state_prefix}_portfolio_add_event_form", clear_on_submit=False):
                 r1c1, r1c2, r1c3 = st.columns(3)
-                ev_date = r1c1.date_input("交易 / 發生日期", value=date.today(), key="hp_ev_date")
+                ev_date = r1c1.date_input("交易 / 發生日期", value=date.today(), key=f"{key_prefix}_ev_date")
                 event_type_labels: Dict[EventType, str] = {
                     "DEPOSIT": "DEPOSIT (外部入金)",
                     "WITHDRAW": "WITHDRAW (外部提領)",
@@ -267,26 +283,26 @@ def _render_ledger_management_section(events: List[HistoricalLedgerEvent], allow
                     index=2,
                     format_func=lambda k: event_type_labels[k],
                     help="退稅、證券戶利息等非外部本金收益請選 INCOME；系統歷史收盤價已自動還原拆併股。",
-                    key="hp_ev_type",
+                    key=f"{key_prefix}_ev_type",
                 )
                 currency: CurrencyType = r1c3.selectbox(
                     "交易幣別",
                     options=["TWD", "USD"],
-                    index=0,
-                    key="hp_ev_currency",
+                    index=1 if is_paper else 0,
+                    key=f"{key_prefix}_ev_currency",
                 )
 
                 r2c1, r2c2, r2c3 = st.columns(3)
                 ticker = r2c1.text_input(
                     "標的代號 (出入金可留空)",
-                    placeholder="如 0050.TW / 2330 / VOO",
-                    key="hp_ev_ticker",
+                    placeholder="如 JNJ / LRCX / VOO" if is_paper else "如 0050.TW / 2330 / VOO",
+                    key=f"{key_prefix}_ev_ticker",
                 )
                 market_opt = r2c2.selectbox(
                     "市場別",
                     options=["自動判斷", "TW", "US"],
-                    index=0,
-                    key="hp_ev_market",
+                    index=2 if is_paper else 0,
+                    key=f"{key_prefix}_ev_market",
                 )
                 shares = r2c3.number_input(
                     "股數 (BUY/SELL 留 0 用金額反推；DIVIDEND 自動計算)",
@@ -294,7 +310,7 @@ def _render_ledger_management_section(events: List[HistoricalLedgerEvent], allow
                     value=0.0,
                     step=1.0,
                     format="%.4f",
-                    key="hp_ev_shares",
+                    key=f"{key_prefix}_ev_shares",
                 )
 
                 r3c1, r3c2, r3c3 = st.columns(3)
@@ -304,7 +320,7 @@ def _render_ledger_management_section(events: List[HistoricalLedgerEvent], allow
                     value=0.0,
                     step=1.0,
                     format="%.4f",
-                    key="hp_ev_price",
+                    key=f"{key_prefix}_ev_price",
                 )
                 cash_amount = r3c2.number_input(
                     "現金 / 含費總投入或實拿金額 (當地幣別)",
@@ -312,7 +328,7 @@ def _render_ledger_management_section(events: List[HistoricalLedgerEvent], allow
                     value=0.0,
                     step=1000.0,
                     format="%.2f",
-                    key="hp_ev_cash",
+                    key=f"{key_prefix}_ev_cash",
                 )
                 fx_rate = r3c3.number_input(
                     "當日對台幣匯率 (USD 填 1.0 自動回溯)",
@@ -320,12 +336,12 @@ def _render_ledger_management_section(events: List[HistoricalLedgerEvent], allow
                     value=1.0,
                     step=0.1,
                     format="%.4f",
-                    key="hp_ev_fx",
+                    key=f"{key_prefix}_ev_fx",
                 )
 
                 r4c1, r4c2, r4c3, r4c4 = st.columns([0.9, 0.9, 1.1, 1.1])
-                fee = r4c1.number_input("手續費 (當地幣別)", min_value=0.0, value=0.0, step=1.0, key="hp_ev_fee")
-                tax = r4c2.number_input("稅負 (當地幣別)", min_value=0.0, value=0.0, step=1.0, key="hp_ev_tax")
+                fee = r4c1.number_input("手續費 (當地幣別)", min_value=0.0, value=0.0, step=1.0, key=f"{key_prefix}_ev_fee")
+                tax = r4c2.number_input("稅負 (當地幣別)", min_value=0.0, value=0.0, step=1.0, key=f"{key_prefix}_ev_tax")
                 existing_custom_tags = sorted(
                     {
                         (ev.strategy_tag or "").strip()
@@ -334,18 +350,19 @@ def _render_ledger_management_section(events: List[HistoricalLedgerEvent], allow
                     }
                 )
                 tag_choices = DEFAULT_STRATEGY_TAGS + existing_custom_tags
+                default_tag_idx = tag_choices.index("主動下鞅策略") if (is_paper and "主動下鞅策略" in tag_choices) else 0
                 strategy_tag_sel = r4c3.selectbox(
                     "🏷️ 策略分組標籤",
                     options=tag_choices,
-                    index=0,
+                    index=default_tag_idx,
                     help="用來區分『核心被動 DCA』與『主動下鞅策略』等不同帳戶策略，日後可在下方一鍵分組對比績效（免刪紀錄）。",
-                    key="hp_ev_strategy_tag",
+                    key=f"{key_prefix}_ev_strategy_tag",
                 )
-                note = r4c4.text_input("備註", placeholder="例如：薪資入金 / 定期買進", key="hp_ev_note")
+                note = r4c4.text_input("備註", placeholder="例如：IBKR Paper 模擬買進" if is_paper else "例如：薪資入金 / 定期買進", key=f"{key_prefix}_ev_note")
 
                 opt_c1, opt_c2 = st.columns(2)
-                auto_fill_mkt = opt_c1.checkbox("單價/匯率留空時自動回溯歷史收盤與匯率", value=True, key="hp_auto_mkt")
-                auto_fill_fee = opt_c2.checkbox("手續費/稅為 0 時自動套用元大證券費率", value=True, key="hp_auto_fee")
+                auto_fill_mkt = opt_c1.checkbox("單價/匯率留空時自動回溯歷史收盤與匯率", value=True, key=f"{key_prefix}_auto_mkt")
+                auto_fill_fee = opt_c2.checkbox("手續費/稅為 0 時自動套用元大證券費率", value=(not is_paper), key=f"{key_prefix}_auto_fee")
 
                 fee_profile_map: Dict[str, BrokerFeeProfile] = {
                     "元大證券・一般電子單 (台股 0.1425%×6折 零股$1/整張$20；美股 0.1% 低消 US$1)": "YUANTA_STANDARD",
@@ -355,24 +372,24 @@ def _render_ledger_management_section(events: List[HistoricalLedgerEvent], allow
                     "預設券商手續費規則",
                     options=list(fee_profile_map.keys()),
                     index=0,
-                    key="hp_fee_profile",
+                    key=f"{key_prefix}_fee_profile",
                 )
                 selected_fee_profile: BrokerFeeProfile = fee_profile_map[fee_profile_label]
 
                 opt_c3, opt_c4 = st.columns(2)
-                round_tw_int = opt_c3.checkbox("金額反推股數時，台股無條件捨去至整數股 (1 股)", value=True, key="hp_round_tw_int")
+                round_tw_int = opt_c3.checkbox("金額反推股數時，台股無條件捨去至整數股 (1 股)", value=True, key=f"{key_prefix}_round_tw_int")
                 auto_deposit = opt_c4.checkbox(
                     "依時序動態補足不足的 DEPOSIT 入金（優先扣除賣出／股息餘額）",
                     value=True,
-                    key="hp_auto_deposit",
+                    key=f"{key_prefix}_auto_deposit",
                 )
                 us_cash_in_twd = st.checkbox(
                     "美股事件若填「金額」為新台幣 (TWD)，自動依當日匯率換算為美金 (USD) 記錄（複委託台幣交割適用）",
                     value=False,
-                    key="hp_us_cash_in_twd",
+                    key=f"{key_prefix}_us_cash_in_twd",
                 )
 
-                submitted = st.form_submit_button("💾 寫入歷史帳本", type="primary", width="stretch")
+                submitted = st.form_submit_button(f"💾 寫入{ledger_label}", type="primary", width="stretch")
                 if submitted:
                     try:
                         resolved_mkt: Optional[MarketType] = (
@@ -396,7 +413,7 @@ def _render_ledger_management_section(events: List[HistoricalLedgerEvent], allow
                         )
                         events = add_ledger_event(
                             new_ev,
-                            ledger_path=DEFAULT_LEDGER_PATH,
+                            ledger_path=ledger_path,
                             allow_margin=allow_margin,
                             auto_fill_price=auto_fill_mkt,
                             auto_fill_fx=auto_fill_mkt,
@@ -406,8 +423,8 @@ def _render_ledger_management_section(events: List[HistoricalLedgerEvent], allow
                             auto_deposit_for_buy=auto_deposit,
                             cash_amount_is_twd=us_cash_in_twd,
                         )
-                        st.session_state["hist_portfolio_report"] = None
-                        st.success(f"已成功寫入歷史事件 `{new_ev.event_id}`（目前共 {len(events)} 筆）。")
+                        st.session_state[report_state_key] = None
+                        st.success(f"已成功寫入{record_label} `{new_ev.event_id}`（目前共 {len(events)} 筆）。")
                     except LedgerValidationError as exc:
                         st.error(str(exc), title="帳務檢核未通過")
                     except Exception as exc:
@@ -419,22 +436,22 @@ def _render_ledger_management_section(events: List[HistoricalLedgerEvent], allow
             st.download_button(
                 "📄 下載標準 CSV 匯入範本",
                 data=get_ledger_csv_template().encode("utf-8-sig"),
-                file_name="historical_ledger_template.csv",
+                file_name=f"{file_stem}_template.csv",
                 mime="text/csv",
                 width="stretch",
-                key="hp_dl_template",
+                key=f"{key_prefix}_dl_template",
             )
             uploaded_csv = st.file_uploader(
-                "上傳歷史帳本 CSV 檔案",
+                f"上傳{ledger_label} CSV 檔案",
                 type=["csv"],
-                key="hp_csv_uploader",
+                key=f"{key_prefix}_csv_uploader",
             )
-            replace_mode = st.checkbox("覆蓋現有帳本（未勾選則合併追加）", value=False, key="hp_csv_replace")
-            csv_auto_fill = st.checkbox("匯入時自動回補缺漏歷史收盤價與匯率", value=True, key="hp_csv_autofill")
-            csv_auto_fee = st.checkbox("匯入時手續費/稅為 0 自動套用元大證券費率", value=True, key="hp_csv_autofee")
-            csv_round_int = st.checkbox("金額反推股數時，台股取整數股 (1 股)", value=True, key="hp_csv_round_int")
-            csv_auto_dep = st.checkbox("CSV 中的 BUY 自動補記同日 DEPOSIT 入金", value=False, key="hp_csv_auto_dep")
-            if st.button("📥 執行 CSV 匯入與帳務檢核", width="stretch", key="hp_csv_import_btn"):
+            replace_mode = st.checkbox("覆蓋現有帳本（未勾選則合併追加）", value=False, key=f"{key_prefix}_csv_replace")
+            csv_auto_fill = st.checkbox("匯入時自動回補缺漏歷史收盤價與匯率", value=True, key=f"{key_prefix}_csv_autofill")
+            csv_auto_fee = st.checkbox("匯入時手續費/稅為 0 自動套用元大證券費率", value=(not is_paper), key=f"{key_prefix}_csv_autofee")
+            csv_round_int = st.checkbox("金額反推股數時，台股取整數股 (1 股)", value=True, key=f"{key_prefix}_csv_round_int")
+            csv_auto_dep = st.checkbox("CSV 中的 BUY 自動補記同日 DEPOSIT 入金", value=False, key=f"{key_prefix}_csv_auto_dep")
+            if st.button("📥 執行 CSV 匯入與帳務檢核", width="stretch", key=f"{key_prefix}_csv_import_btn"):
                 if uploaded_csv is None:
                     st.warning("請先選擇要上傳的 CSV 檔案。")
                 else:
@@ -442,7 +459,7 @@ def _render_ledger_management_section(events: List[HistoricalLedgerEvent], allow
                         csv_str = uploaded_csv.read().decode("utf-8-sig", errors="ignore")
                         events = merge_and_save_csv_import(
                             csv_text=csv_str,
-                            ledger_path=DEFAULT_LEDGER_PATH,
+                            ledger_path=ledger_path,
                             replace_existing=replace_mode,
                             auto_fill_price=csv_auto_fill,
                             auto_fill_fx=csv_auto_fill,
@@ -452,7 +469,7 @@ def _render_ledger_management_section(events: List[HistoricalLedgerEvent], allow
                             auto_deposit_for_buy=csv_auto_dep,
                             allow_margin=allow_margin,
                         )
-                        st.session_state["hist_portfolio_report"] = None
+                        st.session_state[report_state_key] = None
                         st.success(f"CSV 匯入並通過帳務檢核！目前帳本共 {len(events)} 筆紀錄。")
                     except LedgerValidationError as exc:
                         st.error(str(exc), title="CSV 帳務檢核失敗")
@@ -461,12 +478,12 @@ def _render_ledger_management_section(events: List[HistoricalLedgerEvent], allow
 
             if events:
                 st.download_button(
-                    "⬇️ 匯出目前完整歷史帳本 (.csv)",
+                    f"⬇️ 匯出目前完整{ledger_label} (.csv)",
                     data=export_ledger_to_csv(events).encode("utf-8-sig"),
-                    file_name=f"historical_ledger_{date.today().isoformat()}.csv",
+                    file_name=f"{file_stem}_{date.today().isoformat()}.csv",
                     mime="text/csv",
                     width="stretch",
-                    key="hp_dl_current_csv",
+                    key=f"{key_prefix}_dl_current_csv",
                 )
 
         if events:
@@ -491,7 +508,7 @@ def _render_ledger_management_section(events: List[HistoricalLedgerEvent], allow
                 try:
                     events = save_ledger(
                         enriched_display_events,
-                        ledger_path=DEFAULT_LEDGER_PATH,
+                        ledger_path=ledger_path,
                         validate=False,
                     )
                 except Exception:
@@ -499,8 +516,8 @@ def _render_ledger_management_section(events: List[HistoricalLedgerEvent], allow
 
             st.divider()
             hdr_c1, hdr_c2 = st.columns([2.2, 1.0], vertical_alignment="center")
-            hdr_c1.markdown("##### 📋 歷史帳本明細表")
-            select_all_del = hdr_c2.checkbox("☑️ 全選所有紀錄以供刪除", value=False, key="hp_select_all_del")
+            hdr_c1.markdown(f"##### 📋 {ledger_label}明細表")
+            select_all_del = hdr_c2.checkbox("☑️ 全選所有紀錄以供刪除", value=False, key=f"{key_prefix}_select_all_del")
             st.caption("可直接雙擊「策略分組」或「備註」欄位修改後點擊儲存；或勾選左側「刪除」方框多選／全選後刪除。")
 
             all_tag_opts = list(
@@ -549,8 +566,8 @@ def _render_ledger_management_section(events: List[HistoricalLedgerEvent], allow
                     ),
                     "note": st.column_config.TextColumn("備註 (可編輯)", width="medium"),
                 },
-                key=f"hp_ledger_editor_{len(events)}_{select_all_del}",
-                alt="個人真實歷史交易、出入金與領息帳本明細表（支援線上編輯策略分組、備註與多選刪除）",
+                key=f"{key_prefix}_ledger_editor_{len(events)}_{select_all_del}",
+                alt=f"{ledger_label}明細表（支援線上編輯策略分組、備註與多選刪除）",
             )
 
             # Detect modified notes, modified strategy tags, and selected rows for deletion
@@ -582,30 +599,30 @@ def _render_ledger_management_section(events: List[HistoricalLedgerEvent], allow
                 type="primary" if total_meta_changes else "secondary",
                 width="stretch",
                 disabled=(total_meta_changes == 0),
-                key="hp_save_notes_btn",
+                key=f"{key_prefix}_save_notes_btn",
             ):
                 events = update_ledger_notes(
                     note_changes,
-                    ledger_path=DEFAULT_LEDGER_PATH,
+                    ledger_path=ledger_path,
                     tag_updates=tag_changes,
                 )
-                st.session_state["hist_portfolio_report"] = None
-                st.session_state["hist_strategy_comparison"] = None
-                st.success(f"已更新 {total_meta_changes} 筆歷史紀錄的備註／策略分組！")
+                st.session_state[report_state_key] = None
+                st.session_state[comp_state_key] = None
+                st.success(f"已更新 {total_meta_changes} 筆紀錄的備註／策略分組！")
                 st.rerun()
 
             if act_c2.button(
                 "🔄 依時序重算入金與股息股數",
                 width="stretch",
                 help="按真實時間軸重播全部交易：同步更新所有股息紀錄的當時持有股數，並優先扣除先前賣出與股息餘額、動態補足 DEPOSIT。",
-                key="hp_reconcile_dep_btn",
+                key=f"{key_prefix}_reconcile_dep_btn",
             ):
                 try:
                     events = reconcile_and_save_auto_deposits(
-                        ledger_path=DEFAULT_LEDGER_PATH,
+                        ledger_path=ledger_path,
                         allow_margin=allow_margin,
                     )
-                    st.session_state["hist_portfolio_report"] = None
+                    st.session_state[report_state_key] = None
                     st.success("已依時間順序動態重算所有自動入金 (DEPOSIT) 與股息當時持有股數！")
                     st.rerun()
                 except LedgerValidationError as exc:
@@ -615,15 +632,15 @@ def _render_ledger_management_section(events: List[HistoricalLedgerEvent], allow
                 f"🗑️ 刪除已勾選紀錄 ({len(selected_ids)})",
                 width="stretch",
                 disabled=(len(selected_ids) == 0),
-                key="hp_del_btn",
+                key=f"{key_prefix}_del_btn",
             ):
                 try:
                     events = delete_ledger_events(
                         selected_ids,
-                        ledger_path=DEFAULT_LEDGER_PATH,
+                        ledger_path=ledger_path,
                         allow_margin=allow_margin,
                     )
-                    st.session_state["hist_portfolio_report"] = None
+                    st.session_state[report_state_key] = None
                     st.success(f"已驗證並刪除 {len(selected_ids)} 筆紀錄。")
                     st.rerun()
                 except LedgerValidationError as exc:
@@ -632,47 +649,68 @@ def _render_ledger_management_section(events: List[HistoricalLedgerEvent], allow
     return events
 
 
-def render_historical_portfolio_tab() -> None:
-    """Render the standalone '📊 歷史投資績效分析' Streamlit tab."""
-    st.subheader("📊 實際歷史投資績效分析與歸因（Historical Portfolio Analytics & Attribution）")
-    st.caption(
-        "針對使用者已經真實發生過的歷史交易與出入金帳本進行精準歷史結算：嚴格採用未還原收盤價 (Close) "
-        "搭配移動平均成本法、基金淨值法 TWR 與 scipy brentq XIRR 雙軌歸因（非虛擬模擬工具）。"
-    )
+def _render_portfolio_workspace(
+    ledger_path: Path,
+    key_prefix: str,
+    state_prefix: str,
+    is_paper: bool = False,
+) -> None:
+    """Render a self-contained historical portfolio analytics workspace for either Real or Paper ledger."""
+    report_state_key = f"{state_prefix}_portfolio_report"
+    holdings_state_key = f"{state_prefix}_holdings_quant"
+    comp_state_key = f"{state_prefix}_strategy_comparison"
+    scope_state_key = f"{state_prefix}_active_scope_label"
+    export_stem = "paper_portfolio_report" if is_paper else "historical_portfolio_report"
 
-    if "hist_portfolio_report" not in st.session_state:
-        st.session_state["hist_portfolio_report"] = None
-    if "hist_holdings_quant" not in st.session_state:
-        st.session_state["hist_holdings_quant"] = None
-    if "hist_strategy_comparison" not in st.session_state:
-        st.session_state["hist_strategy_comparison"] = None
-    if "hist_active_scope_label" not in st.session_state:
-        st.session_state["hist_active_scope_label"] = "全部合併 (整體資產)"
+    if report_state_key not in st.session_state:
+        st.session_state[report_state_key] = None
+    if holdings_state_key not in st.session_state:
+        st.session_state[holdings_state_key] = None
+    if comp_state_key not in st.session_state:
+        st.session_state[comp_state_key] = None
+    if scope_state_key not in st.session_state:
+        st.session_state[scope_state_key] = "全部合併 (整體資產)"
+
+    if is_paper:
+        st.info(
+            "此子分頁讀取獨立的模擬交易帳本 `data/paper_ledger.json`，與您的真實歷史帳本 "
+            "`data/historical_ledger.json` 完全隔離、互不干擾。系統採用完全相同的 TWR、XIRR、MDD "
+            "與行為歸因引擎進行結算；可透過排程腳本 `scripts/ibkr_paper_rebalance.py` 自動同步 IBKR Paper "
+            "成交紀錄，亦可在此手動新增／匯入模擬交易紀錄。",
+            title="🧪 IBKR 模擬交易投資績效追蹤（Paper Trading）",
+        )
 
     with st.container(border=True):
         c1, c2, c3, c4 = st.columns([1.2, 1.0, 1.0, 1.1], vertical_alignment="bottom")
         bm_preset = c1.selectbox(
             "同期對照大盤基準",
             options=["VOO", "SPY", "0050.TW", "自訂代號"],
-            index=0,
-            key="hp_bm_preset",
+            index=1 if is_paper else 0,
+            key=f"{key_prefix}_bm_preset",
         )
         if bm_preset == "自訂代號":
-            benchmark_ticker = c2.text_input("自訂基準代號", value="QQQ", key="hp_bm_custom").strip().upper()
+            benchmark_ticker = c2.text_input("自訂基準代號", value="QQQ", key=f"{key_prefix}_bm_custom").strip().upper()
         else:
             benchmark_ticker = bm_preset
-            c2.text_input("已選基準代號", value=bm_preset, disabled=True, key="hp_bm_readonly")
+            c2.text_input("已選基準代號", value=bm_preset, disabled=True, key=f"{key_prefix}_bm_readonly")
 
-        as_of_dt = c3.date_input("歷史結算截止日", value=date.today(), key="hp_as_of_date")
-        allow_margin = c4.toggle("允許帳面負現金 (融資)", value=False, key="hp_allow_margin")
+        as_of_dt = c3.date_input("歷史結算截止日", value=date.today(), key=f"{key_prefix}_as_of_date")
+        allow_margin = c4.toggle("允許帳面負現金 (融資)", value=False, key=f"{key_prefix}_allow_margin")
 
     try:
-        events = load_ledger(ledger_path=DEFAULT_LEDGER_PATH)
+        events = load_ledger(ledger_path=ledger_path)
     except Exception as exc:
-        st.error(f"讀取歷史帳本失敗：{exc}", title="帳本讀取錯誤")
+        st.error(f"讀取帳本失敗：{exc}", title="帳本讀取錯誤")
         events = []
 
-    events = _render_ledger_management_section(events, allow_margin=allow_margin)
+    events = _render_ledger_management_section(
+        events,
+        allow_margin=allow_margin,
+        ledger_path=ledger_path,
+        key_prefix=key_prefix,
+        state_prefix=state_prefix,
+        is_paper=is_paper,
+    )
 
     # Strategy bucket filter bar (analyze All merged OR any isolated strategy tag without deleting records!)
     present_tags = list(
@@ -687,21 +725,22 @@ def render_historical_portfolio_tab() -> None:
         options=scope_options,
         index=0,
         help="可選擇只針對『核心被動 DCA』或『主動下鞅策略』單獨計算 TWR / XIRR / MDD；選『全部合併』時若帳本內有 2 組以上分組，會自動額外列出各分組實盤績效對決表！",
-        key="hp_strategy_scope_sel",
+        key=f"{key_prefix}_strategy_scope_sel",
     )
+    run_btn_label = "🧪 執行模擬交易績效結算與歸因" if is_paper else "📊 執行實際歷史績效結算與歸因"
     run_btn = sc_col2.button(
-        "📊 執行實際歷史績效結算與歸因",
+        run_btn_label,
         type="primary",
         width="stretch",
         disabled=(len(events) == 0),
-        key="hp_run_analysis_btn",
+        key=f"{key_prefix}_run_analysis_btn",
     )
 
     if run_btn:
         if not events:
-            st.warning("請先登錄或匯入至少一筆真實歷史紀錄。")
+            st.warning("請先登錄或匯入至少一筆交易紀錄。")
         else:
-            with st.spinner("正在回溯歷史交易日未還原收盤價、USDTWD 匯率並重播歷史帳本..."):
+            with st.spinner("正在回溯歷史交易日未還原收盤價、USDTWD 匯率並重播帳本..."):
                 try:
                     tag_arg = "ALL" if selected_scope == "全部合併 (整體資產)" else selected_scope
                     scoped_events = filter_events_by_strategy_tag(
@@ -710,19 +749,19 @@ def render_historical_portfolio_tab() -> None:
                         allow_margin=allow_margin,
                     )
                     if not scoped_events:
-                        st.warning(f"策略分組「{selected_scope}」目前沒有任何歷史交易紀錄。")
+                        st.warning(f"策略分組「{selected_scope}」目前沒有任何交易紀錄。")
                     else:
                         known_names = {ev.ticker: ev.name for ev in scoped_events if ev.ticker and ev.name}
                         report = analyze_historical_portfolio(
                             events=scoped_events,
-                            benchmark_ticker=benchmark_ticker or "VOO",
+                            benchmark_ticker=benchmark_ticker or ("SPY" if is_paper else "VOO"),
                             as_of_date=as_of_dt.isoformat(),
                             asset_names=known_names,
                             allow_margin=allow_margin,
                         )
-                        st.session_state["hist_portfolio_report"] = report
-                        st.session_state["hist_active_scope_label"] = selected_scope
-                        st.session_state["hist_holdings_quant"] = None
+                        st.session_state[report_state_key] = report
+                        st.session_state[scope_state_key] = selected_scope
+                        st.session_state[holdings_state_key] = None
 
                         # When analyzing ALL merged and >=2 distinct strategy tags exist, build side-by-side comparison!
                         comp_rows: List[Dict[str, object]] = []
@@ -735,7 +774,7 @@ def render_historical_portfolio_tab() -> None:
                                     sub_names = {ev.ticker: ev.name for ev in sub_evs if ev.ticker and ev.name}
                                     sub_rep = analyze_historical_portfolio(
                                         events=sub_evs,
-                                        benchmark_ticker=benchmark_ticker or "VOO",
+                                        benchmark_ticker=benchmark_ticker or ("SPY" if is_paper else "VOO"),
                                         as_of_date=as_of_dt.isoformat(),
                                         asset_names=sub_names,
                                         allow_margin=allow_margin,
@@ -756,29 +795,29 @@ def render_historical_portfolio_tab() -> None:
                                     )
                                 except Exception:
                                     continue
-                        st.session_state["hist_strategy_comparison"] = comp_rows if len(comp_rows) >= 2 else None
+                        st.session_state[comp_state_key] = comp_rows if len(comp_rows) >= 2 else None
                         st.success(
-                            f"歷史績效結算完成（範圍：{selected_scope}）！結算區間 `{report.first_event_date}` ～ `{report.as_of_date}`"
+                            f"績效結算完成（範圍：{selected_scope}）！結算區間 `{report.first_event_date}` ～ `{report.as_of_date}`"
                             f"（共 {report.total_days} 天）。"
                         )
                 except LedgerValidationError as exc:
-                    st.error(str(exc), title="歷史帳本檢核失敗")
+                    st.error(str(exc), title="帳本檢核失敗")
                 except Exception as exc:
-                    st.error(f"歷史結算過程發生錯誤：{exc}", title="結算失敗")
+                    st.error(f"結算過程發生錯誤：{exc}", title="結算失敗")
 
-    report: Optional[HistoricalPortfolioReport] = st.session_state.get("hist_portfolio_report")
+    report: Optional[HistoricalPortfolioReport] = st.session_state.get(report_state_key)
     if report is None:
-        st.info("👆 請先在上方登錄或匯入真實歷史交易紀錄，再點擊 **「📊 執行實際歷史績效結算與歸因」**。")
+        st.info(f"👆 請先在上方登錄、匯入或同步交易紀錄，再點擊 **「{run_btn_label}」**。")
         return
 
-    active_scope_lbl = st.session_state.get("hist_active_scope_label", "全部合併 (整體資產)")
+    active_scope_lbl = st.session_state.get(scope_state_key, "全部合併 (整體資產)")
     if active_scope_lbl != "全部合併 (整體資產)":
         st.info(f"🏷️ 目前僅顯示策略分組 **`{active_scope_lbl}`** 之獨立績效結算（原始帳本完全保留未異動）。")
 
-    comp_rows_saved = st.session_state.get("hist_strategy_comparison")
+    comp_rows_saved = st.session_state.get(comp_state_key)
     if comp_rows_saved:
         with st.container(border=True):
-            st.markdown("##### ⚖️ 各策略分組實盤績效一覽對決（核心被動 vs. 主動下鞅）")
+            st.markdown("##### ⚖️ 各策略分組績效一覽對決（核心被動 vs. 主動下鞅）")
             df_comp = pd.DataFrame(comp_rows_saved)
             st.dataframe(
                 df_comp.style.format(
@@ -795,7 +834,7 @@ def render_historical_portfolio_tab() -> None:
                 ),
                 width="stretch",
                 hide_index=True,
-                alt="各策略分組實盤績效對決比較表",
+                alt="各策略分組績效對決比較表",
             )
 
     # 0. Split / Reverse-Split Mismatch Detection Banner & One-Click Alignment
@@ -834,18 +873,18 @@ def render_historical_portfolio_tab() -> None:
                 "🔧 一鍵對齊拆／併股口徑並重新結算（總投入成本不變）",
                 type="primary",
                 width="stretch",
-                key="hp_apply_split_align_btn",
+                key=f"{key_prefix}_apply_split_align_btn",
             ):
                 try:
                     aligned_events = apply_split_alignment(
                         report.split_mismatch_alerts,
-                        ledger_path=DEFAULT_LEDGER_PATH,
+                        ledger_path=ledger_path,
                         allow_margin=allow_margin,
                     )
                     known_names = {ev.ticker: ev.name for ev in aligned_events if ev.ticker and ev.name}
-                    st.session_state["hist_portfolio_report"] = analyze_historical_portfolio(
+                    st.session_state[report_state_key] = analyze_historical_portfolio(
                         events=aligned_events,
-                        benchmark_ticker=benchmark_ticker or "VOO",
+                        benchmark_ticker=benchmark_ticker or ("SPY" if is_paper else "VOO"),
                         as_of_date=as_of_dt.isoformat(),
                         asset_names=known_names,
                         allow_margin=allow_margin,
@@ -920,7 +959,7 @@ def render_historical_portfolio_tab() -> None:
     p3.metric("累積實領股息與退稅收益 (TWD)", f"NT${report.total_dividends_twd:+,.0f}", border=True)
     p4.metric("累積交易稅費摩擦 (TWD)", f"NT${report.total_fees_and_taxes_twd:,.0f}", border=True)
 
-    render_historical_portfolio_guide(key_prefix="tab3_hp_guide")
+    render_historical_portfolio_guide(key_prefix=f"tab3_{key_prefix}_guide")
 
     # 4. Interactive Charts
     ch_left, ch_right = st.columns(2)
@@ -928,7 +967,7 @@ def render_historical_portfolio_tab() -> None:
         st.plotly_chart(
             _build_nav_comparison_fig(report),
             width="stretch",
-            alt=f"個人投資組合歷史 TWR 單位淨值與 {report.benchmark_ticker} 基準指數對照走勢",
+            alt=f"投資組合歷史 TWR 單位淨值與 {report.benchmark_ticker} 基準指數對照走勢",
         )
     with ch_right:
         st.plotly_chart(
@@ -1029,13 +1068,13 @@ def render_historical_portfolio_tab() -> None:
         f"🔍 一鍵檢視現有 {active_count} 檔持股之統計漂移與大盤體制狀態",
         disabled=(active_count == 0),
         width="stretch",
-        key="hp_check_holdings_quant_btn",
+        key=f"{key_prefix}_check_holdings_quant_btn",
     ):
         with st.spinner("正在將現有持倉送入 v2.0 雙軌下鞅量化引擎與大盤體制濾網..."):
             q_res, reg_map, q_errs = _run_holdings_submartingale_check(report)
-            st.session_state["hist_holdings_quant"] = (q_res, reg_map, q_errs)
+            st.session_state[holdings_state_key] = (q_res, reg_map, q_errs)
 
-    holdings_check = st.session_state.get("hist_holdings_quant")
+    holdings_check = st.session_state.get(holdings_state_key)
     if holdings_check is not None:
         q_res, reg_map, q_errs = holdings_check
         for err in q_errs:
@@ -1076,7 +1115,7 @@ def render_historical_portfolio_tab() -> None:
 
         render_live_screening_guide(
             title="📖 如何解讀既有持股之大盤體制、7 道量化濾網與因子公式？（點擊展開）",
-            key_prefix="tab3_holdings_quant_guide",
+            key_prefix=f"tab3_{key_prefix}_holdings_quant_guide",
         )
 
     # 8. FR-H06: Export Markdown & JSON Reports
@@ -1084,18 +1123,48 @@ def render_historical_portfolio_tab() -> None:
     md_report = generate_historical_portfolio_markdown_report(report)
     exp_c1, exp_c2 = st.columns(2)
     exp_c1.download_button(
-        "📥 下載完整歷史績效結算報告 (.md)",
+        "📥 下載完整績效結算報告 (.md)",
         data=md_report.encode("utf-8"),
-        file_name=f"historical_portfolio_report_{report.as_of_date}.md",
+        file_name=f"{export_stem}_{report.as_of_date}.md",
         mime="text/markdown",
         width="stretch",
-        key="hp_dl_md_report",
+        key=f"{key_prefix}_dl_md_report",
     )
     exp_c2.download_button(
-        "📥 下載完整歷史績效結算數據 (.json)",
+        "📥 下載完整績效結算數據 (.json)",
         data=report.model_dump_json(indent=2).encode("utf-8"),
-        file_name=f"historical_portfolio_report_{report.as_of_date}.json",
+        file_name=f"{export_stem}_{report.as_of_date}.json",
         mime="application/json",
         width="stretch",
-        key="hp_dl_json_report",
+        key=f"{key_prefix}_dl_json_report",
     )
+
+
+def render_historical_portfolio_tab() -> None:
+    """Render the standalone '📊 歷史投資績效分析' Streamlit tab with Real & Paper sub-tabs."""
+    st.subheader("📊 歷史投資績效分析與歸因（Historical Portfolio Analytics & Attribution）")
+    st.caption(
+        "針對真實交易帳本與 IBKR 模擬交易帳本分別進行精準歷史結算：嚴格採用未還原收盤價 (Close) "
+        "搭配移動平均成本法、基金淨值法 TWR 與 scipy brentq XIRR 雙軌歸因，兩份帳本完全獨立互不干擾。"
+    )
+
+    sub_real, sub_paper = st.tabs(
+        [
+            "💼 真實歷史投資績效",
+            "🧪 模擬交易投資績效（Paper Trading）",
+        ]
+    )
+    with sub_real:
+        _render_portfolio_workspace(
+            ledger_path=DEFAULT_LEDGER_PATH,
+            key_prefix="hp",
+            state_prefix="hist",
+            is_paper=False,
+        )
+    with sub_paper:
+        _render_portfolio_workspace(
+            ledger_path=PAPER_LEDGER_PATH,
+            key_prefix="paper_hp",
+            state_prefix="paper_hist",
+            is_paper=True,
+        )
