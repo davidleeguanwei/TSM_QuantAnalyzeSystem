@@ -206,6 +206,25 @@ def test_idle_capital_allocation_vol_target_and_full_invest() -> None:
     assert p_full.rows[0].allocated_amount == 625.0
     assert p_full.rows[1].allocated_amount == 375.0
 
+    # Mode 3: SIDEWAYS regime (risk_multiplier=0.5) caps single 0.916 weight at 50%
+    tw_q = [
+        SimpleNamespace(
+            ticker="2412.TW",
+            is_statistically_submartingale=True,
+            target_vol_weight=0.916,
+            quant_score=79.7,
+            ewma_volatility=0.164,
+            annualized_volatility=0.164,
+        )
+    ]
+    p_sideways = compute_idle_capital_allocation(
+        tw_q, total_capital=100_000.0, market="TW", mode="vol_target", price_map={"2412.TW": 170.0}, risk_multiplier=0.5
+    )
+    assert p_sideways.total_allocated_amount == 50_000.0
+    assert p_sideways.remaining_cash == 50_000.0
+    assert p_sideways.rows[0].applied_weight == 0.5
+
+
 
 def test_deflated_sharpe_ratio_penalizes_trials_and_fat_tails() -> None:
     # Higher n_trials must raise hurdle_sharpe_ann and lower DSR probability

@@ -358,6 +358,7 @@ def _render_idle_capital_allocator(
                     price_map[q.ticker] = float(b.prices[-1].close)
                     break
 
+        budget_cap = regime_state.risk_multiplier if regime_state is not None else 1.0
         plan = compute_idle_capital_allocation(
             quant_results=quant_results,
             total_capital=idle_cap,
@@ -365,6 +366,7 @@ def _render_idle_capital_allocator(
             mode=eff_mode,
             name_map=name_map,
             price_map=price_map,
+            risk_multiplier=budget_cap,
         )
 
         if not plan.rows:

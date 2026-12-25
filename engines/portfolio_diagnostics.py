@@ -774,12 +774,18 @@ def compute_idle_capital_allocation(
     mode: str = "vol_target",
     name_map: Optional[Dict[str, str]] = None,
     price_map: Optional[Dict[str, float]] = None,
+    risk_multiplier: float = 1.0,
 ) -> CapitalAllocationPlan:
-    """Compute exact per-ticker dollar & share allocation from passed QuantCheckResults."""
+    """Compute exact per-ticker dollar & share allocation from passed QuantCheckResults.
+
+    In ``vol_target`` mode, strictly honors ``risk_multiplier`` (BULL=1.0, SIDEWAYS=0.5, BEAR=0.0)
+    so it stays 100% consistent with ``tranche_ui.py`` and ``regime_filter.py``.
+    """
     cap = max(0.0, float(total_capital))
     curr = "NT$" if market == "TW" else "US$"
     names = name_map or {}
     prices = price_map or {}
+    budget_cap = max(0.0, min(1.0, float(risk_multiplier)))
 
     passed = [
         q
@@ -790,7 +796,12 @@ def compute_idle_capital_allocation(
     passed.sort(key=lambda q: float(getattr(q, "target_vol_weight", 0.0) or 0.0), reverse=True)
 
     raw_sum = sum(float(getattr(q, "target_vol_weight", 0.0) or 0.0) for q in passed)
-    scale = (1.0 / raw_sum) if (mode == "full_invest" and raw_sum > 1e-9) else 1.0
+    if mode == "full_invest" and raw_sum > 1e-9:
+        scale = 1.0 / raw_sum
+    elif raw_sum > budget_cap and raw_sum > 1e-9:
+        scale = budget_cap / raw_sum
+    else:
+        scale = 1.0
 
     rows: List[CapitalAllocationRow] = []
     total_alloc_amt = 0.0
