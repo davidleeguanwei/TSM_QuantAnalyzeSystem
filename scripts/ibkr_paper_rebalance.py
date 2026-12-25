@@ -838,6 +838,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         f"\n✅ 執行完成！已同步寫入模擬帳本 `{PAPER_LEDGER_PATH.name}`（共 {len(ledger_events)} 筆紀錄），"
         f"剩餘現金 US${updated.settled_cash_usd:,.2f}，目前持倉 {len(updated.positions)} 檔。"
     )
+    from services.watchlist_sync import LAST_SYNC_STATUS
+
+    sync_info = LAST_SYNC_STATUS.get("data/paper_ledger.json")
+    if sync_info and sync_info.get("ok"):
+        print(f"☁️ 已自動同步至 GitHub → streamlit.app（{sync_info.get('synced_at')}）")
+    elif sync_info and sync_info.get("error"):
+        print(f"⚠️ 本機已存檔，但 GitHub 雲端同步失敗：{sync_info.get('error')}")
+    else:
+        print("💾 僅儲存於本機（未偵測到 GITHUB_TOKEN，略過雲端自動同步）。")
     return 0
 
 

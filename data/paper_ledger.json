@@ -1,0 +1,19 @@
+[
+  {
+    "event_id": "ev-ff28e028",
+    "date": "2026-12-25",
+    "event_type": "DEPOSIT",
+    "ticker": null,
+    "name": null,
+    "market": null,
+    "shares": 0.0,
+    "price": 0.0,
+    "cash_amount": 1515.66,
+    "fee": 0.0,
+    "tax": 0.0,
+    "currency": "USD",
+    "fx_rate_to_twd": 32.989,
+    "note": "IBKR Paper 每月發薪日預算入金（NT$50,000 @ 32.9890）",
+    "strategy_tag": "主動下鞅策略"
+  }
+]

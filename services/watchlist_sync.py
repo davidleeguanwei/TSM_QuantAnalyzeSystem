@@ -28,13 +28,33 @@ REPO_WATCHLIST_REL_PATH = "configs/daily_watchlist.txt"
 LAST_SYNC_STATUS: Dict[str, Dict[str, Any]] = {}
 
 
+def _read_key_from_dotenv(key_name: str, dotenv_path: Path = BASE_DIR / ".env") -> str:
+    """Safely read a single key from local `.env` without modifying process environment."""
+    if not dotenv_path.exists():
+        return ""
+    try:
+        for raw_line in dotenv_path.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            if k.strip() == key_name:
+                return v.strip().strip('"').strip("'")
+    except Exception:
+        return ""
+    return ""
+
+
 def resolve_github_token(explicit_token: Optional[str] = None) -> str:
-    """Resolve GITHUB_TOKEN from explicit arg, env var, or Streamlit secrets (safe outside Streamlit)."""
+    """Resolve GITHUB_TOKEN from explicit arg, env var, local `.env`, or Streamlit secrets."""
     if explicit_token is not None:
         return explicit_token.strip()
     env_tok = os.getenv("GITHUB_TOKEN", "").strip()
     if env_tok:
         return env_tok
+    dotenv_tok = _read_key_from_dotenv("GITHUB_TOKEN")
+    if dotenv_tok:
+        return dotenv_tok
     try:
         import streamlit as st
 
