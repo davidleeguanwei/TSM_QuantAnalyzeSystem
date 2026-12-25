@@ -15,6 +15,7 @@ from scripts.ibkr_paper_rebalance import (
     PaperRebalanceState,
     _record_plan_execution_to_ledger_and_state,
     assert_paper_account_safe,
+    attach_ai_shadow_notes_to_plan,
     build_paper_rebalance_plan,
     check_watchlist_health_and_rotation,
 )
@@ -238,3 +239,18 @@ def test_next_period_rollover_vs_exit_and_profit_compounding():
     # Total equity should include:
     # JNJ MV (2*220=440) + prior cash (500) + LRCX compounded proceeds (5*140=700) + fresh deposit (1562.50) = 3202.50
     assert abs(plan_feb.total_equity_usd - 3202.50) < 0.1
+
+    # AI Shadow Mode must append verdict tags onto BUY_NEW & HOLD_ROLLOVER WITHOUT blocking or changing actions
+    attach_ai_shadow_notes_to_plan(
+        plan_feb,
+        {
+            "MU": "[AI影子: BROKEN (22分) ⚠️紅燈警示(僅記錄不擋單)]",
+            "JNJ": "[AI影子: STRONG (85分)]",
+        },
+    )
+    orders_by_t = {o.ticker: o for o in plan_feb.orders}
+    assert orders_by_t["MU"].action == "BUY_NEW"
+    assert "[AI影子: BROKEN (22分)" in orders_by_t["MU"].reason
+    assert orders_by_t["JNJ"].action == "HOLD_ROLLOVER"
+    assert "[AI影子: STRONG (85分)]" in orders_by_t["JNJ"].reason
+    assert "[AI影子:" not in orders_by_t["LRCX"].reason

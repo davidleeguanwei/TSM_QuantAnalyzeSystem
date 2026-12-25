@@ -698,6 +698,80 @@ def execute_orders_on_ibkr_paper(
         ib.disconnect()
 
 
+def attach_ai_shadow_notes_to_plan(
+    plan: RebalancePlan,
+    shadow_notes: Dict[str, str],
+) -> RebalancePlan:
+    """Attach AI Shadow Mode verdicts onto BUY_NEW / HOLD_ROLLOVER order reasons WITHOUT altering orders."""
+    if not shadow_notes:
+        return plan
+    for order in plan.orders:
+        if order.action in ("BUY_NEW", "HOLD_ROLLOVER"):
+            tag = shadow_notes.get(order.ticker.upper())
+            if tag:
+                order.reason = f"{order.reason}｜{tag}"
+    return plan
+
+
+def run_ai_shadow_checks(
+    plan: RebalancePlan,
+    quant_results: Sequence[QuantCheckResult],
+    run_date: date,
+) -> Dict[str, str]:
+    """Run AI BROKEN/verdict shadow check ONLY on BUY_NEW & HOLD_ROLLOVER targets (<10 Tavily calls/mo).
+
+    Strictly read-only Shadow Mode: never blocks orders and gracefully degrades on API errors.
+    """
+    targets = sorted(
+        {o.ticker.upper() for o in plan.orders if o.action in ("BUY_NEW", "HOLD_ROLLOVER")}
+    )
+    if not targets:
+        return {}
+
+    import asyncio
+    from engines.ai_evaluator import evaluate_and_build_report, is_fallback_evaluation
+    from services.fundamental_fetcher import fetch_point_in_time_fundamentals
+
+    q_by_sym = {q.ticker.upper(): q for q in quant_results}
+    shadow_notes: Dict[str, str] = {}
+
+    async def _eval_all() -> None:
+        for sym in targets:
+            q = q_by_sym.get(sym)
+            if q is None:
+                continue
+            try:
+                bundle = fetch_us_stock(ticker=sym, lookback_days=365, fetch_news=True, use_cache=False)
+                try:
+                    pit_fund = fetch_point_in_time_fundamentals(
+                        ticker=sym,
+                        market="US",
+                        t0_date=run_date.isoformat(),
+                        prices_df=None,
+                        price_points=bundle.prices,
+                    )
+                    bundle = bundle.model_copy(update={"fundamentals": pit_fund})
+                except Exception:
+                    pass
+                report = await evaluate_and_build_report(bundle=bundle, quant=q)
+                ev = report.ai_eval
+                if is_fallback_evaluation(ev):
+                    shadow_notes[sym] = "[AI影子: 服務暫無回應]"
+                else:
+                    sc = float(ev.ai_drift_score) if ev.ai_drift_score is not None else float(ev.drift_continuation_score) * 10.0
+                    flag = " ⚠️紅燈警示(僅記錄不擋單)" if ev.submartingale_verdict == "BROKEN" else ""
+                    short_sum = (ev.reasoning_summary or "").replace("\n", " ").strip()[:60]
+                    shadow_notes[sym] = f"[AI影子: {ev.submartingale_verdict} ({sc:.0f}分){flag}｜{short_sum}]"
+            except Exception as exc:
+                shadow_notes[sym] = f"[AI影子: 略過({type(exc).__name__})]"
+
+    try:
+        asyncio.run(_eval_all())
+    except Exception:
+        pass
+    return shadow_notes
+
+
 def fetch_live_market_inputs(
     tickers: Sequence[str],
     run_date: date,
@@ -765,6 +839,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--min-score", type=float, default=60.0, help="量化分數門檻（預設 60.0）")
     parser.add_argument("--max-weight", type=float, default=0.25, help="單檔權重上限（預設 0.25 = 25%%）")
     parser.add_argument("--no-compound", action="store_true", help="停用獲利複利滾入下期（預設啟用複利）")
+    parser.add_argument("--no-ai-shadow", action="store_true", help="停用 AI 影子模式記錄（預設於進場／續抱時記錄 AI BROKEN 判定但不擋單）")
     parser.add_argument("--as-of", default=None, help="指定執行日期 YYYY-MM-DD（預設今天）")
     args = parser.parse_args(argv)
 
@@ -800,6 +875,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         compound_profits=(not args.no_compound),
         watchlist_review_action_override=wl_action_preview,
     )
+
+    # Method B: AI Shadow Mode (records AI BROKEN/verdict ONLY for BUY_NEW / HOLD_ROLLOVER without blocking orders)
+    if (args.execute or args.simulate_fills) and not args.no_ai_shadow:
+        shadow_notes = run_ai_shadow_checks(plan=plan, quant_results=quant_results, run_date=run_dt)
+        if shadow_notes:
+            attach_ai_shadow_notes_to_plan(plan, shadow_notes)
+            plan.notes.append(f"AI 影子模式已審查 {len(shadow_notes)} 檔進場／續抱標的（僅記錄判定於日誌與帳本，暫不擋單）。")
 
     mode_label = "EXECUTE (IBKR Paper)" if args.execute else ("SIMULATE-FILLS (Local)" if args.simulate_fills else "DRY-RUN (僅預覽)")
     _print_plan_summary(plan, mode_label=mode_label)
