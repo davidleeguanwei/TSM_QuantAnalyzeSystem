@@ -26,6 +26,7 @@ from engines.backtester import (
     compute_checkpoint_portfolio_analytics,
     run_backtest,
 )
+from engines.top100_discovery import load_latest_discovery_report
 from models.schemas import (
     FinalStockReport,
     NewsAuditItem,
@@ -76,14 +77,47 @@ CONTENT_TYPE_LABELS = {
 }
 
 
+def _get_top100_best_tickers(market_code: str) -> tuple[List[str], str]:
+    """Return (#1 best portfolio tickers, generated_at) from latest Top-100 discovery report."""
+    report = load_latest_discovery_report()
+    if not isinstance(report, dict):
+        return [], ""
+    gen_at = str(report.get("generated_at", "")).strip()
+    m_data = report.get("markets", {}).get(market_code, {})
+    pools = m_data.get("top_portfolios", []) if isinstance(m_data, dict) else []
+    if not pools:
+        return [], gen_at
+    best = pools[0]
+    raw_tickers = best.get("tickers") or []
+    if raw_tickers:
+        return [str(t).strip() for t in raw_tickers if str(t).strip()], gen_at
+    label = str(best.get("tickers_label", "")).strip()
+    if label:
+        return [t.strip() for t in label.split(",") if t.strip()], gen_at
+    return [], gen_at
+
+
 def _load_default_watchlist_str(market_choice: str) -> str:
-    if market_choice == "TW" and TW_WATCHLIST_PATH.exists():
-        return ", ".join(load_watchlist_file(TW_WATCHLIST_PATH))
-    if market_choice == "US" and US_WATCHLIST_PATH.exists():
-        return ", ".join(load_watchlist_file(US_WATCHLIST_PATH))
-    tw = load_watchlist_file(TW_WATCHLIST_PATH) if TW_WATCHLIST_PATH.exists() else []
-    us = load_watchlist_file(US_WATCHLIST_PATH) if US_WATCHLIST_PATH.exists() else []
-    return ", ".join(tw[:5] + us[:5])
+    if market_choice == "TW":
+        best_tw, _ = _get_top100_best_tickers("TW")
+        if best_tw:
+            return ", ".join(best_tw)
+        if TW_WATCHLIST_PATH.exists():
+            return ", ".join(load_watchlist_file(TW_WATCHLIST_PATH))
+        return ""
+    if market_choice == "US":
+        best_us, _ = _get_top100_best_tickers("US")
+        if best_us:
+            return ", ".join(best_us)
+        if US_WATCHLIST_PATH.exists():
+            return ", ".join(load_watchlist_file(US_WATCHLIST_PATH))
+        return ""
+    # Dual-market (ALL): combine latest Top-100 #1 TW + #1 US best portfolios
+    best_tw, _ = _get_top100_best_tickers("TW")
+    best_us, _ = _get_top100_best_tickers("US")
+    tw = best_tw if best_tw else (load_watchlist_file(TW_WATCHLIST_PATH)[:5] if TW_WATCHLIST_PATH.exists() else [])
+    us = best_us if best_us else (load_watchlist_file(US_WATCHLIST_PATH)[:5] if US_WATCHLIST_PATH.exists() else [])
+    return ", ".join(list(dict.fromkeys(tw + us)))
 
 
 def _find_cached_bundle_for_ticker(ticker: str) -> Optional[StockRawBundle]:
@@ -1608,6 +1642,9 @@ def main() -> None:
                     height=115,
                     key=f"live_watchlist_{market_code}",
                 )
+                _, _gen_at = _get_top100_best_tickers("US" if market_code == "US" else "TW")
+                if _gen_at:
+                    st.caption(f"📌 預設已自動套用最新百大權值股探勘第 1 名組合（報表更新：`{_gen_at}`）")
             with wl_c2:
                 uploaded = st.file_uploader(
                     "或匯入自訂名單 (.txt / .csv)",
