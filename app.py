@@ -2048,6 +2048,14 @@ div[data-testid="stMainBlockContainer"] {
     h2, h3 {
         font-size: 1.15rem !important;
     }
+    /* Prevent long st.metric values (e.g. SIDEWAYS (盤整警戒)) from truncating on narrow phones */
+    div[data-testid="stMetricValue"],
+    div[data-testid="stMetricValue"] > div {
+        font-size: 1.55rem !important;
+        white-space: normal !important;
+        overflow: visible !important;
+        text-overflow: clip !important;
+    }
     /* Stack multi-column blocks cleanly on mobile */
     div[data-testid="stHorizontalBlock"] {
         flex-wrap: wrap !important;
