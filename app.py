@@ -1051,7 +1051,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
             "過早期易因抓不到新聞而自動觸發「⚪ 無新聞（中性維持）」。"
         )
 
-        sub_c1, sub_c2 = st.columns(2)
+        sub_c1, sub_c2, sub_c3 = st.columns(3)
         with sub_c1:
             holding_days = st.number_input(
                 "樣本外持有交易日數 (H)",
@@ -1071,6 +1071,19 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                 step=5.0,
                 help="實證地板線預設 60 分：僅濾除過 7 大關但分數偏低的擦邊球（<60 分），避免設 70/80 分錯殺大量高潛力贏家。",
                 key="bt_quant_threshold",
+            )
+        with sub_c3:
+            bt_max_single_pct = st.number_input(
+                "單檔權重上限 (%)",
+                min_value=5,
+                max_value=100,
+                value=25,
+                step=5,
+                help=(
+                    "僅套用於下方「🛡️ 實戰風控加權」與「期內每日分批（解法二）」之淨值、夏普、MDD 與真實資金動態曝險圖"
+                    "（即時重算、免重跑回測）；「⚖️ 滿倉等權重」口徑固定以 100% 等權計算報酬，不受此上限影響。"
+                ),
+                key="bt_max_single_weight_pct",
             )
 
         c_bt_g1, c_bt_g2 = st.columns([2.2, 0.8], vertical_alignment="bottom")
@@ -1285,8 +1298,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
 
         # 3.5 Multi-Checkpoint Cumulative Equity, Dynamic Exposure & Walk-Forward-Style Risk Table
         st.subheader("📈 多策略累積淨值曲線、標的入選比例與進階風控分析（以全市場樣本為基準）")
-        ctrl_m1, ctrl_m2 = st.columns([2.2, 0.9], vertical_alignment="bottom")
-        bt_sizing_mode = ctrl_m1.segmented_control(
+        bt_sizing_mode = st.segmented_control(
             "投資組合倉位計算口徑（即時切換、免重跑回測）",
             options=["vol_regime", "equal_weight"],
             default="vol_regime",
@@ -1297,18 +1309,6 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
             ),
             key="bt_portfolio_sizing_mode",
         ) or "vol_regime"
-        bt_max_single_pct = ctrl_m2.number_input(
-            "單檔權重上限 (%)",
-            min_value=5,
-            max_value=100,
-            value=25,
-            step=5,
-            help=(
-                "僅套用於左側「🛡️ 實戰風控加權」口徑之淨值、夏普、MDD 與真實資金動態曝險圖"
-                "（即時重算、免重跑回測）；「⚖️ 滿倉等權重」口徑固定以 100% 等權計算報酬，不受此上限影響。"
-            ),
-            key="bt_max_single_weight_pct",
-        )
 
         bt_mkt_str = str(meta.get("market", "TW"))
         bt_mkt_typed: MarketType = "TW" if bt_mkt_str == "TW" else "US"
