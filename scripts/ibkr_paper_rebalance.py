@@ -839,6 +839,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--max-weight", type=float, default=0.25, help="單檔權重上限（預設 0.25 = 25%%）")
     parser.add_argument("--no-compound", action="store_true", help="停用獲利複利滾入下期（預設啟用複利）")
     parser.add_argument("--no-ai-shadow", action="store_true", help="停用 AI 影子模式記錄（預設於進場／續抱時記錄 AI BROKEN 判定但不擋單）")
+    parser.add_argument("--use-composite-gate", action="store_true", help="選配：啟用 0 額度綜合分數門檻（量化 50% + 基本面 P1/P3/P4 50%，完全無 AI 干涉）")
+    parser.add_argument("--composite-threshold", type=float, default=65.0, help="0 額度綜合分數門檻值（預設 65.0）")
     parser.add_argument("--as-of", default=None, help="指定執行日期 YYYY-MM-DD（預設今天）")
     args = parser.parse_args(argv)
 
@@ -858,6 +860,43 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 1
 
     quant_results, latest_prices, regime_state, fx_rate = fetch_live_market_inputs(all_needed_tickers, run_dt)
+
+    if args.use_composite_gate:
+        from services.fundamental_fetcher import (
+            compute_deterministic_composite_score,
+            fetch_point_in_time_fundamentals,
+        )
+
+        gated_q: List[QuantCheckResult] = []
+        for qr in quant_results:
+            if qr.is_statistically_submartingale and qr.quant_score >= float(args.min_score):
+                try:
+                    b_live = fetch_us_stock(ticker=qr.ticker, lookback_days=365, fetch_news=False, use_cache=True)
+                    pit_f = fetch_point_in_time_fundamentals(
+                        ticker=qr.ticker,
+                        market="US",
+                        eval_date=run_dt.isoformat(),
+                        prices_df=b_live.prices,
+                    )
+                except Exception:
+                    pit_f = None
+                c_res = compute_deterministic_composite_score(
+                    quant_score=qr.quant_score,
+                    fundamentals=pit_f,
+                    threshold=float(args.composite_threshold),
+                )
+                if not c_res.passed_threshold:
+                    qr = qr.model_copy(
+                        update={
+                            "is_statistically_submartingale": False,
+                            "target_vol_weight": 0.0,
+                            "rejection_reasons": list(qr.rejection_reasons)
+                            + [f"0 額度綜合分數未達門檻 ({c_res.composite_score:.1f} < {c_res.threshold:.0f})"],
+                        }
+                    )
+            gated_q.append(qr)
+        quant_results = gated_q
+
     plan = build_paper_rebalance_plan(
         run_date=run_dt,
         state=state,

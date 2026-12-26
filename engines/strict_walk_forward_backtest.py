@@ -95,6 +95,16 @@ class WalkForwardConfig(BaseModel):
         default=True,
         description="同標的到期續抱差額調倉：同一開盤日同標的續抱之重疊權重免重複扣買賣摩擦",
     )
+    use_fundamental_composite_gate: bool = Field(
+        default=False,
+        description="選配：啟用 0 額度綜合分數門檻（量化 50% + 基本面 P1/P3/P4 50%，完全無 AI 干涉）",
+    )
+    fundamental_composite_threshold: float = Field(
+        default=65.0,
+        ge=0.0,
+        le=100.0,
+        description="0 額度綜合分數門檻值（預設 65.0）",
+    )
     friction: Optional[FrictionConfig] = None
     regime_config: RegimeConfig = Field(default_factory=RegimeConfig)
 
@@ -456,6 +466,19 @@ def run_strict_walk_forward_backtest(
 
     rebalance_count = 0
 
+    # Pre-fetch cached free SEC EDGAR XBRL facts once per ticker when 0-quota composite gate is enabled
+    sec_facts_cache: Dict[str, Optional[dict]] = {}
+    if config.use_fundamental_composite_gate and config.market == "US" and config.asset_mode == "STOCK":
+        from config import settings as _wf_settings
+        from services.fundamental_fetcher import _fetch_sec_company_facts
+
+        _sec_dir = _wf_settings.CACHE_DIR / "sec_edgar_wf"
+        for _t in ordered_universe.keys():
+            try:
+                sec_facts_cache[_t] = _fetch_sec_company_facts(_t, cache_dir=_sec_dir)
+            except Exception:
+                sec_facts_cache[_t] = None
+
     # Walk forward day by day starting from min_start_idx
     for idx in range(min_start_idx, len(calendar_dates)):
         today_str = calendar_dates[idx]
@@ -660,6 +683,48 @@ def run_strict_walk_forward_backtest(
                     config=quant_cfg,
                     market_regime=current_regime.regime,
                 )
+                if config.use_fundamental_composite_gate:
+                    from services.fundamental_fetcher import (
+                        compute_deterministic_composite_score,
+                        fetch_point_in_time_fundamentals,
+                    )
+
+                    pit_by_t = {b.ticker: b for b in pit_bundles}
+                    gated_results = []
+                    for qr in quant_results:
+                        if qr.is_statistically_submartingale:
+                            b_obj = pit_by_t.get(qr.ticker)
+                            try:
+                                pit_f = fetch_point_in_time_fundamentals(
+                                    ticker=qr.ticker,
+                                    market=config.market,
+                                    eval_date=today_str,
+                                    prices_df=(b_obj.prices if b_obj is not None else None),
+                                    sec_company_facts=sec_facts_cache.get(qr.ticker),
+                                    use_sec_edgar=(sec_facts_cache.get(qr.ticker) is not None),
+                                    ticker_obj=None,
+                                )
+                            except Exception:
+                                pit_f = None
+                            comp = compute_deterministic_composite_score(
+                                quant_score=qr.quant_score,
+                                fundamentals=pit_f,
+                                threshold=config.fundamental_composite_threshold,
+                            )
+                            if not comp.passed_threshold:
+                                qr = qr.model_copy(
+                                    update={
+                                        "is_statistically_submartingale": False,
+                                        "target_vol_weight": 0.0,
+                                        "rejection_reasons": list(qr.rejection_reasons)
+                                        + [
+                                            f"綜合分數未達門檻 ({comp.composite_score:.1f} < {comp.threshold:.0f})"
+                                        ],
+                                    }
+                                )
+                        gated_results.append(qr)
+                    quant_results = gated_results
+
                 regime_for_alloc = current_regime if config.use_regime_filter else None
                 weights = allocate_vol_scaled_weights(
                     quant_results,

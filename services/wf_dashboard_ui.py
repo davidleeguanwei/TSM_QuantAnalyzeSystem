@@ -359,9 +359,28 @@ def _render_idle_capital_allocator(
                 f"輸入總閒置資金 **`NT${idle_cap_twd:,.0f}`** 自動換算約合 **`US${effective_cap:,.2f}`**"
             )
 
+        # Optional 0-quota deterministic Composite Score gate (Quant 50% + Pillars 1/3/4 50%, zero AI/Tavily)
+        comp_c1, comp_c2 = st.columns([2.1, 0.9], vertical_alignment="bottom")
+        use_live_comp = comp_c1.toggle(
+            "📊 啟用 0 額度綜合分數門檻（量化 50% + 基本面 P1/P3/P4 50%，完全無 AI 干涉）",
+            value=False,
+            help="不消耗 Tavily 與 Gemini 額度！僅利用 Point-in-Time 財報造血 (P1)、估值安全邊際 (P3)、200日線乖離 (P4) 與量化分數計算『綜合分數』進行第二層把關。",
+            key=f"live_use_composite_gate_{market}",
+        )
+        live_comp_th = comp_c2.number_input(
+            "綜合分數門檻",
+            min_value=50.0,
+            max_value=90.0,
+            value=65.0,
+            step=5.0,
+            disabled=(not use_live_comp),
+            key=f"live_composite_th_{market}",
+        )
+
         # Resolve ticker names and latest close prices from reports & local cache (zero network delay)
         name_map: Dict[str, str] = {r.ticker: r.name for r in reports if getattr(r, "name", "")}
         price_map: Dict[str, float] = {}
+        bundle_map: Dict[str, Any] = {}
         for q in passed_any:
             for cdir in (settings.CACHE_DIR, settings.CACHE_DIR / "strict_wf_history"):
                 b = load_cached_bundle(q.ticker, cache_dir=cdir)
@@ -369,11 +388,53 @@ def _render_idle_capital_allocator(
                     if q.ticker not in name_map and b.name:
                         name_map[q.ticker] = b.name
                     price_map[q.ticker] = float(b.prices[-1].close)
+                    bundle_map[q.ticker] = b
                     break
+
+        comp_score_map: Dict[str, float] = {}
+        effective_quant_results = list(quant_results)
+        if use_live_comp:
+            from services.fundamental_fetcher import (
+                compute_deterministic_composite_score,
+                fetch_point_in_time_fundamentals,
+            )
+
+            today_iso = date.today().isoformat()
+            filtered_qr = []
+            filtered_out_labels: List[str] = []
+            for q in quant_results:
+                if q.is_statistically_submartingale:
+                    b_obj = bundle_map.get(q.ticker)
+                    pit_f = getattr(b_obj, "fundamentals", None) if b_obj is not None else None
+                    if pit_f is None:
+                        try:
+                            pit_f = fetch_point_in_time_fundamentals(
+                                ticker=q.ticker,
+                                market=("TW" if is_tw else "US"),
+                                eval_date=today_iso,
+                                prices_df=(b_obj.prices if b_obj is not None else None),
+                            )
+                        except Exception:
+                            pit_f = None
+                    c_res = compute_deterministic_composite_score(
+                        quant_score=q.quant_score,
+                        fundamentals=pit_f,
+                        threshold=float(live_comp_th),
+                    )
+                    comp_score_map[q.ticker] = c_res.composite_score
+                    if not c_res.passed_threshold:
+                        filtered_out_labels.append(f"{q.ticker} ({c_res.composite_score:.1f})")
+                        q = q.model_copy(update={"is_statistically_submartingale": False, "target_vol_weight": 0.0})
+                filtered_qr.append(q)
+            effective_quant_results = filtered_qr
+            if filtered_out_labels:
+                st.caption(
+                    f"🛡️ 0 額度綜合分數門檻（`>= {live_comp_th:.0f}`，無 AI）已剔除未達標標的：{', '.join(filtered_out_labels)}"
+                )
 
         budget_cap = regime_state.risk_multiplier if regime_state is not None else 1.0
         plan = compute_idle_capital_allocation(
-            quant_results=quant_results,
+            quant_results=effective_quant_results,
             total_capital=effective_cap,
             market=market,
             mode=eff_mode,
@@ -419,14 +480,16 @@ def _render_idle_capital_allocator(
                 shares_str = f"{int(row.estimated_shares):,} 股 ({lots:.2f} 張)"
             else:
                 shares_str = f"{row.estimated_shares:,.4f} 股"
-            item_dict = {
+            item_dict: Dict[str, Any] = {
                 "代號": row.ticker,
                 "名稱": row.name,
                 "量化分": row.quant_score,
-                "EWMA 波動": row.ewma_volatility,
-                "分配權重": row.applied_weight,
-                f"建議投入金額 ({plan.currency_symbol})": row.allocated_amount,
             }
+            if use_live_comp:
+                item_dict["綜合分數"] = comp_score_map.get(row.ticker, row.quant_score)
+            item_dict["EWMA 波動"] = row.ewma_volatility
+            item_dict["分配權重"] = row.applied_weight
+            item_dict[f"建議投入金額 ({plan.currency_symbol})"] = row.allocated_amount
             if not is_tw:
                 item_dict["約合台幣 (NT$)"] = round(row.allocated_amount * fx_rate, 0)
             item_dict["參考最新收盤價"] = row.latest_close if row.latest_close is not None else float("nan")
@@ -441,6 +504,8 @@ def _render_idle_capital_allocator(
             amt_col: "{:,.0f}" if is_tw else "{:,.2f}",
             "參考最新收盤價": "{:,.2f}",
         }
+        if use_live_comp:
+            fmt_dict["綜合分數"] = "{:.1f}"
         if not is_tw:
             fmt_dict["約合台幣 (NT$)"] = "{:,.0f}"
         st.dataframe(
@@ -643,6 +708,23 @@ def render_strict_walk_forward_tab() -> None:
             key="wf_max_single_weight_pct",
         )
 
+        c_comp1, c_comp2 = st.columns([2.2, 0.8], vertical_alignment="bottom")
+        use_wf_comp_gate = c_comp1.toggle(
+            "📊 啟用 0 額度綜合分數門檻（量化 50% + 基本面 P1/P3/P4 50%，完全無 AI 干涉）",
+            value=False,
+            help="選配第二層過濾：零 Tavily 額度、零 LLM 成本！以 Point-in-Time 財報造血 (P1)、估值安全邊際 (P3) 與 200日線乖離 (P4) 搭配量化分數計算『綜合分數』。",
+            key="wf_use_composite_gate",
+        )
+        wf_comp_th = c_comp2.number_input(
+            "綜合分數門檻",
+            min_value=50.0,
+            max_value=90.0,
+            value=65.0,
+            step=5.0,
+            disabled=(not use_wf_comp_gate),
+            key="wf_composite_threshold",
+        )
+
         cur_daily = load_watchlist_file(DAILY_WATCHLIST_PATH) if DAILY_WATCHLIST_PATH.exists() else []
 
         c_act1, c_act2, c_act3 = st.columns([1.8, 1.15, 1.25], vertical_alignment="center")
@@ -770,6 +852,8 @@ def render_strict_walk_forward_tab() -> None:
                         use_regime_filter=use_regime,
                         enforce_liquidity_guard=use_liq,
                         enforce_fdr=use_fdr,
+                        use_fundamental_composite_gate=use_wf_comp_gate,
+                        fundamental_composite_threshold=float(wf_comp_th),
                         friction=FrictionConfig.for_market(wf_market, wf_mode),
                     )
                     report = run_strict_walk_forward_backtest(

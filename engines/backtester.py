@@ -30,7 +30,10 @@ from models.schemas import (
     VerdictType,
 )
 from services.cache import load_cached_bundle, save_cached_bundle
-from services.fundamental_fetcher import fetch_point_in_time_fundamentals
+from services.fundamental_fetcher import (
+    compute_deterministic_composite_score,
+    fetch_point_in_time_fundamentals,
+)
 from services.tw_fetcher import fetch_tw_stock
 from services.us_fetcher import fetch_us_stock
 from services.web_searcher import (
@@ -151,6 +154,16 @@ class BacktestConfig(BaseModel):
         description="Whether to deduct realistic bilateral market friction (commission, tax, slippage).",
     )
     enable_ai_blind_test: bool = Field(default=True)
+    use_fundamental_composite_gate: bool = Field(
+        default=False,
+        description="選配：啟用 0 額度綜合分數門檻（量化 50% + 基本面 P1/P3/P4 50%，完全無 AI 干涉）",
+    )
+    fundamental_composite_threshold: float = Field(
+        default=65.0,
+        ge=0.0,
+        le=100.0,
+        description="0 額度綜合分數門檻值（預設 65.0）",
+    )
     lookback_days: int = Field(default=DEFAULT_LOOKBACK_DAYS, ge=MIN_TRADING_DAYS)
     history_years: int = Field(default=3, ge=1)
     quant_score_threshold: float = Field(default=DEFAULT_QUANT_THRESHOLD, ge=0.0, le=100.0)
@@ -1112,7 +1125,37 @@ async def run_backtest_async(
             pillar_scores: Optional[PillarScoreBreakdown] = None
             ai_reasoning = ""
 
-            if config.enable_ai_blind_test and quant_res.ticker in ai_candidate_tickers:
+            if config.use_fundamental_composite_gate and not config.enable_ai_blind_test and quant_res.is_statistically_submartingale and quant_res.quant_score >= config.quant_score_threshold:
+                try:
+                    pit_fundamentals = await asyncio.to_thread(
+                        fetch_point_in_time_fundamentals,
+                        slice_res.bundle.ticker,
+                        slice_res.bundle.market,
+                        eval_date,
+                        slice_res.bundle.prices,
+                    )
+                except Exception:
+                    pit_fundamentals = None
+                comp_res = compute_deterministic_composite_score(
+                    quant_score=quant_res.quant_score,
+                    fundamentals=pit_fundamentals,
+                    threshold=config.fundamental_composite_threshold,
+                )
+                final_composite_score = comp_res.composite_score
+                pillar_scores = PillarScoreBreakdown(
+                    fundamental_quality_score=comp_res.p1_fundamental,
+                    expectation_news_score=None,
+                    valuation_margin_score=comp_res.p3_valuation,
+                    crowding_extension_score=comp_res.p4_crowding,
+                    weighted_ai_score=comp_res.fundamental_score,
+                )
+                f_str = f"{comp_res.fundamental_score:.1f}" if comp_res.fundamental_score is not None else "N/A(沿用量化分)"
+                ai_reasoning = (
+                    f"0 額度綜合分數（無 AI）：量化 {comp_res.quant_score:.1f} × 50% + "
+                    f"基本面 P1/P3/P4 {f_str} × 50% = {comp_res.composite_score:.1f}"
+                    f"（{'通過' if comp_res.passed_threshold else '未達'} >= {comp_res.threshold:.0f}）"
+                )
+            elif config.enable_ai_blind_test and quant_res.ticker in ai_candidate_tickers:
                 alias_counter += 1
                 alias = f"ASSET_{alias_counter:02d}"
                 _report_progress(
@@ -1355,6 +1398,7 @@ def compute_checkpoint_portfolio_analytics(
     regime_multipliers_by_date: Optional[Dict[str, float]] = None,
     max_single_weight: float = 1.0,
     target_annual_vol: float = 0.15,
+    composite_score_threshold: float = 65.0,
 ) -> Dict[str, Any]:
     """Compute multi-checkpoint cumulative equity curves, dynamic exposures, Sharpe, MDD, Payoff, PF & IR.
 
@@ -1381,7 +1425,10 @@ def compute_checkpoint_portfolio_analytics(
     rf_annual = 0.015 if market == "TW" else 0.040
     rf_per_period = rf_annual / periods_per_year
 
-    has_ai_eval = any(r.ai_verdict is not None or bool(r.ai_reasoning) for r in record_list)
+    has_zero_quota_composite = any(r.ai_reasoning.startswith("0 額度綜合分數") for r in record_list)
+    has_ai_eval = (not has_zero_quota_composite) and any(
+        r.ai_verdict is not None or bool(r.ai_reasoning) for r in record_list
+    )
 
     strategy_specs: List[tuple[str, str, str, str, Callable[[BacktestTradeRecord], bool]]] = [
         (
@@ -1406,7 +1453,19 @@ def compute_checkpoint_portfolio_analytics(
             lambda r: bool(r.is_statistically_submartingale) and r.quant_score >= quant_score_threshold,
         ),
     ]
-    if has_ai_eval:
+    if has_zero_quota_composite:
+        strategy_specs.append(
+            (
+                "composite_no_ai",
+                f"綜合分數組 (無 AI，過 7 大關且 >= {composite_score_threshold:.0f})",
+                "#10b981",
+                "solid",
+                lambda r: bool(r.is_statistically_submartingale)
+                and r.quant_score >= quant_score_threshold
+                and r.final_composite_score >= composite_score_threshold,
+            )
+        )
+    elif has_ai_eval:
         strategy_specs.append(
             (
                 "hybrid",

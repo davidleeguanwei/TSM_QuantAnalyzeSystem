@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
@@ -872,4 +873,135 @@ def fetch_point_in_time_fundamentals(
         pe_1y_percentile=pe_1y_percentile,
         ma200_extension_pct=ma200_extension_pct,
         insider_net_sell_90d_flag=insider_net_sell_90d_flag,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Zero-Quota Deterministic Composite Score (No AI / No Tavily — Pillars 1, 3, 4)
+# ---------------------------------------------------------------------------
+
+# Proportional re-normalization of base 35:20:15 weights after removing Pillar 2 (news)
+DEFAULT_PILLAR_134_WEIGHTS: Tuple[float, float, float] = (35.0 / 70.0, 20.0 / 70.0, 15.0 / 70.0)
+
+
+@dataclass(frozen=True)
+class DeterministicCompositeScore:
+    """Zero-quota deterministic composite score combining Quant + Pillars 1, 3, 4 (no LLM)."""
+
+    quant_score: float
+    p1_fundamental: Optional[float]
+    p3_valuation: Optional[float]
+    p4_crowding: Optional[float]
+    fundamental_score: Optional[float]
+    composite_score: float
+    passed_threshold: bool
+    threshold: float
+
+
+def compute_deterministic_pillars_134(
+    fundamentals: Optional[PointInTimeFundamentals],
+) -> Tuple[Optional[float], Optional[float], Optional[float]]:
+    """Compute deterministic Pillar 1 (quality/red-flags), Pillar 3 (valuation), Pillar 4 (crowding)."""
+    if fundamentals is None:
+        return None, None, None
+
+    p1: Optional[float] = None
+    p3: Optional[float] = None
+    p4: Optional[float] = None
+
+    has_red_flag = (
+        (fundamentals.gross_margin_yoy_change is not None and fundamentals.gross_margin_yoy_change <= -0.03)
+        or (fundamentals.roe_ttm is not None and fundamentals.roe_ttm < 0.0)
+        or (fundamentals.interest_coverage is not None and fundamentals.interest_coverage < 3.0)
+        or (fundamentals.debt_to_equity is not None and fundamentals.debt_to_equity > 2.5)
+    )
+    if (
+        fundamentals.latest_revenue_yoy is not None
+        or fundamentals.fcf_is_positive_and_growing is not None
+        or fundamentals.fcf_margin is not None
+        or has_red_flag
+    ):
+        s1 = 60.0
+        if fundamentals.latest_revenue_yoy is not None:
+            s1 += float(np.clip(fundamentals.latest_revenue_yoy * 100.0, -25.0, 25.0))
+        if fundamentals.revenue_acceleration is not None:
+            s1 += 8.0 if fundamentals.revenue_acceleration > 0 else -5.0
+        if fundamentals.fcf_is_positive_and_growing is True:
+            s1 += 15.0
+        elif fundamentals.fcf_is_positive_and_growing is False:
+            s1 -= 20.0
+        if fundamentals.gross_margin_yoy_change is not None and fundamentals.gross_margin_yoy_change <= -0.03:
+            s1 -= 10.0
+        if fundamentals.roe_ttm is not None and fundamentals.roe_ttm < 0.0:
+            s1 -= 10.0
+        if fundamentals.interest_coverage is not None and fundamentals.interest_coverage < 3.0:
+            s1 -= 12.0
+        if fundamentals.debt_to_equity is not None and fundamentals.debt_to_equity > 2.5:
+            s1 -= 8.0
+        p1 = round(float(np.clip(s1, 0.0, 100.0)), 1)
+
+    if fundamentals.pe_1y_percentile is not None:
+        if fundamentals.pe_1y_percentile > 90.0:
+            p3 = 35.0
+        elif fundamentals.pe_1y_percentile > 75.0:
+            p3 = 60.0
+        else:
+            p3 = 82.0
+
+    if fundamentals.ma200_extension_pct is not None or fundamentals.insider_net_sell_90d_flag is not None:
+        s4 = 75.0
+        if fundamentals.ma200_extension_pct is not None:
+            if fundamentals.ma200_extension_pct > 0.35:
+                s4 = 35.0
+            elif 0.05 <= fundamentals.ma200_extension_pct <= 0.25:
+                s4 = 85.0
+            elif fundamentals.ma200_extension_pct < 0.0:
+                s4 = 45.0
+        if fundamentals.insider_net_sell_90d_flag is True:
+            s4 -= 15.0
+        p4 = round(float(np.clip(s4, 0.0, 100.0)), 1)
+
+    return p1, p3, p4
+
+
+def compute_deterministic_composite_score(
+    quant_score: float,
+    fundamentals: Optional[PointInTimeFundamentals],
+    threshold: float = 65.0,
+    quant_weight: float = 0.50,
+    pillar_weights: Tuple[float, float, float] = DEFAULT_PILLAR_134_WEIGHTS,
+) -> DeterministicCompositeScore:
+    """Combine Quant score and deterministic Pillars 1/3/4 into a 0-quota Composite Score (綜合分數).
+
+    - No LLM, no Tavily calls.
+    - Dynamically re-normalizes across non-None pillars; if all 3 pillars are unavailable
+      (e.g., ETFs or missing statements), falls back cleanly to `quant_score`.
+    """
+    p1, p3, p4 = compute_deterministic_pillars_134(fundamentals)
+    w1, w3, w4 = pillar_weights
+    parts: List[Tuple[float, float]] = []
+    if p1 is not None and w1 > 0.0:
+        parts.append((p1, w1))
+    if p3 is not None and w3 > 0.0:
+        parts.append((p3, w3))
+    if p4 is not None and w4 > 0.0:
+        parts.append((p4, w4))
+
+    tot_w = sum(w for _, w in parts)
+    if tot_w > 0.0:
+        fund_score = round(sum(v * (w / tot_w) for v, w in parts), 1)
+        comp_score = round(quant_weight * float(quant_score) + (1.0 - quant_weight) * fund_score, 1)
+    else:
+        fund_score = None
+        comp_score = round(float(quant_score), 1)
+
+    return DeterministicCompositeScore(
+        quant_score=round(float(quant_score), 1),
+        p1_fundamental=p1,
+        p3_valuation=p3,
+        p4_crowding=p4,
+        fundamental_score=fund_score,
+        composite_score=comp_score,
+        passed_threshold=(comp_score >= float(threshold)),
+        threshold=float(threshold),
     )
