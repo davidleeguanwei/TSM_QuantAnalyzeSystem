@@ -2051,8 +2051,8 @@ def main() -> None:
     with tab_live:
         with st.container(border=True):
             st.markdown("##### ⚙️ 市場與掃描參數設定")
-            top_c1, top_c2, top_c3 = st.columns([1.2, 1.15, 1.0])
-            with top_c1:
+            r1_c1, r1_c2, r1_c3 = st.columns([1.15, 1.25, 1.0], vertical_alignment="top")
+            with r1_c1:
                 market_choice = st.segmented_control(
                     "目標市場",
                     options=["台股 (TW)", "美股 (US)", "雙市場混合 (ALL)"],
@@ -2061,17 +2061,7 @@ def main() -> None:
                 )
                 market_label = market_choice or "台股 (TW)"
                 market_code = {"台股 (TW)": "TW", "美股 (US)": "US", "雙市場混合 (ALL)": "ALL"}[market_label]
-
-                asset_mode_choice = st.segmented_control(
-                    "量化軌道模式",
-                    options=["AUTO", "STOCK", "ETF"],
-                    default="AUTO",
-                    help="AUTO: 零 AI 自動依代號與名稱分流（ETF 採 3M/6M/12M、個股採 12-1M/6-1M）；或手動強制單一模式",
-                    key="live_asset_mode_choice",
-                )
-                asset_mode = asset_mode_choice or "AUTO"
-
-            with top_c2:
+            with r1_c2:
                 p_value_limit = st.slider(
                     "單尾 HAC t 檢定 p-value 上限",
                     min_value=0.01,
@@ -2081,20 +2071,35 @@ def main() -> None:
                     format="%.3f",
                     key="live_p_value_limit",
                 )
+            with r1_c3:
+                enforce_liq = st.toggle("啟用流動性濾網 (近20日均成交額)", value=True, key="live_enforce_liq")
+                enforce_fdr = st.toggle("啟用 BH-FDR 多重檢定校正", value=False, key="live_enforce_fdr")
+
+            r2_c1, r2_c2, r2_c3, r2_c4 = st.columns([1.15, 1.25, 0.72, 0.78], vertical_alignment="bottom")
+            with r2_c1:
+                asset_mode_choice = st.segmented_control(
+                    "量化軌道模式",
+                    options=["AUTO", "STOCK", "ETF"],
+                    default="AUTO",
+                    help="AUTO: 零 AI 自動依代號與名稱分流（ETF 採 3M/6M/12M、個股採 12-1M/6-1M）；或手動強制單一模式",
+                    key="live_asset_mode_choice",
+                )
+                asset_mode = asset_mode_choice or "AUTO"
+            with r2_c2:
                 enable_ai_live = st.toggle(
                     "啟用 AI 基本面與新聞過審 (會呼叫 Tavily 與 Gemini API)",
                     value=False,
                     help="預設關閉（純量化模式：100% 依嚴格 7 大關下鞅濾網與波動定倉，不耗 AI/Tavily 額度）；勾選後才會對通過 7 關的 Top N 標的呼叫 AI 過審。",
                     key="live_enable_ai",
                 )
-                c_lcomp1, c_lcomp2 = st.columns([1.65, 1.0], vertical_alignment="bottom")
-                live_use_comp_top = c_lcomp1.toggle(
+                live_use_comp_top = st.toggle(
                     "📊 啟用綜合分數門檻",
                     value=True,
                     help="量化 50% + 基本面 P1/P3/P4 50%，完全無 AI 干涉、不消耗 Tavily 與 Gemini 額度！於掃描通過 7 大關之標的計算 Point-in-Time『綜合分數』並套用於下方資金分配試算。",
                     key="live_use_composite_gate_top",
                 )
-                c_lcomp2.number_input(
+            with r2_c3:
+                st.number_input(
                     "綜合分數門檻",
                     min_value=50.0,
                     max_value=90.0,
@@ -2103,23 +2108,7 @@ def main() -> None:
                     disabled=(not live_use_comp_top),
                     key="live_composite_th_top",
                 )
-                top_n_for_ai = (
-                    st.slider(
-                        "進入 AI 深度評估的 Top N 數量",
-                        min_value=3,
-                        max_value=20,
-                        value=10,
-                        step=1,
-                        key="live_top_n_for_ai",
-                    )
-                    if enable_ai_live
-                    else 10
-                )
-
-            with top_c3:
-                enforce_liq = st.toggle("啟用流動性濾網 (近20日均成交額)", value=True, key="live_enforce_liq")
-                enforce_fdr = st.toggle("啟用 BH-FDR 多重檢定校正", value=False, key="live_enforce_fdr")
-                st.markdown("<div style='height: 30px;'></div>", unsafe_allow_html=True)
+            with r2_c4:
                 live_max_single_weight_pct = st.number_input(
                     "單檔建議權重上限 (%)",
                     min_value=5,
@@ -2129,6 +2118,19 @@ def main() -> None:
                     help="預設 25%（對齊 Tab 2、Tab 5 與 IBKR 模擬交易單檔風控上限）；多檔同日過關且加總超過大盤風險預算時仍會自動等比縮放",
                     key="live_max_single_weight_pct_v2",
                 )
+
+            top_n_for_ai = (
+                st.slider(
+                    "進入 AI 深度評估的 Top N 數量",
+                    min_value=3,
+                    max_value=20,
+                    value=10,
+                    step=1,
+                    key="live_top_n_for_ai",
+                )
+                if enable_ai_live
+                else 10
+            )
 
             wl_c1, wl_c2 = st.columns([1.45, 1.0], vertical_alignment="bottom")
             with wl_c1:
