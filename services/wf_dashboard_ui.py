@@ -528,7 +528,7 @@ def render_live_detailed_analysis_report(
 
     if regime_state is not None:
         with st.container(border=True):
-            c1, c2, c3, c4 = st.columns(4)
+            c1, c2, c3, c4 = st.columns([1.8, 1.0, 1.0, 1.0])
             c1.metric(
                 "大盤體制 (Regime)",
                 REGIME_DISPLAY_LABELS.get(regime_state.regime, regime_state.regime),
