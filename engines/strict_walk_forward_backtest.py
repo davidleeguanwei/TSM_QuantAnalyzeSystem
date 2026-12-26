@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
@@ -502,9 +502,11 @@ def run_strict_walk_forward_backtest(
     period_allocated = 0.0
     period_invested: set[str] = set()
     prev_sweep_w = 0.0
+    sweep_ep: Optional[Dict[str, Any]] = None
 
-    # Precompute daily total return map for idle cash sweep ETF (e.g. SGOV) if enabled
+    # Precompute daily total return & close price map for idle cash sweep ETF (e.g. SGOV) if enabled
     sweep_ret_by_date: Dict[str, float] = {}
+    sweep_px_by_date: Dict[str, float] = {}
     if config.idle_cash_sweep_etf:
         sw_bnd = idle_sweep_bundle
         if sw_bnd is None and config.market == "US":
@@ -517,11 +519,47 @@ def run_strict_walk_forward_backtest(
                     break
         if sw_bnd is not None and len(sw_bnd.prices) >= 2:
             sw_pts = sorted(sw_bnd.prices, key=lambda p: p.date)
+            for _p in sw_pts:
+                sweep_px_by_date[_p.date] = float(_p.close)
             for _i in range(1, len(sw_pts)):
                 if sw_pts[_i - 1].close > 0:
                     sweep_ret_by_date[sw_pts[_i].date] = float(
                         (sw_pts[_i].close - sw_pts[_i - 1].close) / sw_pts[_i - 1].close
                     )
+
+    def _flush_sweep_episode(exit_date_str: str) -> None:
+        nonlocal sweep_ep
+        if sweep_ep is None or sweep_ep["days"] <= 0:
+            sweep_ep = None
+            return
+        avg_w = float(sweep_ep["w_sum"] / sweep_ep["days"])
+        gross_r = float(sweep_ep["gross_factor"] - 1.0)
+        net_r = float(sweep_ep["net_factor"] - 1.0)
+        entry_px = float(sweep_ep["entry_px"])
+        exit_px = float(sweep_px_by_date.get(exit_date_str, entry_px * (1.0 + gross_r)))
+        closed_trades.append(
+            WalkForwardTrade(
+                signal_date=str(sweep_ep["start_date"]),
+                entry_date=str(sweep_ep["start_date"]),
+                exit_date=exit_date_str,
+                ticker=str(config.idle_cash_sweep_etf or "SGOV"),
+                name=f"閒置資金停泊短債 ({config.idle_cash_sweep_etf or 'SGOV'} Cash Sweep)",
+                regime_at_signal=sweep_ep["regime"],
+                weight_in_tranche=round(avg_w / max(tranche_capital_share, 1e-6), 4),
+                entry_open=round(entry_px, 4),
+                exit_open=round(exit_px, 4),
+                gross_return=round(gross_r, 6),
+                net_return=round(net_r, 6),
+                friction_cost=round(gross_r - net_r, 6),
+                quant_score=0.0,
+                hac_t_stat=0.0,
+                tsm_z_score=0.0,
+                ewma_volatility=0.0,
+                entry_deferred_days=0,
+                exit_deferred_days=0,
+            )
+        )
+        sweep_ep = None
 
     # Pre-fetch cached free SEC EDGAR XBRL (US) or preloaded yfinance statements (TW) once per ticker
     sec_facts_cache: Dict[str, Optional[dict]] = dict(preloaded_sec_facts) if preloaded_sec_facts else {}
@@ -695,19 +733,44 @@ def run_strict_walk_forward_backtest(
             1.0, sum(p.tranche_weight * tranche_capital_share for p in active_positions)
         )
         idle_w = max(0.0, 1.0 - total_exposure)
-        if config.idle_cash_sweep_etf and idle_w > 1e-6:
+        if config.idle_cash_sweep_etf:
             can_sweep = (
-                len(active_positions) >= config.idle_sweep_min_holdings
-                or current_regime.regime == "BEAR"
+                idle_w > 1e-6
+                and (
+                    len(active_positions) >= config.idle_sweep_min_holdings
+                    or current_regime.regime == "BEAR"
+                )
             )
             cur_sweep_w = idle_w if can_sweep else 0.0
+            if idx in rebalance_indices and sweep_ep is not None:
+                _flush_sweep_episode(today_str)
             if cur_sweep_w > 1e-6:
                 sw_day_r = sweep_ret_by_date.get(today_str, rf_daily)
                 sw_turn_cost = abs(cur_sweep_w - prev_sweep_w) * 0.0005
                 day_gross_pnl += cur_sweep_w * sw_day_r
                 day_net_pnl += cur_sweep_w * sw_day_r - sw_turn_cost
-            elif prev_sweep_w > 1e-6:
-                day_net_pnl -= prev_sweep_w * 0.0005
+                if idx > min_start_idx:
+                    if sweep_ep is None:
+                        sweep_ep = {
+                            "start_date": today_str,
+                            "entry_px": sweep_px_by_date.get(today_str, 100.0),
+                            "regime": current_regime.regime,
+                            "w_sum": 0.0,
+                            "days": 0,
+                            "gross_factor": 1.0,
+                            "net_factor": 1.0,
+                        }
+                    sweep_ep["w_sum"] += cur_sweep_w
+                    sweep_ep["days"] += 1
+                    sweep_ep["gross_factor"] *= 1.0 + sw_day_r
+                    sweep_ep["net_factor"] *= 1.0 + sw_day_r - (sw_turn_cost / max(cur_sweep_w, 1e-6))
+            else:
+                if prev_sweep_w > 1e-6:
+                    day_net_pnl -= prev_sweep_w * 0.0005
+                    if sweep_ep is not None:
+                        sweep_ep["net_factor"] *= max(0.0, 1.0 - 0.0005)
+                if sweep_ep is not None:
+                    _flush_sweep_episode(today_str)
             prev_sweep_w = cur_sweep_w
         elif config.cash_earns_rf and idle_w > 1e-6:
             cash_ret = idle_w * rf_daily
@@ -881,6 +944,10 @@ def run_strict_walk_forward_backtest(
                             }
                         )
 
+    # Flush any still-open SGOV cash sweep episode at end of backtest
+    if sweep_ep is not None and eval_dates:
+        _flush_sweep_episode(eval_dates[-1])
+
     # Convert daily series to arrays & build equity curve
     net_arr = np.asarray(daily_net_rets, dtype=np.float64)
     gross_arr = np.asarray(daily_gross_rets, dtype=np.float64)
@@ -905,9 +972,10 @@ def run_strict_walk_forward_backtest(
         )
     ]
 
-    # Full, IS, and OOS segment metrics
+    # Full, IS, and OOS segment metrics (keep stock-picking win rate & payoff pure on active stock trades)
+    active_stock_trades = [t for t in closed_trades if not t.name.startswith("閒置資金停泊")]
     full_metrics = _compute_segment_metrics(
-        "全期間 (Full)", eval_dates, net_arr, gross_arr, bm_arr, exp_arr, closed_trades, rf_annual
+        "全期間 (Full)", eval_dates, net_arr, gross_arr, bm_arr, exp_arr, active_stock_trades, rf_annual
     )
 
     split_idx = int(len(eval_dates) * config.is_split_ratio)
@@ -915,8 +983,8 @@ def run_strict_walk_forward_backtest(
     oos_metrics: Optional[SegmentMetrics] = None
     if split_idx >= 20 and (len(eval_dates) - split_idx) >= 20:
         split_date = eval_dates[split_idx]
-        is_trades = [t for t in closed_trades if t.signal_date < split_date]
-        oos_trades = [t for t in closed_trades if t.signal_date >= split_date]
+        is_trades = [t for t in active_stock_trades if t.signal_date < split_date]
+        oos_trades = [t for t in active_stock_trades if t.signal_date >= split_date]
         is_metrics = _compute_segment_metrics(
             "樣本內 (IS)",
             eval_dates[:split_idx],
