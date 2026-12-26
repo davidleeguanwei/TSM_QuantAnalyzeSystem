@@ -235,16 +235,27 @@ def check_watchlist_health_and_rotation(
     green_portfolios = [
         p for p in top_portfolios if str(p.get("status", "")).upper() == "GREEN" and p.get("tickers")
     ]
-    if not green_portfolios:
+    yellow_a_portfolios = [
+        p
+        for p in top_portfolios
+        if str(p.get("status", "")).upper() == "YELLOW"
+        and str(p.get("yellow_subtype", "")).upper() == "YELLOW_A"
+        and p.get("tickers")
+    ]
+    healthy_portfolios = green_portfolios or yellow_a_portfolios
+    if not healthy_portfolios:
         return "NO_GREEN_FOUND_KEEP_CURRENT", cur_clean
 
-    for p in green_portfolios:
+    for p in healthy_portfolios:
         p_set = {str(t).strip().upper() for t in p["tickers"]}
         if p_set == cur_set:
-            return "KEEP_STILL_GREEN", cur_clean
+            return ("KEEP_STILL_GREEN" if p in green_portfolios else "KEEP_STILL_YELLOW_A"), cur_clean
 
-    best_green = [str(t).strip().upper() for t in green_portfolios[0]["tickers"]]
-    return "ROTATED_TO_BEST_GREEN", best_green
+    best_healthy = [str(t).strip().upper() for t in healthy_portfolios[0]["tickers"]]
+    return (
+        ("ROTATED_TO_BEST_GREEN" if green_portfolios else "ROTATED_TO_BEST_YELLOW_A"),
+        best_healthy,
+    )
 
 
 def count_trading_days_between(start_iso: str, end_iso: str) -> int:
@@ -293,8 +304,9 @@ def build_paper_rebalance_plan(
             top100_report_path=top100_report_path,
             market="US",
         )
-        if wl_action == "ROTATED_TO_BEST_GREEN":
-            notes.append(f"每月初一觀察池健檢：原清單已非綠燈，將汰弱擇強切換為最新最佳綠燈組合 ({', '.join(resolved_watchlist)})。")
+        if wl_action in ("ROTATED_TO_BEST_GREEN", "ROTATED_TO_BEST_YELLOW_A"):
+            tier_lbl = "綠燈" if wl_action == "ROTATED_TO_BEST_GREEN" else "黃燈 A（風控顯著改善）"
+            notes.append(f"每月初一觀察池健檢：原清單已退化，將汰弱擇強切換為最新最佳{tier_lbl}組合 ({', '.join(resolved_watchlist)})。")
         else:
             notes.append(f"每月初一觀察池健檢：{wl_action}（維持 {len(resolved_watchlist)} 檔觀察池）。")
     else:
@@ -1227,7 +1239,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print("\n💡 目前為 Dry-Run 預覽模式（未送出任何委託、未修改帳本）。確認無誤後請加上 `--execute` 執行 IBKR Paper 下單。")
         return 0
 
-    if plan.watchlist_review_action == "ROTATED_TO_BEST_GREEN":
+    if plan.watchlist_review_action in ("ROTATED_TO_BEST_GREEN", "ROTATED_TO_BEST_YELLOW_A"):
         save_watchlist_tickers(plan.active_watchlist, DEFAULT_WATCHLIST_PATH)
         print(f"已更新觀察清單檔案：{DEFAULT_WATCHLIST_PATH}")
 
