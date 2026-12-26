@@ -290,7 +290,18 @@ def _build_drift_cone_figure(report: FinalStockReport, bundle: Optional[StockRaw
         hovermode="x unified",
         template="plotly_white",
         height=420,
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        margin=dict(t=52, b=110, l=48, r=16),
+        legend=dict(
+            orientation="h",
+            yanchor="top",
+            y=-0.24,
+            xanchor="center",
+            x=0.5,
+            bgcolor="rgba(255, 255, 255, 0.90)",
+            bordercolor="#e2e8f0",
+            borderwidth=1,
+            font=dict(size=11),
+        ),
     )
     return fig
 
@@ -632,7 +643,18 @@ def _build_backtest_winrate_chart(report: BacktestSummaryReport) -> go.Figure:
         barmode="group",
         template="plotly_white",
         height=390,
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        margin=dict(t=52, b=110, l=48, r=16),
+        legend=dict(
+            orientation="h",
+            yanchor="top",
+            y=-0.24,
+            xanchor="center",
+            x=0.5,
+            bgcolor="rgba(255, 255, 255, 0.90)",
+            bordercolor="#e2e8f0",
+            borderwidth=1,
+            font=dict(size=11),
+        ),
     )
     return fig
 
@@ -699,7 +721,18 @@ def _build_backtest_return_chart(report: BacktestSummaryReport) -> go.Figure:
         yaxis_title="平均對數報酬率 (%)",
         template="plotly_white",
         height=390,
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        margin=dict(t=52, b=110, l=48, r=16),
+        legend=dict(
+            orientation="h",
+            yanchor="top",
+            y=-0.24,
+            xanchor="center",
+            x=0.5,
+            bgcolor="rgba(255, 255, 255, 0.90)",
+            bordercolor="#e2e8f0",
+            borderwidth=1,
+            font=dict(size=11),
+        ),
     )
     return fig
 
@@ -734,7 +767,18 @@ def _build_backtest_cumulative_equity_chart(analytics: dict) -> go.Figure:
         xaxis_type="category",
         template="plotly_white",
         height=390,
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        margin=dict(t=52, b=110, l=48, r=16),
+        legend=dict(
+            orientation="h",
+            yanchor="top",
+            y=-0.24,
+            xanchor="center",
+            x=0.5,
+            bgcolor="rgba(255, 255, 255, 0.90)",
+            bordercolor="#e2e8f0",
+            borderwidth=1,
+            font=dict(size=11),
+        ),
     )
     return fig
 
@@ -774,7 +818,18 @@ def _build_backtest_dynamic_exposure_chart(analytics: dict) -> go.Figure:
         xaxis_type="category",
         template="plotly_white",
         height=330,
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        margin=dict(t=52, b=110, l=48, r=16),
+        legend=dict(
+            orientation="h",
+            yanchor="top",
+            y=-0.24,
+            xanchor="center",
+            x=0.5,
+            bgcolor="rgba(255, 255, 255, 0.90)",
+            bordercolor="#e2e8f0",
+            borderwidth=1,
+            font=dict(size=11),
+        ),
     )
     return fig
 
@@ -814,7 +869,18 @@ def _build_backtest_capital_exposure_chart(analytics: dict) -> go.Figure:
         xaxis_type="category",
         template="plotly_white",
         height=330,
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        margin=dict(t=52, b=110, l=48, r=16),
+        legend=dict(
+            orientation="h",
+            yanchor="top",
+            y=-0.24,
+            xanchor="center",
+            x=0.5,
+            bgcolor="rgba(255, 255, 255, 0.90)",
+            bordercolor="#e2e8f0",
+            borderwidth=1,
+            font=dict(size=11),
+        ),
     )
     return fig
 
@@ -1615,14 +1681,14 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                         yaxis_title="累積淨值倍數 (x)",
                         hovermode="x unified",
                         template="plotly_white",
-                        height=440,
-                        margin=dict(t=55, r=20, b=50, l=60),
+                        height=520,
+                        margin=dict(t=55, r=16, b=175, l=52),
                         legend=dict(
                             orientation="v",
                             yanchor="top",
-                            y=1.0,
+                            y=-0.22,
                             xanchor="left",
-                            x=1.02,
+                            x=0.0,
                             bgcolor="rgba(255, 255, 255, 0.92)",
                             bordercolor="#cbd5e1",
                             borderwidth=1,

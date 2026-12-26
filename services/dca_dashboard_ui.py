@@ -72,7 +72,18 @@ def _build_dca_principal_vs_value_fig(report: DCABacktestReport) -> go.Figure:
         hovermode="x unified",
         template="plotly_white",
         height=420,
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        margin=dict(t=52, b=105, l=48, r=16),
+        legend=dict(
+            orientation="h",
+            yanchor="top",
+            y=-0.24,
+            xanchor="center",
+            x=0.5,
+            bgcolor="rgba(255, 255, 255, 0.90)",
+            bordercolor="#e2e8f0",
+            borderwidth=1,
+            font=dict(size=11),
+        ),
     )
     return fig
 
@@ -235,7 +246,18 @@ def _build_dca_vs_tsm_twrr_fig(
         hovermode="x unified",
         template="plotly_white",
         height=340,
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        margin=dict(t=52, b=105, l=48, r=16),
+        legend=dict(
+            orientation="h",
+            yanchor="top",
+            y=-0.24,
+            xanchor="center",
+            x=0.5,
+            bgcolor="rgba(255, 255, 255, 0.90)",
+            bordercolor="#e2e8f0",
+            borderwidth=1,
+            font=dict(size=11),
+        ),
     )
     return fig
 

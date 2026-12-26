@@ -98,7 +98,18 @@ def _build_nav_comparison_fig(report: HistoricalPortfolioReport) -> go.Figure:
         hovermode="x unified",
         template="plotly_white",
         height=390,
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        margin=dict(t=52, b=105, l=48, r=16),
+        legend=dict(
+            orientation="h",
+            yanchor="top",
+            y=-0.24,
+            xanchor="center",
+            x=0.5,
+            bgcolor="rgba(255, 255, 255, 0.90)",
+            bordercolor="#e2e8f0",
+            borderwidth=1,
+            font=dict(size=11),
+        ),
     )
     return fig
 
@@ -137,7 +148,18 @@ def _build_principal_vs_value_fig(report: HistoricalPortfolioReport) -> go.Figur
         hovermode="x unified",
         template="plotly_white",
         height=390,
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        margin=dict(t=52, b=105, l=48, r=16),
+        legend=dict(
+            orientation="h",
+            yanchor="top",
+            y=-0.24,
+            xanchor="center",
+            x=0.5,
+            bgcolor="rgba(255, 255, 255, 0.90)",
+            bordercolor="#e2e8f0",
+            borderwidth=1,
+            font=dict(size=11),
+        ),
     )
     return fig
 
@@ -168,7 +190,18 @@ def _build_underwater_drawdown_fig(report: HistoricalPortfolioReport) -> go.Figu
         hovermode="x unified",
         template="plotly_white",
         height=300,
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        margin=dict(t=52, b=105, l=48, r=16),
+        legend=dict(
+            orientation="h",
+            yanchor="top",
+            y=-0.24,
+            xanchor="center",
+            x=0.5,
+            bgcolor="rgba(255, 255, 255, 0.90)",
+            bordercolor="#e2e8f0",
+            borderwidth=1,
+            font=dict(size=11),
+        ),
     )
     return fig
 
