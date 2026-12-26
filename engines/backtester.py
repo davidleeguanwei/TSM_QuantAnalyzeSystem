@@ -1699,6 +1699,8 @@ def simulate_intra_period_daily_entries(
     quant_score_threshold: float = DEFAULT_QUANT_THRESHOLD,
     significance_level: float = 0.05,
     use_regime_filter: bool = True,
+    use_composite_gate: bool = False,
+    composite_score_threshold: float = 65.0,
     lookback_days: int = 252,
     historical_bundles: Optional[Dict[str, StockRawBundle]] = None,
     benchmark_bundle: Optional[StockRawBundle] = None,
@@ -1816,8 +1818,45 @@ def simulate_intra_period_daily_entries(
             regime_cache[d_str] = (float(st_r.risk_multiplier), str(st_r.regime))
         return regime_cache[d_str]
 
-    # Cache per-(ticker, date) quant evaluation so both strategies share exact computation
+    # Cache per-(ticker, date) quant evaluation so all strategies share exact computation
     eval_cache: Dict[tuple[str, str], Optional[QuantCheckResult]] = {}
+    comp_cache: Dict[tuple[str, str], float] = {}
+    sec_facts_cache: Dict[str, Optional[dict]] = {}
+    if use_composite_gate and market == "US":
+        from services.fundamental_fetcher import _fetch_sec_company_facts
+
+        _sec_dir = settings.CACHE_DIR / "sec_edgar_wf"
+        for t_sym in bundles.keys():
+            try:
+                sec_facts_cache[t_sym] = _fetch_sec_company_facts(t_sym, cache_dir=_sec_dir)
+            except Exception:
+                sec_facts_cache[t_sym] = None
+
+    def _get_composite_on_date(t_sym: str, d_str: str, q_res: QuantCheckResult) -> float:
+        key = (t_sym, d_str)
+        if key in comp_cache:
+            return comp_cache[key]
+        pts = sorted_prices[t_sym]
+        past_pts = [p for p in pts if p.date <= d_str]
+        try:
+            pit_f = fetch_point_in_time_fundamentals(
+                ticker=t_sym,
+                market=market,
+                eval_date=d_str,
+                prices_df=past_pts,
+                sec_company_facts=sec_facts_cache.get(t_sym),
+                use_sec_edgar=(sec_facts_cache.get(t_sym) is not None),
+                ticker_obj=None,
+            )
+        except Exception:
+            pit_f = None
+        c_res = compute_deterministic_composite_score(
+            quant_score=q_res.quant_score,
+            fundamentals=pit_f,
+            threshold=composite_score_threshold,
+        )
+        comp_cache[key] = c_res.composite_score
+        return c_res.composite_score
 
     def _eval_ticker_on_date(t_sym: str, d_str: str) -> Optional[QuantCheckResult]:
         key = (t_sym, d_str)
@@ -1850,22 +1889,34 @@ def simulate_intra_period_daily_entries(
         eval_cache[key] = res
         return res
 
-    strategy_defs = [
+    strategy_defs: List[Tuple[str, str, str, str, Callable[[str, str, QuantCheckResult], bool]]] = [
         (
             "daily_7gate",
             f"📅 期內每日分批・純 7 大關 (單檔上限 {int(round(cap_single * 100))}%)",
             "#059669",
             "solid",
-            lambda q: q.is_statistically_submartingale,
+            lambda _t, _d, q: q.is_statistically_submartingale,
         ),
         (
             "daily_quant",
             f"📅 期內每日分批・過 7 大關且 >= {quant_score_threshold:.0f} (上限 {int(round(cap_single * 100))}%)",
             "#0ea5e9",
             "dot",
-            lambda q: q.is_statistically_submartingale and q.quant_score >= quant_score_threshold,
+            lambda _t, _d, q: q.is_statistically_submartingale and q.quant_score >= quant_score_threshold,
         ),
     ]
+    if use_composite_gate:
+        strategy_defs.append(
+            (
+                "daily_composite",
+                f"📅 期內每日分批・綜合分數 >= {composite_score_threshold:.0f} (無 AI, 上限 {int(round(cap_single * 100))}%)",
+                "#8b5cf6",
+                "solid",
+                lambda t_s, d_s, q: q.is_statistically_submartingale
+                and q.quant_score >= quant_score_threshold
+                and _get_composite_on_date(t_s, d_s, q) >= composite_score_threshold,
+            )
+        )
 
     periods_per_year = 252.0 / max(1.0, float(holding_days))
     rf_annual = 0.015 if market == "TW" else 0.040
@@ -1894,7 +1945,11 @@ def simulate_intra_period_daily_entries(
     dates_with_start = ["起點 (1.0x)", *valid_eval_dates]
 
     out_strategies: List[Dict[str, Any]] = []
-    entries_by_strategy: Dict[str, List[Dict[str, Any]]] = {"daily_7gate": [], "daily_quant": []}
+    entries_by_strategy: Dict[str, List[Dict[str, Any]]] = {
+        "daily_7gate": [],
+        "daily_quant": [],
+        "daily_composite": [],
+    }
 
     for s_key, s_label, s_color, s_dash, pred in strategy_defs:
         period_returns: List[float] = []
@@ -1933,7 +1988,7 @@ def simulate_intra_period_daily_entries(
                     if t_day not in price_maps[t_sym] or exit_d not in price_maps[t_sym]:
                         continue
                     q_res = _eval_ticker_on_date(t_sym, t_day)
-                    if q_res is not None and pred(q_res):
+                    if q_res is not None and pred(t_sym, t_day, q_res):
                         newly_passed.append((t_sym, q_res))
 
                 # Highest quant_score gets priority when remaining budget is limited
@@ -2064,6 +2119,7 @@ def simulate_intra_period_daily_entries(
         "strategies": out_strategies,
         "entries": entries_by_strategy["daily_7gate"],
         "entries_quant": entries_by_strategy["daily_quant"],
+        "entries_composite": entries_by_strategy["daily_composite"],
         "max_single_weight": cap_single,
         "use_regime_filter": use_regime_filter,
     }

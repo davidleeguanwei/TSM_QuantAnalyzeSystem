@@ -1455,6 +1455,8 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                             quant_score_threshold=float(meta.get("quant_threshold", 60.0)),
                             significance_level=float(p_value_limit),
                             use_regime_filter=bool(daily_use_regime),
+                            use_composite_gate=bool(meta.get("use_composite_gate", False)),
+                            composite_score_threshold=float(meta.get("composite_threshold", 65.0)),
                         )
                         st.session_state["bt_daily_sim_result"] = daily_sim_res
 
@@ -1528,11 +1530,13 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                         alt="期內每日分批進場實戰模擬績效、資金動用率與風險指標明細表",
                     )
 
-                    if daily_sim.get("entries") or daily_sim.get("entries_quant"):
+                    if daily_sim.get("entries") or daily_sim.get("entries_quant") or daily_sim.get("entries_composite"):
                         e_7g = daily_sim.get("entries", [])
                         e_q = daily_sim.get("entries_quant", [])
+                        e_c = daily_sim.get("entries_composite", [])
+                        comp_hdr = f" / 綜合分數 {len(e_c)} 筆" if e_c else ""
                         with st.expander(
-                            f"展開檢視「期內每日分批」逐筆進場明細對照（純 7 大關 {len(e_7g)} 筆 / 過 7 大關且 >= 60 {len(e_q)} 筆）",
+                            f"展開檢視「期內每日分批」逐筆進場明細對照（純 7 大關 {len(e_7g)} 筆 / 過 7 大關且 >= 60 {len(e_q)} 筆{comp_hdr}）",
                             expanded=False,
                         ):
                             dt_fmt: Dict[Any, Any] = {
@@ -1543,10 +1547,16 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                                 "扣摩擦淨報酬": "{:+.2%}",
                                 "樣本外對數報酬": "{:+.2%}",
                             }
-                            tab_e1, tab_e2 = st.tabs(
-                                [f"純 7 大關明細 ({len(e_7g)} 筆)", f"過 7 大關且 >= 60 明細 ({len(e_q)} 筆)"]
-                            )
-                            with tab_e1:
+                            tab_labels = [
+                                f"純 7 大關明細 ({len(e_7g)} 筆)",
+                                f"過 7 大關且 >= 60 明細 ({len(e_q)} 筆)",
+                            ]
+                            if e_c:
+                                tab_labels.append(
+                                    f"綜合分數 >= {float(meta.get('composite_threshold', 65.0)):.0f} 明細 ({len(e_c)} 筆)"
+                                )
+                            entry_tabs = st.tabs(tab_labels)
+                            with entry_tabs[0]:
                                 if e_7g:
                                     st.dataframe(
                                         pd.DataFrame(e_7g).style.format(dt_fmt),
@@ -1554,13 +1564,21 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                                         hide_index=True,
                                         alt="期內每日分批純7大關逐筆進場明細",
                                     )
-                            with tab_e2:
+                            with entry_tabs[1]:
                                 if e_q:
                                     st.dataframe(
                                         pd.DataFrame(e_q).style.format(dt_fmt),
                                         width="stretch",
                                         hide_index=True,
                                         alt="期內每日分批過7大關且達量化門檻逐筆進場明細",
+                                    )
+                            if e_c and len(entry_tabs) >= 3:
+                                with entry_tabs[2]:
+                                    st.dataframe(
+                                        pd.DataFrame(e_c).style.format(dt_fmt),
+                                        width="stretch",
+                                        hide_index=True,
+                                        alt="期內每日分批0額度綜合分數逐筆進場明細",
                                     )
 
     # 4. Individual Trade Records Table
