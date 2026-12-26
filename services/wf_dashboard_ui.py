@@ -443,11 +443,26 @@ def _render_idle_capital_allocator(
             f"投入比例 {plan.total_allocated_weight:.1%}" + ("" if is_tw else f"（約 NT${alloc_twd_eq:,.0f}）"),
             delta_color="off",
         )
+        use_live_cash_sweep = bool(st.session_state.get("live_idle_cash_sweep_top", True))
+        can_sweep_now = (
+            use_live_cash_sweep
+            and not is_tw
+            and plan.remaining_cash >= 20.0
+            and (len(plan.rows) >= 2 or (regime_state is not None and regime_state.regime == "BEAR"))
+        )
         m2.metric(
-            "保留現金（未投入餘額）",
+            "保留現金（未投入餘額）" if not can_sweep_now else "閒置資金停泊建議 (SGOV)",
             fmt_money(plan.remaining_cash),
-            f"現金比例 {plan.remaining_cash_pct:.1%}"
-            + ("" if is_tw else f"（約 NT${rem_twd_eq:,.0f}，可停泊 SGOV）"),
+            f"比例 {plan.remaining_cash_pct:.1%}"
+            + (
+                ""
+                if is_tw
+                else (
+                    f"（約 NT${rem_twd_eq:,.0f}，停泊 SGOV 領月息）"
+                    if can_sweep_now
+                    else f"（約 NT${rem_twd_eq:,.0f}，保留現金）"
+                )
+            ),
             delta_color="off",
         )
         m3.metric(
@@ -457,7 +472,7 @@ def _render_idle_capital_allocator(
             delta_color="off",
         )
 
-        if not is_tw and len(plan.rows) >= 2 and plan.remaining_cash >= 20.0:
+        if can_sweep_now:
             st.success(
                 f"💵 **閒置資金可調度停泊建議（已達 {len(plan.rows)} 檔）**：本期剩餘現金 "
                 f"**{fmt_money(plan.remaining_cash)}**（約 **NT${rem_twd_eq:,.0f}**，佔 `{plan.remaining_cash_pct:.1%}`）"

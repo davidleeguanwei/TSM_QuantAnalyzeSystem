@@ -1082,7 +1082,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                 key="bt_max_single_weight_pct",
             )
 
-        c_bt_g1, c_bt_g2 = st.columns([2.2, 0.8], vertical_alignment="bottom")
+        c_bt_g1, c_bt_g2 = st.columns([2.0, 1.0], vertical_alignment="bottom")
         use_bt_comp_gate = c_bt_g1.toggle(
             "📊 啟用綜合分數門檻",
             value=True,
@@ -1099,8 +1099,15 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
             key="bt_composite_threshold",
         )
 
-        enable_ai_blind = st.checkbox(
-            "啟用 AI 盲測評估 (Blind Anonymization，會呼叫 Tavily 與 Gemini API)",
+        c_bt_sw1, c_bt_sw2 = st.columns([1.2, 1.8], vertical_alignment="center")
+        bt_use_cash_sweep = c_bt_sw1.toggle(
+            "💵 閒置現金停泊 SGOV",
+            value=True,
+            help="當期主動持股 >= 2 檔或大盤進入 BEAR 空頭避險時，將未投入之閒置資金停泊於 SGOV 短債國庫券領息（已扣 0.10% 來回價差）；關閉則閒置現金保守計 0%（即時切換、免重跑回測）。",
+            key="bt_idle_cash_sweep",
+        )
+        enable_ai_blind = c_bt_sw2.checkbox(
+            "啟用 AI 盲測評估 (會呼叫 Tavily 與 Gemini API)",
             value=False,
             key="bt_enable_ai",
         )
@@ -1359,8 +1366,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
 
         # 3.5 Multi-Checkpoint Cumulative Equity, Dynamic Exposure & Walk-Forward-Style Risk Table
         st.subheader("📈 多策略累積淨值曲線、標的入選比例與進階風控分析（以全市場樣本為基準）")
-        bt_sz_col1, bt_sz_col2 = st.columns([2.2, 1.0], vertical_alignment="bottom")
-        bt_sizing_mode = bt_sz_col1.segmented_control(
+        bt_sizing_mode = st.segmented_control(
             "投資組合倉位計算口徑（即時切換、免重跑回測）",
             options=["vol_regime", "equal_weight"],
             default="vol_regime",
@@ -1371,12 +1377,6 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
             ),
             key="bt_portfolio_sizing_mode",
         ) or "vol_regime"
-        bt_use_cash_sweep = bt_sz_col2.toggle(
-            "💵 閒置現金停泊 SGOV 短債",
-            value=True,
-            help="當期主動持股 >= 2 檔或大盤 BEAR 空頭避險時，剩餘閒置資金停泊 SGOV 領短債息（已扣 0.10% 來回價差）；關閉則閒置現金計 0%。",
-            key="bt_idle_cash_sweep",
-        )
 
         bt_mkt_str = str(meta.get("market", "TW"))
         bt_mkt_typed: MarketType = "TW" if bt_mkt_str == "TW" else "US"
@@ -2074,6 +2074,12 @@ def main() -> None:
             with r1_c3:
                 enforce_liq = st.toggle("啟用流動性濾網 (近20日均成交額)", value=True, key="live_enforce_liq")
                 enforce_fdr = st.toggle("啟用 BH-FDR 多重檢定校正", value=False, key="live_enforce_fdr")
+                st.toggle(
+                    "💵 閒置現金停泊 SGOV",
+                    value=True,
+                    help="開啟時當主動持股 >= 2 檔或大盤進入 BEAR 空頭避險時，下方資金分配試算會自動建議將剩餘閒置現金可調度停泊於 SGOV（0～3 月美國國庫券 ETF）領月息；關閉則保留為現金。",
+                    key="live_idle_cash_sweep_top",
+                )
 
             r2_c1, r2_c2, r2_c3, r2_c4 = st.columns([1.15, 1.25, 0.72, 0.78], vertical_alignment="bottom")
             with r2_c1:
