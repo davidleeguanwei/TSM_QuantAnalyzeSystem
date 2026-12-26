@@ -1476,20 +1476,26 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
 
                 if run_daily_sim_btn:
                     bt_tickers_used = sorted({r.ticker for r in bt_report.records})
-                    with st.spinner("正在逐日掃描每個切點區間之過關訊號與分批資金配置..."):
-                        daily_sim_res = simulate_intra_period_daily_entries(
-                            tickers=bt_tickers_used,
-                            market=bt_mkt_str,  # type: ignore[arg-type]
-                            evaluation_dates=bt_cutoffs_sorted,
-                            holding_days=int(meta.get("holding_days", 21)),
-                            max_single_weight=float(daily_cap_pct) / 100.0,
-                            quant_score_threshold=float(meta.get("quant_threshold", 60.0)),
-                            significance_level=float(p_value_limit),
-                            use_regime_filter=bool(daily_use_regime),
-                            use_composite_gate=bool(meta.get("use_composite_gate", False)),
-                            composite_score_threshold=float(meta.get("composite_threshold", 65.0)),
-                        )
-                        st.session_state["bt_daily_sim_result"] = daily_sim_res
+                    daily_progress = st.progress(0.0, text="初始化期內每日逐日分批進場模擬引擎...")
+
+                    def _on_daily_progress(pct: float, msg: str) -> None:
+                        daily_progress.progress(pct, text=msg)
+
+                    daily_sim_res = simulate_intra_period_daily_entries(
+                        tickers=bt_tickers_used,
+                        market=bt_mkt_str,  # type: ignore[arg-type]
+                        evaluation_dates=bt_cutoffs_sorted,
+                        holding_days=int(meta.get("holding_days", 21)),
+                        max_single_weight=float(daily_cap_pct) / 100.0,
+                        quant_score_threshold=float(meta.get("quant_threshold", 60.0)),
+                        significance_level=float(p_value_limit),
+                        use_regime_filter=bool(daily_use_regime),
+                        use_composite_gate=bool(meta.get("use_composite_gate", False)),
+                        composite_score_threshold=float(meta.get("composite_threshold", 65.0)),
+                        progress_callback=_on_daily_progress,
+                    )
+                    daily_progress.empty()
+                    st.session_state["bt_daily_sim_result"] = daily_sim_res
 
                 daily_sim = st.session_state.get("bt_daily_sim_result")
                 if daily_sim and daily_sim.get("strategies"):

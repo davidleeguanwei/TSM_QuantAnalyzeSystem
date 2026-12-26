@@ -1712,6 +1712,7 @@ def simulate_intra_period_daily_entries(
     historical_bundles: Optional[Dict[str, StockRawBundle]] = None,
     benchmark_bundle: Optional[StockRawBundle] = None,
     cache_dir: Optional[Path] = None,
+    progress_callback: Optional[Callable[[float, str], None]] = None,
 ) -> Dict[str, Any]:
     """Simulate Tab-1-style daily staggered entries inside each [T0, T0+H] checkpoint window.
 
@@ -1726,8 +1727,13 @@ def simulate_intra_period_daily_entries(
     """
     from engines.regime_filter import DEFAULT_BENCHMARK_BY_MARKET, classify_market_regime
 
+    def _report_progress(pct: float, msg: str) -> None:
+        if progress_callback is not None:
+            progress_callback(max(0.0, min(1.0, float(pct))), msg)
+
     eval_dates = sorted(set(evaluation_dates))
     if not tickers or not eval_dates:
+        _report_progress(1.0, "無有效回測標的或切點。")
         return {"dates": [], "raw_dates": [], "strategies": [], "entries": []}
 
     bt_cache = cache_dir or (settings.CACHE_DIR / "backtest_history")
@@ -1741,7 +1747,12 @@ def simulate_intra_period_daily_entries(
     if historical_bundles is not None:
         bundles = dict(historical_bundles)
     else:
-        for sym in tickers:
+        total_t = max(1, len(tickers))
+        for t_idx, sym in enumerate(tickers, start=1):
+            _report_progress(
+                0.02 + 0.08 * (t_idx / total_t),
+                f"載入歷史股價資料 ({t_idx}/{total_t} 檔)：{sym}",
+            )
             raw_s = str(sym).strip().upper()
             norm = f"{raw_s}.TW" if (market == "TW" and "." not in raw_s) else raw_s
             loaded = None
@@ -1831,18 +1842,27 @@ def simulate_intra_period_daily_entries(
     sec_facts_cache: Dict[str, Optional[dict]] = {}
     yf_preload_cache: Dict[str, PreloadedYFTicker] = {}
     if use_composite_gate:
+        total_b = max(1, len(bundles))
         if market == "US":
             from services.fundamental_fetcher import _fetch_sec_company_facts
 
             _sec_dir = settings.CACHE_DIR / "sec_edgar_wf"
-            for t_sym in bundles.keys():
+            for b_idx, t_sym in enumerate(bundles.keys(), start=1):
+                _report_progress(
+                    0.10 + 0.10 * (b_idx / total_b),
+                    f"預載 SEC EDGAR 歷史財報快照 ({b_idx}/{total_b} 檔)：{t_sym}",
+                )
                 try:
                     sec_facts_cache[t_sym] = _fetch_sec_company_facts(t_sym, cache_dir=_sec_dir)
                 except Exception:
                     sec_facts_cache[t_sym] = None
         else:
             # Preload TW yfinance quarterly statements ONCE per ticker (turns 1,600 HTTP calls into ~8!)
-            for t_sym in bundles.keys():
+            for b_idx, t_sym in enumerate(bundles.keys(), start=1):
+                _report_progress(
+                    0.10 + 0.10 * (b_idx / total_b),
+                    f"預載台股季財報與本益比快照 ({b_idx}/{total_b} 檔)：{t_sym}",
+                )
                 yf_preload_cache[t_sym] = preload_yf_ticker_data(t_sym)
 
     def _get_composite_on_date(t_sym: str, d_str: str, q_res: QuantCheckResult) -> float:
@@ -1964,7 +1984,16 @@ def simulate_intra_period_daily_entries(
         "daily_composite": [],
     }
 
-    for s_key, s_label, s_color, s_dash, pred in strategy_defs:
+    total_period_days = sum(len(period_windows[d0]) for d0 in valid_eval_dates)
+    num_strategies = len(strategy_defs)
+    total_sim_days = max(1, num_strategies * total_period_days)
+    strategy_short_names = {
+        "daily_7gate": "純 7 大關",
+        "daily_quant": f"過 7 大關且 >= {quant_score_threshold:.0f}",
+        "daily_composite": f"綜合分數 >= {composite_score_threshold:.0f}",
+    }
+
+    for s_idx, (s_key, s_label, s_color, s_dash, pred) in enumerate(strategy_defs):
         period_returns: List[float] = []
         capital_exposures: List[float] = []
         counts: List[int] = []
@@ -1972,15 +2001,24 @@ def simulate_intra_period_daily_entries(
         trade_simple_rets: List[float] = []
         skipped_budget_count = 0
         eq = 1.0
+        s_short = strategy_short_names.get(s_key, s_key)
+        cum_days_before_period = 0
 
-        for d0 in valid_eval_dates:
+        for p_idx, d0 in enumerate(valid_eval_dates, start=1):
             win_days = period_windows[d0]
+            win_len = len(win_days)
             allocated = 0.0
             invested: set[str] = set()
             p_ret = 0.0
             p_entries = 0
 
             for day_offset, (entry_cal_idx, t_day) in enumerate(win_days):
+                global_day_idx = s_idx * total_period_days + cum_days_before_period + day_offset + 1
+                _report_progress(
+                    0.20 + 0.78 * (global_day_idx / total_sim_days),
+                    f"策略 {s_idx + 1}/{num_strategies} [{s_short}] ｜ 切點 {d0}（第 {p_idx}/{num_dates} 期）｜ "
+                    f"期內第 {day_offset + 1}/{win_len} 天 ({t_day})（總進度 {global_day_idx}/{total_sim_days} 天）",
+                )
                 if allocated >= 1.0 - 1e-6 or len(invested) >= len(bundles):
                     break
                 # Each entry holds for a FULL holding_days (t_day -> t_day + H)
@@ -2059,6 +2097,7 @@ def simulate_intra_period_daily_entries(
             counts.append(p_entries)
             eq *= max(1e-6, 1.0 + p_ret)
             equity_curve.append(round(eq, 6))
+            cum_days_before_period += win_len
 
         p_arr = np.asarray(period_returns, dtype=float)
         cum_return = float(equity_curve[-1] - 1.0)
@@ -2127,6 +2166,7 @@ def simulate_intra_period_daily_entries(
             }
         )
 
+    _report_progress(1.0, f"期內每日分批模擬完成！（共掃描 {num_dates} 期 × {total_period_days} 個交易日樣本）")
     return {
         "dates": dates_with_start,
         "raw_dates": valid_eval_dates,
