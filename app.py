@@ -1609,13 +1609,28 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                             )
                         )
                     fig_cmp.update_layout(
-                        title="單日切點進場 vs. 期內每日逐日分批進場 — 累積淨值對照（起點 = 1.00x）",
+                        title=dict(
+                            text="單日切點進場 vs. 期內每日逐日分批進場 — 累積淨值對照（起點 = 1.00x）",
+                            x=0.0,
+                            xanchor="left",
+                        ),
                         xaxis_title="歷史評估期別 T0",
                         yaxis_title="累積淨值倍數 (x)",
                         hovermode="x unified",
                         template="plotly_white",
-                        height=420,
-                        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+                        height=440,
+                        margin=dict(t=55, r=20, b=50, l=60),
+                        legend=dict(
+                            orientation="v",
+                            yanchor="top",
+                            y=1.0,
+                            xanchor="left",
+                            x=1.02,
+                            bgcolor="rgba(255, 255, 255, 0.92)",
+                            bordercolor="#cbd5e1",
+                            borderwidth=1,
+                            font=dict(size=11),
+                        ),
                     )
                     st.plotly_chart(
                         fig_cmp,
