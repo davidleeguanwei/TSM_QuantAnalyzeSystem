@@ -1246,15 +1246,16 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
         ]
         if filtered_out_recs:
             fo_simple = float(np.exp(float(np.mean([r.realized_log_return for r in filtered_out_recs]))) - 1.0)
-            fo_win = float(sum(1 for r in filtered_out_recs if r.is_winner) / len(filtered_out_recs))
+            fo_wins = int(sum(1 for r in filtered_out_recs if r.is_winner))
+            fo_losses = len(filtered_out_recs) - fo_wins
             k4.metric(
-                "綜合門檻濾除樣本",
+                "綜合門檻剔除樣本",
                 f"{len(filtered_out_recs)} 筆",
-                f"濾除組均報酬 {fo_simple:+.2%} ｜ 勝率 {fo_win:.1%}",
-                delta_color="inverse" if fo_simple < q_simple_ret else "off",
+                f"這 {len(filtered_out_recs)} 筆事後均報酬 {fo_simple:+.2%}（{fo_wins} 漲 / {fo_losses} 跌）",
+                delta_color="off",
             )
         else:
-            k4.metric("綜合門檻濾除樣本", "0 筆", "所有量化達標股皆通過綜合門檻", delta_color="off")
+            k4.metric("綜合門檻剔除樣本", "0 筆", "所有量化達標股皆通過綜合門檻", delta_color="off")
     else:
         if bt_report.hybrid_signals > 0:
             h_simple_ret = float(np.exp(bt_report.hybrid_mean_log_return) - 1.0)
