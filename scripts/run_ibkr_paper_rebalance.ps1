@@ -20,7 +20,7 @@ $env:PYTHONUTF8 = "1"
 $OutputEncoding = [System.Text.Encoding]::UTF8
 
 Add-Content -Path $LogFile -Encoding UTF8 -Value "`n==================== [$Timestamp] START ===================="
-& "C:\Python314\python.exe" "scripts\ibkr_paper_rebalance.py" --execute --port 4002 2>&1 | Out-File -FilePath $LogFile -Append -Encoding UTF8
+& "C:\Python314\python.exe" "scripts\ibkr_paper_rebalance.py" --execute --port 4002 --use-composite-gate --composite-threshold 65 2>&1 | Out-File -FilePath $LogFile -Append -Encoding UTF8
 $ExitCode = $LASTEXITCODE
 $EndTimestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
 Add-Content -Path $LogFile -Encoding UTF8 -Value "==================== [$EndTimestamp] END (ExitCode=$ExitCode) ===================="
