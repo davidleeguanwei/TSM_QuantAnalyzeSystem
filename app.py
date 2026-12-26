@@ -1715,85 +1715,151 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                                         alt="期內每日分批0額度綜合分數逐筆進場明細",
                                     )
 
-    # 4. Individual Trade Records Table
-    st.subheader("📋 歷史切點樣本外驗證明細")
-    filter_col1, filter_col2 = st.columns(2)
+    # 4. Individual Trade Records Table (Collapsible + Scrollable + 4 Strategy Sub-Tabs)
+    st.subheader("📋 歷史切點樣本外驗證明細（單日切點進場）")
+    q_thr_bt = float(meta.get("quant_threshold", 60.0))
+    c_thr_bt = float(meta.get("composite_threshold", 65.0))
     available_dates = sorted({r.eval_date for r in bt_report.records})
-    with filter_col1:
-        date_filter = st.multiselect(
-            "依切點 T0 篩選",
-            options=available_dates,
-            default=available_dates,
-            key="bt_table_date_filter",
+
+    def _rec_to_row(rec: Any, v_disp: str) -> Dict[str, Any]:
+        return {
+            "切點 T0": rec.eval_date,
+            "結算日 T1": rec.exit_date,
+            "代號": rec.ticker,
+            "名稱": rec.name,
+            "T0 還原價": rec.price_at_t0,
+            "T1 還原價": rec.price_at_t1,
+            "扣摩擦淨報酬": float(np.exp(rec.realized_log_return) - 1.0),
+            "樣本外對數報酬": rec.realized_log_return,
+            "是否正報酬": "✅ 勝" if rec.is_winner else "❌ 負",
+            "通過 7 大關": "✅ 通過" if rec.is_statistically_submartingale else "❌ 未通過",
+            "量化分數": rec.quant_score,
+            "綜合分數": rec.final_composite_score,
+            "評估狀態": v_disp,
+            "AI 讀到的新聞篇數": rec.news_count,
+            "判斷理由": rec.ai_reasoning or "—",
+        }
+
+    def _resolve_verdict(rec: Any) -> tuple[str, str]:
+        if rec.ai_verdict:
+            return rec.ai_verdict, VERDICT_BADGES.get(rec.ai_verdict, rec.ai_verdict)
+        if rec.ai_reasoning.startswith("0 額度綜合分數"):
+            return "0 額度綜合 (無 AI)", "📊 0 額度綜合 (無 AI)"
+        if rec.ai_reasoning.startswith("AI 評估服務暫時無法回應"):
+            return "AI 降級 (維持量化)", "⚠️ AI 降級 (維持量化)"
+        if rec.ai_reasoning:
+            return "無新聞 (中性維持)", "⚪ 無新聞 (中性維持)"
+        return "未啟用 AI", "—"
+
+    all_rec_total = len(bt_report.records)
+    sg_rec_total = sum(1 for r in bt_report.records if r.is_statistically_submartingale)
+    q_rec_total = sum(
+        1 for r in bt_report.records if r.is_statistically_submartingale and r.quant_score >= q_thr_bt
+    )
+    if use_comp_only:
+        c_rec_total = sum(
+            1
+            for r in bt_report.records
+            if r.is_statistically_submartingale
+            and r.quant_score >= q_thr_bt
+            and r.final_composite_score >= c_thr_bt
         )
-    with filter_col2:
-        verdict_filter = st.multiselect(
-            "依評估／AI 判定狀態篩選",
-            options=["STRONG", "MODERATE", "NEUTRAL", "WEAK", "BROKEN", "0 額度綜合 (無 AI)", "無新聞 (中性維持)", "AI 降級 (維持量化)", "未啟用 AI"],
-            default=["STRONG", "MODERATE", "NEUTRAL", "WEAK", "BROKEN", "0 額度綜合 (無 AI)", "無新聞 (中性維持)", "AI 降級 (維持量化)", "未啟用 AI"],
-            key="bt_table_verdict_filter_v2",
+        c_tab_prefix = f"綜合分數 >= {c_thr_bt:.0f}"
+    else:
+        c_rec_total = sum(
+            1
+            for r in bt_report.records
+            if r.is_statistically_submartingale
+            and (r.ai_verdict is not None or bool(r.ai_reasoning))
+            and r.final_composite_score >= q_thr_bt
+            and r.ai_verdict != "BROKEN"
         )
+        c_tab_prefix = "量化+AI 混合組"
 
     filtered_records = []
-    trade_rows = []
-    for rec in bt_report.records:
-        if rec.ai_verdict:
-            verdict_key = rec.ai_verdict
-            verdict_display = VERDICT_BADGES.get(rec.ai_verdict, rec.ai_verdict)
-        elif rec.ai_reasoning.startswith("0 額度綜合分數"):
-            verdict_key = "0 額度綜合 (無 AI)"
-            verdict_display = "📊 0 額度綜合 (無 AI)"
-        elif rec.ai_reasoning.startswith("AI 評估服務暫時無法回應"):
-            verdict_key = "AI 降級 (維持量化)"
-            verdict_display = "⚠️ AI 降級 (維持量化)"
-        elif rec.ai_reasoning:
-            verdict_key = "無新聞 (中性維持)"
-            verdict_display = "⚪ 無新聞 (中性維持)"
-        else:
-            verdict_key = "未啟用 AI"
-            verdict_display = "—"
+    with st.expander(
+        f"展開檢視「單日切點進場」樣本外驗證明細對照（全樣本 {all_rec_total} 筆 / 純 7 大關 {sg_rec_total} 筆 / "
+        f"過 7 大關且 >= {q_thr_bt:.0f} {q_rec_total} 筆 / {c_tab_prefix} {c_rec_total} 筆）",
+        expanded=False,
+    ):
+        filter_col1, filter_col2 = st.columns(2)
+        with filter_col1:
+            date_filter = st.multiselect(
+                "依切點 T0 篩選",
+                options=available_dates,
+                default=available_dates,
+                key="bt_table_date_filter",
+            )
+        with filter_col2:
+            verdict_filter = st.multiselect(
+                "依評估／AI 判定狀態篩選",
+                options=["STRONG", "MODERATE", "NEUTRAL", "WEAK", "BROKEN", "0 額度綜合 (無 AI)", "無新聞 (中性維持)", "AI 降級 (維持量化)", "未啟用 AI"],
+                default=["STRONG", "MODERATE", "NEUTRAL", "WEAK", "BROKEN", "0 額度綜合 (無 AI)", "無新聞 (中性維持)", "AI 降級 (維持量化)", "未啟用 AI"],
+                key="bt_table_verdict_filter_v2",
+            )
 
-        if rec.eval_date not in date_filter or verdict_key not in verdict_filter:
-            continue
-        filtered_records.append((rec, verdict_display))
-        trade_rows.append(
-            {
-                "切點 T0": rec.eval_date,
-                "結算日 T1": rec.exit_date,
-                "代號": rec.ticker,
-                "名稱": rec.name,
-                "T0 還原價": rec.price_at_t0,
-                "T1 還原價": rec.price_at_t1,
-                "扣摩擦淨報酬": float(np.exp(rec.realized_log_return) - 1.0),
-                "樣本外對數報酬": rec.realized_log_return,
-                "是否正報酬": "✅ 勝" if rec.is_winner else "❌ 負",
-                "通過 7 大關": "✅ 通過" if rec.is_statistically_submartingale else "❌ 未通過",
-                "量化分數": rec.quant_score,
-                "綜合分數": rec.final_composite_score,
-                "評估狀態": verdict_display,
-                "AI 讀到的新聞篇數": rec.news_count,
-                "判斷理由": rec.ai_reasoning or "—",
-            }
-        )
+        rows_all: List[Dict[str, Any]] = []
+        rows_sg: List[Dict[str, Any]] = []
+        rows_q: List[Dict[str, Any]] = []
+        rows_c: List[Dict[str, Any]] = []
 
-    if trade_rows:
-        df_trades = pd.DataFrame(trade_rows)
-        st.table(
-            df_trades.style.format(
-                {
-                    "T0 還原價": "{:.2f}",
-                    "T1 還原價": "{:.2f}",
-                    "扣摩擦淨報酬": "{:+.2%}",
-                    "樣本外對數報酬": "{:+.2%}",
-                    "量化分數": "{:.2f}",
-                    "綜合分數": "{:.2f}",
-                }
-            ),
-            border="horizontal",
-            width="stretch",
-            hide_index=True,
-            alt="歷史切點樣本外驗證明細與 AI 判斷理由（自動換行展開）",
+        for rec in bt_report.records:
+            v_key, v_disp = _resolve_verdict(rec)
+            if rec.eval_date not in date_filter or v_key not in verdict_filter:
+                continue
+            filtered_records.append((rec, v_disp))
+            row = _rec_to_row(rec, v_disp)
+            rows_all.append(row)
+            if rec.is_statistically_submartingale:
+                rows_sg.append(row)
+                if rec.quant_score >= q_thr_bt:
+                    rows_q.append(row)
+                    if use_comp_only:
+                        if rec.final_composite_score >= c_thr_bt:
+                            rows_c.append(row)
+                    else:
+                        if (
+                            (rec.ai_verdict is not None or bool(rec.ai_reasoning))
+                            and rec.final_composite_score >= q_thr_bt
+                            and rec.ai_verdict != "BROKEN"
+                        ):
+                            rows_c.append(row)
+
+        bt_df_fmt: Dict[Any, Any] = {
+            "T0 還原價": "{:.2f}",
+            "T1 還原價": "{:.2f}",
+            "扣摩擦淨報酬": "{:+.2%}",
+            "樣本外對數報酬": "{:+.2%}",
+            "量化分數": "{:.2f}",
+            "綜合分數": "{:.2f}",
+        }
+        sd_tabs = st.tabs(
+            [
+                f"1. 全樣本策略 ({len(rows_all)} 筆)",
+                f"2. 純 7 大關策略 ({len(rows_sg)} 筆)",
+                f"3. 過 7 大關且 >= {q_thr_bt:.0f} ({len(rows_q)} 筆)",
+                f"4. {c_tab_prefix} ({len(rows_c)} 筆)",
+            ]
         )
+        for tab_obj, sub_rows, alt_txt in [
+            (sd_tabs[0], rows_all, "單日切點進場全樣本驗證明細"),
+            (sd_tabs[1], rows_sg, "單日切點進場純7大關驗證明細"),
+            (sd_tabs[2], rows_q, "單日切點進場過7大關且達量化門檻驗證明細"),
+            (sd_tabs[3], rows_c, "單日切點進場綜合分數策略驗證明細"),
+        ]:
+            with tab_obj:
+                if sub_rows:
+                    st.dataframe(
+                        pd.DataFrame(sub_rows).style.format(bt_df_fmt),
+                        width="stretch",
+                        hide_index=True,
+                        height=420,
+                        alt=alt_txt,
+                    )
+                else:
+                    st.info("目前篩選條件下無符合此策略之交易明細。")
+
+    if filtered_records:
 
         # Transparent AI blind-test evidence drawer (news count, masked snippets, reasoning)
         ai_evidence_records = [
