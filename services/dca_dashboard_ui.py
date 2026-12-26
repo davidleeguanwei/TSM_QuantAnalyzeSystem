@@ -431,6 +431,11 @@ def render_dca_benchmark_tab() -> None:
                 f"注意：目前 DCA 為 `{report.config.market}` 市場，但疊加的嚴格雙軌主動策略是 `{wf_rep.market}` 市場；"
                 "若要公平對比，請先到「🛡️ 嚴格雙軌 Walk-Forward」改跑同一市場與標的池。"
             )
+    else:
+        st.info(
+            "💡 **尚未疊加主動策略對照曲線**：請先前往 **「🛡️ 嚴格雙軌 Walk-Forward 驗證報表」** 執行一次同市場之回測，"
+            "切回本頁就會自動疊加紅線對比 TWRR 淨值，並顯示下方「⚖️ 相同每月定期定額資金・最終總資產公平對決」！"
+        )
     st.plotly_chart(
         _build_dca_vs_tsm_twrr_fig(report, wf_rep, wf_tickers=wf_tickers),
         width="stretch",
@@ -446,7 +451,7 @@ def render_dca_benchmark_tab() -> None:
             st.caption(
                 f"公平對照規則：在共同重疊區間 `{fair['start_date']} ~ {fair['end_date']}` 內，"
                 f"於**完全相同的日期投入完全相同的每期金額**（共 `{fair['deposit_count']}` 期，累積本金 `{fair['total_principal']:,.0f}`），"
-                "分別依 DCA 單位淨值與嚴格雙軌主動策略單位淨值（已內含閒置現金 0% 利息與摩擦成本）換算期末總資產與 XIRR。"
+                "分別依 DCA 單位淨值與嚴格雙軌主動策略單位淨值（已內含真實摩擦成本與 Tab 2 所選之閒置資金 SGOV 停泊設定）換算期末總資產與 XIRR。"
             )
             raw_dv = fair["diff_wf_minus_dca"]
             raw_dp = fair["diff_pct"]
