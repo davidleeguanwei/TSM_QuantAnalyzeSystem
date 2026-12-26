@@ -1184,11 +1184,26 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
     meta = st.session_state.get("backtest_meta", {})
     mkt_code = meta.get("market", "-")
     friction_note = "台股實扣手續費+證交稅+滑價 (~0.785%)" if mkt_code == "TW" else "美股實扣雙邊滑價 (~0.10%)"
+    use_comp_only = bool(meta.get("use_composite_gate", False)) and not bool(meta.get("enable_ai", False))
+    comp_thr = float(meta.get("composite_threshold", 65.0))
+    comp_recs = [
+        r for r in bt_report.records
+        if r.is_statistically_submartingale and r.final_composite_score >= comp_thr
+    ]
+    comp_count = len(comp_recs)
+    comp_win_rate = float(sum(1 for r in comp_recs if r.is_winner) / comp_count) if comp_count > 0 else 0.0
+    comp_mean_log_ret = float(np.mean([r.realized_log_return for r in comp_recs])) if comp_count > 0 else 0.0
+
+    ai_mode_text = (
+        "AI 盲測 `啟用`"
+        if meta.get("enable_ai")
+        else (f"0 額度綜合門檻 `>={comp_thr:.0f} (無 AI)`" if use_comp_only else "AI 盲測 `關閉 (純量化)`")
+    )
     st.caption(
         f"回測條件：市場 `{mkt_code}` ｜ 持有期 `H={meta.get('holding_days', 21)}` 交易日 ｜ "
         f"交易摩擦 `{friction_note}` ｜ "
         f"量化基準門檻 `>={meta.get('quant_threshold', 60.0):.0f}` ｜ "
-        f"AI 盲測 `{'啟用' if meta.get('enable_ai') else '關閉 (純量化)'}`"
+        f"{ai_mode_text}"
     )
 
     # 1. KPI Summary Cards
@@ -1199,7 +1214,17 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
         f"{bt_report.quant_only_win_rate:.1%}",
         f"平均對數報酬 {bt_report.quant_only_mean_log_return:+.2%} (n={bt_report.quant_only_signals})",
     )
-    if bt_report.hybrid_signals > 0:
+    if use_comp_only:
+        if comp_count > 0:
+            win_delta = comp_win_rate - bt_report.quant_only_win_rate
+            k3.metric(
+                f"綜合分數組勝率 (>={comp_thr:.0f})",
+                f"{comp_win_rate:.1%}",
+                f"{win_delta:+.1%} vs 純量化 (n={comp_count})",
+            )
+        else:
+            k3.metric(f"綜合分數組勝率 (>={comp_thr:.0f})", "N/A", "無達綜合分數門檻樣本")
+    elif bt_report.hybrid_signals > 0:
         win_delta = bt_report.hybrid_win_rate - bt_report.quant_only_win_rate
         k3.metric(
             "量化+AI 混合組勝率",
@@ -1254,11 +1279,17 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
             "等效簡單報酬率": float(np.exp(bt_report.quant_only_mean_log_return) - 1.0),
         },
         {
-            "分組": "量化＋AI 混合組 (Quant + AI Filter)",
-            "樣本數": bt_report.hybrid_signals,
-            "勝率 (S_T1 > S_T0)": bt_report.hybrid_win_rate,
-            "平均樣本外對數報酬": bt_report.hybrid_mean_log_return,
-            "等效簡單報酬率": float(np.exp(bt_report.hybrid_mean_log_return) - 1.0),
+            "分組": f"綜合分數組 (無 AI，過 7 大關且 >= {comp_thr:.0f})"
+            if use_comp_only
+            else "量化＋AI 混合組 (Quant + AI Filter)",
+            "樣本數": comp_count if use_comp_only else bt_report.hybrid_signals,
+            "勝率 (S_T1 > S_T0)": comp_win_rate if use_comp_only else bt_report.hybrid_win_rate,
+            "平均樣本外對數報酬": comp_mean_log_ret if use_comp_only else bt_report.hybrid_mean_log_return,
+            "等效簡單報酬率": (
+                float(np.exp(comp_mean_log_ret) - 1.0) if comp_count > 0 else 0.0
+            )
+            if use_comp_only
+            else float(np.exp(bt_report.hybrid_mean_log_return) - 1.0),
         },
         {
             "分組": "AI 判定 STRONG 子集合",
@@ -1598,7 +1629,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
             "依評估／AI 判定狀態篩選",
             options=["STRONG", "MODERATE", "NEUTRAL", "WEAK", "BROKEN", "0 額度綜合 (無 AI)", "無新聞 (中性維持)", "AI 降級 (維持量化)", "未啟用 AI"],
             default=["STRONG", "MODERATE", "NEUTRAL", "WEAK", "BROKEN", "0 額度綜合 (無 AI)", "無新聞 (中性維持)", "AI 降級 (維持量化)", "未啟用 AI"],
-            key="bt_table_verdict_filter",
+            key="bt_table_verdict_filter_v2",
         )
 
     filtered_records = []
