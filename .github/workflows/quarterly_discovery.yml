@@ -69,7 +69,8 @@ jobs:
           python engines/top100_discovery.py \
             --eval-years "$EVAL_YEARS" \
             --holding-days "$HOLD_DAYS" \
-            --max-single-weight 1.0 \
+            --max-single-weight 0.25 \
+            --composite-threshold 65 \
             $NOTIFY_FLAG
 
       - name: Commit Updated Top 100 Discovery Report

@@ -16,6 +16,7 @@ Workflow:
 from __future__ import annotations
 
 import argparse
+from bisect import bisect_right
 import json
 import logging
 import math
@@ -242,7 +243,10 @@ def discover_market_top_portfolios(
     universe_source: str,
     eval_years: int = 5,
     holding_days: int = 21,
-    max_single_weight: float = 1.0,
+    max_single_weight: float = 0.25,
+    use_composite_gate: bool = True,
+    composite_threshold: float = 65.0,
+    daily_staggered_entry: bool = True,
     beam_width: int = 60,
     max_size: int = 12,
     allow_network: bool = True,
@@ -291,9 +295,11 @@ def discover_market_top_portfolios(
     oos_bm = bm_rets[split_idx:]
 
     rebal_indices = list(range(min_start, len(cal) - 2, 21))
+    rebal_indices_set = set(rebal_indices)
     regime_at_rebal: Dict[int, float] = {}
     regime_code_at_rebal: Dict[int, str] = {}
-    for r_idx in rebal_indices:
+    regime_scan_indices = list(range(min_start, len(cal) - 2)) if daily_staggered_entry else rebal_indices
+    for r_idx in regime_scan_indices:
         rg = classify_market_regime(bm_pts[: r_idx + 1], market=market, benchmark_ticker=bm_bundle.ticker, as_of_date=cal[r_idx])
         regime_at_rebal[r_idx] = rg.risk_multiplier
         regime_code_at_rebal[r_idx] = rg.regime
@@ -320,21 +326,95 @@ def discover_market_top_portfolios(
             cur_budget = regime_at_rebal[cal_idx - 1]
         budget_vec[d_i] = cur_budget
 
+    # Preload SEC EDGAR (US) or yfinance quarterly statements (TW) once per ticker for 0-quota composite gate
+    sec_facts_cache: Dict[str, Optional[dict]] = {}
+    yf_preload_cache: Dict[str, Any] = {}
+    if use_composite_gate:
+        from services.fundamental_fetcher import (
+            PreloadedYFTicker,
+            _fetch_sec_company_facts,
+            compute_deterministic_composite_score,
+            fetch_point_in_time_fundamentals,
+            preload_yf_ticker_data,
+        )
+
+        if market == "US":
+            _sec_dir = settings.CACHE_DIR / "sec_edgar_wf"
+            _sec_sub = _sec_dir / "sec_edgar"
+            if allow_network and max_workers > 1:
+                def _load_sec(sym: str) -> Tuple[str, Optional[dict]]:
+                    try:
+                        return sym, _fetch_sec_company_facts(sym, cache_dir=_sec_dir)
+                    except Exception:
+                        return sym, None
+
+                with ThreadPoolExecutor(max_workers=max(4, max_workers)) as ex:
+                    for sym, facts in ex.map(_load_sec, valid_tickers):
+                        sec_facts_cache[sym] = facts
+                        if facts is None:
+                            yf_preload_cache[sym] = PreloadedYFTicker(sym, fetch=False)
+            else:
+                for t in valid_tickers:
+                    facts_obj = None
+                    if allow_network:
+                        try:
+                            facts_obj = _fetch_sec_company_facts(t, cache_dir=_sec_dir)
+                        except Exception:
+                            facts_obj = None
+                    else:
+                        # Offline mode: only read already-cached SEC JSON on disk (zero network)
+                        safe_t = t.strip().upper().replace(".", "-")
+                        for cand_dir in (_sec_sub, settings.CACHE_DIR / "sec_edgar"):
+                            if cand_dir.exists():
+                                m_files = sorted(cand_dir.glob(f"facts_{safe_t}_*.json"), reverse=True)
+                                if not m_files:
+                                    m_files = sorted(cand_dir.glob(f"{safe_t}_*.json"), reverse=True)
+                                if m_files:
+                                    try:
+                                        facts_obj = json.loads(m_files[0].read_text(encoding="utf-8"))
+                                        break
+                                    except Exception:
+                                        pass
+                    sec_facts_cache[t] = facts_obj
+                    if facts_obj is None:
+                        yf_preload_cache[t] = PreloadedYFTicker(t, fetch=False)
+        else:
+            if allow_network and max_workers > 1:
+                with ThreadPoolExecutor(max_workers=max(4, max_workers)) as ex:
+                    for sym, pre_obj in zip(valid_tickers, ex.map(preload_yf_ticker_data, valid_tickers)):
+                        yf_preload_cache[sym] = pre_obj
+            else:
+                for t in valid_tickers:
+                    yf_preload_cache[t] = (
+                        preload_yf_ticker_data(t) if allow_network else PreloadedYFTicker(t, fetch=False)
+                    )
+
     for t_i, t in enumerate(valid_tickers):
+        if (t_i + 1) % 25 == 0 or t_i == 0:
+            print(f"[{market}] precomputing signals {t_i + 1}/{T} ({t})...", flush=True)
         bars = clean_and_enrich_prices(bundles[t].prices, market=market)
         if len(bars) < 60:
             continue
+        bar_dates = [b.date for b in bars]
+        bar_pts = [
+            PricePoint(date=b.date, open=b.open, high=b.high, low=b.low, close=b.close, volume=b.volume)
+            for b in bars
+        ]
         by_d = {bar.date: bar for bar in bars}
         active_exit_idx = -1
         active_w = 0.0
         last_close = 0.0
         pending = None
+        invested_in_period = False
         for cal_idx in range(min_start, len(cal)):
             d_str = cal[cal_idx]
             bar = by_d.get(d_str)
             d_pos = cal_idx - (min_start + 1)
             day_ret = 0.0
             day_w = 0.0
+
+            if cal_idx in rebal_indices_set:
+                invested_in_period = False
 
             if active_exit_idx >= 0:
                 if cal_idx >= active_exit_idx and bar is not None:
@@ -374,21 +454,48 @@ def discover_market_top_portfolios(
                 raw_w_mat[t_i, d_pos] = day_w
                 unit_ret_mat[t_i, d_pos] = day_ret
 
-            if cal_idx in regime_at_rebal and regime_at_rebal[cal_idx] > 0.0:
-                past = [b for b in bars if b.date <= d_str][-253:]
-                if len(past) >= 60:
+            can_scan = (
+                (cal_idx in regime_at_rebal and regime_at_rebal[cal_idx] > 0.0 and not invested_in_period and active_exit_idx < 0 and pending is None)
+                if daily_staggered_entry
+                else (cal_idx in rebal_indices_set and regime_at_rebal.get(cal_idx, 0.0) > 0.0)
+            )
+            if can_scan:
+                pos_r = bisect_right(bar_dates, d_str)
+                if pos_r >= 60:
+                    past_pts = bar_pts[max(0, pos_r - 253) : pos_r]
                     sb = StockRawBundle(
                         ticker=t,
                         name=bundles[t].name,
                         market=market,
-                        prices=[PricePoint(date=b.date, open=b.open, high=b.high, low=b.low, close=b.close, volume=b.volume) for b in past],
+                        prices=past_pts,
                     )
                     reg_raw = regime_code_at_rebal[cal_idx]
                     reg_typed: RegimeType = "BULL" if reg_raw == "BULL" else ("BEAR" if reg_raw == "BEAR" else "SIDEWAYS")
                     q = evaluate_batch([sb], config=quant_cfg, market_regime=reg_typed)[0]
                     tw_w = q.target_vol_weight
-                    if q.is_statistically_submartingale and tw_w is not None and tw_w > 0.0:
-                        pending = {"w": float(tw_w), "def": 0}
+                    passed = bool(q.is_statistically_submartingale and tw_w is not None and tw_w > 0.0)
+                    if passed and use_composite_gate:
+                        try:
+                            pit_f = fetch_point_in_time_fundamentals(
+                                ticker=t,
+                                market=market,
+                                eval_date=d_str,
+                                prices_df=past_pts,
+                                sec_company_facts=sec_facts_cache.get(t),
+                                use_sec_edgar=(sec_facts_cache.get(t) is not None),
+                                ticker_obj=yf_preload_cache.get(t),
+                            )
+                        except Exception:
+                            pit_f = None
+                        comp = compute_deterministic_composite_score(
+                            quant_score=q.quant_score,
+                            fundamentals=pit_f,
+                            threshold=composite_threshold,
+                        )
+                        passed = comp.passed_threshold
+                    if passed and tw_w is not None:
+                        pending = {"w": min(float(max_single_weight), float(tw_w)), "def": 0}
+                        invested_in_period = True
 
     wr_mat = raw_w_mat * unit_ret_mat
     active_ids = [i for i in range(T) if raw_w_mat[i].sum() > 0]
@@ -487,9 +594,18 @@ def discover_market_top_portfolios(
             use_regime_filter=True,
             enforce_liquidity_guard=True,
             enforce_fdr=False,
+            use_fundamental_composite_gate=use_composite_gate,
+            fundamental_composite_threshold=composite_threshold,
+            daily_staggered_entry=daily_staggered_entry,
             friction=friction,
         )
-        rep = run_strict_walk_forward_backtest(sub_bundles, bm_bundle, wf_cfg)
+        rep = run_strict_walk_forward_backtest(
+            sub_bundles,
+            bm_bundle,
+            wf_cfg,
+            preloaded_sec_facts=sec_facts_cache,
+            preloaded_yf_cache=yf_preload_cache,
+        )
         fm = rep.full_metrics
         ism = rep.in_sample_metrics or fm
         oos = rep.out_of_sample_metrics or fm
@@ -591,7 +707,10 @@ def discover_market_top_portfolios(
 def run_full_top100_discovery(
     eval_years: int = 5,
     holding_days: int = 21,
-    max_single_weight: float = 1.0,
+    max_single_weight: float = 0.25,
+    use_composite_gate: bool = True,
+    composite_threshold: float = 65.0,
+    daily_staggered_entry: bool = True,
     allow_network: bool = True,
     output_path: Path = DISCOVERY_REPORT_PATH,
 ) -> Dict[str, Any]:
@@ -606,6 +725,9 @@ def run_full_top100_discovery(
         eval_years=eval_years,
         holding_days=holding_days,
         max_single_weight=max_single_weight,
+        use_composite_gate=use_composite_gate,
+        composite_threshold=composite_threshold,
+        daily_staggered_entry=daily_staggered_entry,
         allow_network=allow_network,
     )
     tw_res = discover_market_top_portfolios(
@@ -615,6 +737,9 @@ def run_full_top100_discovery(
         eval_years=eval_years,
         holding_days=holding_days,
         max_single_weight=max_single_weight,
+        use_composite_gate=use_composite_gate,
+        composite_threshold=composite_threshold,
+        daily_staggered_entry=daily_staggered_entry,
         allow_network=allow_network,
     )
 
@@ -624,6 +749,9 @@ def run_full_top100_discovery(
             "eval_years": eval_years,
             "holding_days": holding_days,
             "max_single_weight": max_single_weight,
+            "use_composite_gate": use_composite_gate,
+            "composite_threshold": composite_threshold,
+            "daily_staggered_entry": daily_staggered_entry,
             "significance_level": 0.05,
         },
         "markets": {
@@ -705,7 +833,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Top 100 US & TW Green/Yellow Portfolio Discovery")
     parser.add_argument("--eval-years", type=int, default=5)
     parser.add_argument("--holding-days", type=int, default=21)
-    parser.add_argument("--max-single-weight", type=float, default=1.0)
+    parser.add_argument("--max-single-weight", type=float, default=0.25)
+    parser.add_argument("--no-composite-gate", action="store_true", help="Disable deterministic composite gate")
+    parser.add_argument("--composite-threshold", type=float, default=65.0)
+    parser.add_argument("--pure-t0", action="store_true", help="Use pure T0 monthly rebalance instead of daily staggered entry")
     parser.add_argument("--offline", action="store_true", help="Use cached history only (no network)")
     parser.add_argument("--notify", action="store_true", help="Send Telegram digest after completion")
     args = parser.parse_args()
@@ -714,6 +845,9 @@ def main() -> int:
         eval_years=args.eval_years,
         holding_days=args.holding_days,
         max_single_weight=args.max_single_weight,
+        use_composite_gate=not args.no_composite_gate,
+        composite_threshold=args.composite_threshold,
+        daily_staggered_entry=not args.pure_t0,
         allow_network=not args.offline,
     )
     for mkt in ("US", "TW"):

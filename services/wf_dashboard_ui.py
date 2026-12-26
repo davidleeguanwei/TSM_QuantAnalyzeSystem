@@ -688,17 +688,17 @@ def render_strict_walk_forward_tab() -> None:
             "單檔權重上限 (%)",
             min_value=5,
             max_value=100,
-            value=100,
+            value=25,
             step=5,
-            help="預設 100%（多檔同日過關且加總超過新梯次配額上限時仍會自動等比縮放）；若需強制分散可調低至 25%～50%",
-            key="wf_max_single_weight_pct",
+            help="預設 25%（對齊實戰單檔風控上限與期內分批配置）；多檔同日過關且加總超過當期大盤體制預算時仍會自動縮放",
+            key="wf_max_single_weight_pct_v2",
         )
 
-        c_comp1, c_comp2 = st.columns([2.2, 0.8], vertical_alignment="bottom")
+        c_comp1, c_comp2, c_comp3 = st.columns([1.2, 0.8, 1.3], vertical_alignment="bottom")
         use_wf_comp_gate = c_comp1.toggle(
             "📊 啟用綜合分數門檻",
             value=True,
-            help="量化 50% + 基本面 P1/P3/P4 50%，完全無 AI 干涉！零 Tavily 額度、零 LLM 成本，以 Point-in-Time 財報造血 (P1)、估值安全邊際 (P3) 與 200日線乖離 (P4) 搭配量化分數計算『綜合分數』。",
+            help="量化 50% + 基本面 P1/P3/P4 50%，完全無 AI 干涉！以 Point-in-Time 財報造血 (P1)、估值安全邊際 (P3) 與 200日線乖離 (P4) 搭配量化分數計算『綜合分數』。",
             key="wf_use_composite_gate",
         )
         wf_comp_th = c_comp2.number_input(
@@ -709,6 +709,12 @@ def render_strict_walk_forward_tab() -> None:
             step=5.0,
             disabled=(not use_wf_comp_gate),
             key="wf_composite_threshold",
+        )
+        use_wf_daily_staggered = c_comp3.toggle(
+            "📅 啟用期內每日分批進場",
+            value=True,
+            help="開啟時模擬實戰每日掃描（解法二）：每 21 交易日週期內每日檢視未買標的，達標即依單檔上限與剩餘預算分批進場並實抱滿 H 日；關閉則僅於每期 T0 單日進場。",
+            key="wf_daily_staggered_entry",
         )
 
         cur_daily = load_watchlist_file(DAILY_WATCHLIST_PATH) if DAILY_WATCHLIST_PATH.exists() else []
@@ -840,6 +846,7 @@ def render_strict_walk_forward_tab() -> None:
                         enforce_fdr=use_fdr,
                         use_fundamental_composite_gate=use_wf_comp_gate,
                         fundamental_composite_threshold=float(wf_comp_th),
+                        daily_staggered_entry=use_wf_daily_staggered,
                         friction=FrictionConfig.for_market(wf_market, wf_mode),
                     )
                     report = run_strict_walk_forward_backtest(
@@ -1345,10 +1352,17 @@ def _render_top100_discovery_section() -> None:
             st.info("目前尚未產出百大探勘報表。請在 GitHub Actions 執行「Quarterly Top 100 Discovery」或於本機點擊下方按鈕產出。")
         else:
             params = report.get("params", {})
+            comp_txt = (
+                f"綜合分數 **>= {float(params.get('composite_threshold', 65.0)):.0f}**"
+                if params.get("use_composite_gate", False)
+                else "純量化（未開綜合分數）"
+            )
+            entry_txt = "期內每日分批進場" if params.get("daily_staggered_entry", False) else "純 T0 單日進場"
             st.caption(
                 f"📌 探勘參數：實際評估 **{params.get('eval_years', 5)} 年**（+1 年暖機）｜"
                 f"持有期 **{params.get('holding_days', 21)} 交易日**｜"
-                f"單檔上限 **{int(float(params.get('max_single_weight', 1.0)) * 100)}%**｜"
+                f"單檔上限 **{int(float(params.get('max_single_weight', 0.25)) * 100)}%**｜"
+                f"{comp_txt}｜**{entry_txt}**｜"
                 f"顯著水準 α = **{params.get('significance_level', 0.05)}**"
             )
 
@@ -1544,7 +1558,10 @@ def _render_top100_discovery_section() -> None:
                         run_full_top100_discovery(
                             eval_years=5,
                             holding_days=21,
-                            max_single_weight=1.0,
+                            max_single_weight=0.25,
+                            use_composite_gate=True,
+                            composite_threshold=65.0,
+                            daily_staggered_entry=True,
                             allow_network=True,
                         )
                         st.success("✅ 最新百大權值股探勘報表已更新！")

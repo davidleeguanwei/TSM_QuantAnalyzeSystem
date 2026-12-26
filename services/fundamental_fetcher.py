@@ -72,12 +72,21 @@ VALID_SEC_FORMS = {"10-Q", "10-K", "10-Q/A", "10-K/A"}
 
 def _to_date(val: Any) -> Optional[date]:
     """Safely convert Timestamp, datetime, date, or ISO string to a naive date."""
-    if val is None or (isinstance(val, float) and np.isnan(val)):
+    if val is None:
         return None
+    if isinstance(val, str):
+        s = val.strip()
+        if len(s) >= 10 and s[4] == "-" and s[7] == "-":
+            try:
+                return date.fromisoformat(s[:10])
+            except ValueError:
+                pass
     if isinstance(val, datetime):
         return val.date()
     if isinstance(val, date):
         return val
+    if isinstance(val, float) and np.isnan(val):
+        return None
     if isinstance(val, pd.Timestamp):
         if pd.isna(val):
             return None
@@ -901,7 +910,7 @@ class DeterministicCompositeScore:
 class PreloadedYFTicker:
     """In-memory snapshot of a yfinance Ticker's quarterly statements & splits (avoids N*D HTTP calls)."""
 
-    def __init__(self, ticker: str) -> None:
+    def __init__(self, ticker: str, fetch: bool = True) -> None:
         self.ticker = ticker
         self.quarterly_income_stmt = None
         self.quarterly_cashflow = None
@@ -909,6 +918,8 @@ class PreloadedYFTicker:
         self.earnings_dates = None
         self.insider_transactions = None
         self.splits = None
+        if not fetch:
+            return
         try:
             obj = yf.Ticker(ticker)
             for attr in (

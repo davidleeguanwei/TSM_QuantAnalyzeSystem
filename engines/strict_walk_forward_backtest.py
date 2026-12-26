@@ -15,6 +15,7 @@ Design principles (zero look-ahead, zero curve-fitting):
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -104,6 +105,10 @@ class WalkForwardConfig(BaseModel):
         ge=0.0,
         le=100.0,
         description="0 額度綜合分數門檻值（預設 65.0）",
+    )
+    daily_staggered_entry: bool = Field(
+        default=False,
+        description="期內每日逐日分批進場（模擬實戰每日掃描）：每期內逐日檢視未買標的，達標即依單檔上限與當期剩餘預算分批於 T+1 開盤進場並實抱滿 H 日",
     )
     friction: Optional[FrictionConfig] = None
     regime_config: RegimeConfig = Field(default_factory=RegimeConfig)
@@ -381,6 +386,8 @@ def run_strict_walk_forward_backtest(
     asset_bundles: Dict[str, StockRawBundle],
     benchmark_bundle: StockRawBundle,
     config: WalkForwardConfig,
+    preloaded_sec_facts: Optional[Dict[str, Optional[dict]]] = None,
+    preloaded_yf_cache: Optional[Dict[str, object]] = None,
 ) -> WalkForwardReport:
     """Execute strict calendar-time Walk-Forward backtest with zero look-ahead and real friction."""
     friction = config.friction or FrictionConfig.for_market(config.market, config.asset_mode)
@@ -465,26 +472,50 @@ def run_strict_walk_forward_backtest(
     )
 
     rebalance_count = 0
+    dates_by_ticker: Dict[str, List[str]] = {
+        t: [b.date for b in bars] for t, bars in ordered_universe.items()
+    }
+    pts_by_ticker: Dict[str, List[PricePoint]] = {
+        t: [
+            PricePoint(
+                date=b.date,
+                open=b.open,
+                high=b.high,
+                low=b.low,
+                close=b.close,
+                volume=b.volume,
+            )
+            for b in bars
+        ]
+        for t, bars in ordered_universe.items()
+    }
+    period_allocated = 0.0
+    period_invested: set[str] = set()
 
     # Pre-fetch cached free SEC EDGAR XBRL (US) or preloaded yfinance statements (TW) once per ticker
-    sec_facts_cache: Dict[str, Optional[dict]] = {}
-    yf_preload_cache: Dict[str, object] = {}
+    sec_facts_cache: Dict[str, Optional[dict]] = dict(preloaded_sec_facts) if preloaded_sec_facts else {}
+    yf_preload_cache: Dict[str, object] = dict(preloaded_yf_cache) if preloaded_yf_cache else {}
     if config.use_fundamental_composite_gate and config.asset_mode == "STOCK":
+        from services.fundamental_fetcher import PreloadedYFTicker, preload_yf_ticker_data
+
         if config.market == "US":
             from config import settings as _wf_settings
             from services.fundamental_fetcher import _fetch_sec_company_facts
 
             _sec_dir = _wf_settings.CACHE_DIR / "sec_edgar_wf"
             for _t in ordered_universe.keys():
-                try:
-                    sec_facts_cache[_t] = _fetch_sec_company_facts(_t, cache_dir=_sec_dir)
-                except Exception:
-                    sec_facts_cache[_t] = None
+                if _t not in sec_facts_cache:
+                    try:
+                        sec_facts_cache[_t] = _fetch_sec_company_facts(_t, cache_dir=_sec_dir)
+                    except Exception:
+                        sec_facts_cache[_t] = None
+                if sec_facts_cache[_t] is None and _t not in yf_preload_cache:
+                    # Avoid live yfinance fallback inside the daily loop for non-SEC / ADR tickers
+                    yf_preload_cache[_t] = PreloadedYFTicker(_t, fetch=False)
         else:
-            from services.fundamental_fetcher import preload_yf_ticker_data
-
             for _t in ordered_universe.keys():
-                yf_preload_cache[_t] = preload_yf_ticker_data(_t)
+                if _t not in yf_preload_cache:
+                    yf_preload_cache[_t] = preload_yf_ticker_data(_t)
 
     # Walk forward day by day starting from min_start_idx
     for idx in range(min_start_idx, len(calendar_dates)):
@@ -646,8 +677,16 @@ def run_strict_walk_forward_backtest(
             daily_regimes.append(current_regime.regime)
 
         # 5. Generate new signals at TODAY's close (T0) -> queued for T0+1 Open execution
-        if idx in rebalance_indices:
+        is_rebal_day = idx in rebalance_indices
+        if is_rebal_day:
             rebalance_count += 1
+            period_allocated = 0.0
+            period_invested = set()
+
+        should_scan_today = is_rebal_day or (
+            config.daily_staggered_entry and idx >= min_start_idx and idx < len(calendar_dates) - 2
+        )
+        if should_scan_today:
             bm_slice = bm_price_points_all[: idx + 1]
             current_regime = classify_market_regime(
                 bm_slice,
@@ -656,31 +695,29 @@ def run_strict_walk_forward_backtest(
                 as_of_date=today_str,
                 config=config.regime_config,
             )
+            regime_cap = current_regime.risk_multiplier if config.use_regime_filter else 1.0
+            avail_budget = max(0.0, regime_cap - period_allocated) if config.daily_staggered_entry else regime_cap
 
-            # Build strictly point-in-time <= today_str bundles for all universe tickers
+            if config.daily_staggered_entry and (
+                avail_budget <= 1e-6 or len(period_invested) >= len(ordered_universe)
+            ):
+                continue
+
+            # Build strictly point-in-time <= today_str bundles for eligible universe tickers
             pit_bundles: List[StockRawBundle] = []
-            for ticker, bars in ordered_universe.items():
-                # Strictly slice bars with date <= today_str, keeping up to lookback_trading_days + 5
-                past_bars = [b for b in bars if b.date <= today_str]
-                if len(past_bars) < 60:
+            for ticker in ordered_universe.keys():
+                if config.daily_staggered_entry and ticker in period_invested:
                     continue
-                window = past_bars[-(config.lookback_trading_days + 1) :]
+                pos_r = bisect_right(dates_by_ticker[ticker], today_str)
+                if pos_r < 60:
+                    continue
+                window_pts = pts_by_ticker[ticker][max(0, pos_r - (config.lookback_trading_days + 1)) : pos_r]
                 pit_bundles.append(
                     StockRawBundle(
                         ticker=ticker,
                         name=names_by_ticker[ticker],
                         market=config.market,
-                        prices=[
-                            PricePoint(
-                                date=b.date,
-                                open=b.open,
-                                high=b.high,
-                                low=b.low,
-                                close=b.close,
-                                volume=b.volume,
-                            )
-                            for b in window
-                        ],
+                        prices=window_pts,
                     )
                 )
 
@@ -732,34 +769,71 @@ def run_strict_walk_forward_backtest(
                         gated_results.append(qr)
                     quant_results = gated_results
 
-                regime_for_alloc = current_regime if config.use_regime_filter else None
-                weights = allocate_vol_scaled_weights(
-                    quant_results,
-                    regime_state=regime_for_alloc,
-                    target_annual_vol=config.target_annual_vol,
-                    max_single_weight=config.max_single_weight,
-                )
-                res_by_ticker = {r.ticker: r for r in quant_results}
-                for ticker, w in weights.items():
-                    q = res_by_ticker[ticker]
-                    pending_entries.append(
-                        {
-                            "ticker": ticker,
-                            "name": names_by_ticker.get(ticker, ticker),
-                            "signal_date": today_str,
-                            "regime": current_regime.regime,
-                            "tranche_weight": w,
-                            "quant_score": q.quant_score,
-                            "hac_t_stat": q.hac_t_statistic if q.hac_t_statistic is not None else q.t_statistic,
-                            "tsm_z_score": q.tsm_z_score or 0.0,
-                            "ewma_volatility": (
-                                q.ewma_volatility
-                                if q.ewma_volatility is not None
-                                else q.annualized_volatility
-                            ),
-                            "deferred": 0,
-                        }
+                if config.daily_staggered_entry:
+                    newly_passed = [q for q in quant_results if q.is_statistically_submartingale]
+                    newly_passed.sort(key=lambda item: item.quant_score, reverse=True)
+                    for q in newly_passed:
+                        if avail_budget <= 1e-6:
+                            break
+                        ewma_v = (
+                            float(q.ewma_volatility)
+                            if (q.ewma_volatility is not None and q.ewma_volatility > 1e-6)
+                            else float(q.annualized_volatility)
+                        )
+                        desired_w = (
+                            min(config.max_single_weight, config.target_annual_vol / ewma_v)
+                            if ewma_v > 1e-6
+                            else config.max_single_weight
+                        )
+                        alloc_w = min(avail_budget, desired_w)
+                        if alloc_w <= 1e-6:
+                            continue
+                        pending_entries.append(
+                            {
+                                "ticker": q.ticker,
+                                "name": names_by_ticker.get(q.ticker, q.ticker),
+                                "signal_date": today_str,
+                                "regime": current_regime.regime,
+                                "tranche_weight": alloc_w,
+                                "quant_score": q.quant_score,
+                                "hac_t_stat": q.hac_t_statistic if q.hac_t_statistic is not None else q.t_statistic,
+                                "tsm_z_score": q.tsm_z_score or 0.0,
+                                "ewma_volatility": ewma_v,
+                                "deferred": 0,
+                            }
+                        )
+                        period_allocated += alloc_w
+                        avail_budget = max(0.0, avail_budget - alloc_w)
+                        period_invested.add(q.ticker)
+                else:
+                    regime_for_alloc = current_regime if config.use_regime_filter else None
+                    weights = allocate_vol_scaled_weights(
+                        quant_results,
+                        regime_state=regime_for_alloc,
+                        target_annual_vol=config.target_annual_vol,
+                        max_single_weight=config.max_single_weight,
                     )
+                    res_by_ticker = {r.ticker: r for r in quant_results}
+                    for ticker, w in weights.items():
+                        q = res_by_ticker[ticker]
+                        pending_entries.append(
+                            {
+                                "ticker": ticker,
+                                "name": names_by_ticker.get(ticker, ticker),
+                                "signal_date": today_str,
+                                "regime": current_regime.regime,
+                                "tranche_weight": w,
+                                "quant_score": q.quant_score,
+                                "hac_t_stat": q.hac_t_statistic if q.hac_t_statistic is not None else q.t_statistic,
+                                "tsm_z_score": q.tsm_z_score or 0.0,
+                                "ewma_volatility": (
+                                    q.ewma_volatility
+                                    if q.ewma_volatility is not None
+                                    else q.annualized_volatility
+                                ),
+                                "deferred": 0,
+                            }
+                        )
 
     # Convert daily series to arrays & build equity curve
     net_arr = np.asarray(daily_net_rets, dtype=np.float64)
