@@ -2036,22 +2036,23 @@ def simulate_intra_period_daily_entries(
                     p_entries += 1
                     trade_simple_rets.append(float(net_r))
 
-                    entries_by_strategy[s_key].append(
-                        {
-                            "切點期別": d0,
-                            "實際進場日": t_day,
-                            "期內第幾天": day_offset + 1,
-                            "實抱滿H日出場": exit_d,
-                            "代號": t_sym,
-                            "當日大盤體制": reg_lbl,
-                            "量化分": round(q_res.quant_score, 1),
-                            "配置權重": round(alloc_w, 4),
-                            "進場價": round(p_in, 2),
-                            "出場結算價": round(p_out, 2),
-                            "扣摩擦淨報酬": round(float(net_r), 5),
-                            "樣本外對數報酬": round(float(np.log(max(1e-9, 1.0 + net_r))), 5),
-                        }
-                    )
+                    entry_row: Dict[str, Any] = {
+                        "切點期別": d0,
+                        "實際進場日": t_day,
+                        "期內第幾天": day_offset + 1,
+                        "實抱滿H日出場": exit_d,
+                        "代號": t_sym,
+                        "當日大盤體制": reg_lbl,
+                        "量化分": round(q_res.quant_score, 1),
+                    }
+                    if use_composite_gate:
+                        entry_row["綜合分數"] = round(_get_composite_on_date(t_sym, t_day, q_res), 1)
+                    entry_row["配置權重"] = round(alloc_w, 4)
+                    entry_row["進場價"] = round(p_in, 2)
+                    entry_row["出場結算價"] = round(p_out, 2)
+                    entry_row["扣摩擦淨報酬"] = round(float(net_r), 5)
+                    entry_row["樣本外對數報酬"] = round(float(np.log(max(1e-9, 1.0 + net_r))), 5)
+                    entries_by_strategy[s_key].append(entry_row)
 
             period_returns.append(float(p_ret))
             capital_exposures.append(min(1.0, float(allocated)))

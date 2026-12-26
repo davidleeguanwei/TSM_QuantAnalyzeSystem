@@ -1541,6 +1541,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                         ):
                             dt_fmt: Dict[Any, Any] = {
                                 "量化分": "{:.1f}",
+                                "綜合分數": "{:.1f}",
                                 "配置權重": "{:.1%}",
                                 "進場價": "{:.2f}",
                                 "出場結算價": "{:.2f}",
@@ -1594,9 +1595,9 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
         )
     with filter_col2:
         verdict_filter = st.multiselect(
-            "依 AI 判定狀態篩選",
-            options=["STRONG", "MODERATE", "NEUTRAL", "WEAK", "BROKEN", "無新聞 (中性維持)", "AI 降級 (維持量化)", "未啟用 AI"],
-            default=["STRONG", "MODERATE", "NEUTRAL", "WEAK", "BROKEN", "無新聞 (中性維持)", "AI 降級 (維持量化)", "未啟用 AI"],
+            "依評估／AI 判定狀態篩選",
+            options=["STRONG", "MODERATE", "NEUTRAL", "WEAK", "BROKEN", "0 額度綜合 (無 AI)", "無新聞 (中性維持)", "AI 降級 (維持量化)", "未啟用 AI"],
+            default=["STRONG", "MODERATE", "NEUTRAL", "WEAK", "BROKEN", "0 額度綜合 (無 AI)", "無新聞 (中性維持)", "AI 降級 (維持量化)", "未啟用 AI"],
             key="bt_table_verdict_filter",
         )
 
@@ -1606,6 +1607,9 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
         if rec.ai_verdict:
             verdict_key = rec.ai_verdict
             verdict_display = VERDICT_BADGES.get(rec.ai_verdict, rec.ai_verdict)
+        elif rec.ai_reasoning.startswith("0 額度綜合分數"):
+            verdict_key = "0 額度綜合 (無 AI)"
+            verdict_display = "📊 0 額度綜合 (無 AI)"
         elif rec.ai_reasoning.startswith("AI 評估服務暫時無法回應"):
             verdict_key = "AI 降級 (維持量化)"
             verdict_display = "⚠️ AI 降級 (維持量化)"
@@ -1632,10 +1636,10 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                 "是否正報酬": "✅ 勝" if rec.is_winner else "❌ 負",
                 "通過 7 大關": "✅ 通過" if rec.is_statistically_submartingale else "❌ 未通過",
                 "量化分數": rec.quant_score,
-                "AI 讀到的新聞篇數": rec.news_count,
-                "AI 判定": verdict_display,
                 "綜合分數": rec.final_composite_score,
-                "AI 判斷理由": rec.ai_reasoning or "—",
+                "評估狀態": verdict_display,
+                "AI 讀到的新聞篇數": rec.news_count,
+                "判斷理由": rec.ai_reasoning or "—",
             }
         )
 
