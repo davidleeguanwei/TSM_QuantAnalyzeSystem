@@ -244,21 +244,34 @@ def _build_bootstrap_mdd_figure(boot: BootstrapStressReport) -> go.Figure:
     )
     fig.add_vline(
         x=boot.observed_mdd * 100.0,
-        line_width=2.2,
+        line_width=2.4,
         line_dash="dash",
         line_color="#2e86de",
-        annotation_text=f"歷史實測 {boot.observed_mdd:.1%}",
-        annotation_position="top right",
-        annotation=dict(yshift=16, font=dict(size=11, color="#1d4ed8"), bgcolor="rgba(255,255,255,0.85)"),
     )
     fig.add_vline(
         x=boot.boot_mdd_p95 * 100.0,
-        line_width=2.2,
+        line_width=2.4,
         line_dash="solid",
         line_color="#c0392b",
-        annotation_text=f"95% 最壞 {boot.boot_mdd_p95:.1%}",
-        annotation_position="top left",
-        annotation=dict(yshift=2, font=dict(size=11, color="#b91c1c"), bgcolor="rgba(255,255,255,0.85)"),
+    )
+    # Legend-only proxy traces for the vertical reference lines (zero overlap on any mobile screen!)
+    fig.add_trace(
+        go.Scatter(
+            x=[None],
+            y=[None],
+            mode="lines",
+            name=f"歷史實測 MDD ({boot.observed_mdd:.1%})",
+            line=dict(color="#2e86de", width=2.4, dash="dash"),
+        )
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=[None],
+            y=[None],
+            mode="lines",
+            name=f"95% 最壞情境 MDD ({boot.boot_mdd_p95:.1%})",
+            line=dict(color="#c0392b", width=2.4, dash="solid"),
+        )
     )
     fig.update_layout(
         title=dict(
@@ -268,9 +281,20 @@ def _build_bootstrap_mdd_figure(boot: BootstrapStressReport) -> go.Figure:
         xaxis_title="最大回撤 (%)",
         yaxis_title="模擬路徑次數",
         template="plotly_white",
-        height=350,
-        margin=dict(t=76, b=50, l=48, r=16),
-        showlegend=False,
+        height=410,
+        margin=dict(t=64, b=120, l=48, r=16),
+        showlegend=True,
+        legend=dict(
+            orientation="h",
+            yanchor="top",
+            y=-0.30,
+            xanchor="center",
+            x=0.5,
+            bgcolor="rgba(255, 255, 255, 0.94)",
+            bordercolor="#e2e8f0",
+            borderwidth=1,
+            font=dict(size=11),
+        ),
     )
     return fig
 
