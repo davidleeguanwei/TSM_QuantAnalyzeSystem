@@ -1075,9 +1075,9 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
 
         c_bt_g1, c_bt_g2 = st.columns([2.2, 0.8], vertical_alignment="bottom")
         use_bt_comp_gate = c_bt_g1.toggle(
-            "📊 啟用 0 額度綜合分數門檻（量化 50% + 基本面 P1/P3/P4 50%，完全無 AI 干涉）",
+            "📊 啟用 0 額度綜合分數門檻（無 AI）",
             value=False,
-            help="不消耗 Tavily 與 Gemini 額度！於過 7 大關且達量化門檻之標的計算 Point-in-Time『綜合分數』，並在下方淨值曲線與績效表對照成效。",
+            help="量化 50% + 基本面 P1/P3/P4 50%，完全無 AI 干涉、不消耗 Tavily 與 Gemini 額度！於過 7 大關且達量化門檻之標的計算 Point-in-Time『綜合分數』，並在下方淨值曲線與績效表對照成效。",
             key="bt_use_composite_gate",
         )
         bt_comp_th = c_bt_g2.number_input(
