@@ -898,6 +898,39 @@ class DeterministicCompositeScore:
     threshold: float
 
 
+class PreloadedYFTicker:
+    """In-memory snapshot of a yfinance Ticker's quarterly statements & splits (avoids N*D HTTP calls)."""
+
+    def __init__(self, ticker: str) -> None:
+        self.ticker = ticker
+        self.quarterly_income_stmt = None
+        self.quarterly_cashflow = None
+        self.quarterly_balance_sheet = None
+        self.earnings_dates = None
+        self.insider_transactions = None
+        self.splits = None
+        try:
+            obj = yf.Ticker(ticker)
+            for attr in (
+                "quarterly_income_stmt",
+                "quarterly_cashflow",
+                "quarterly_balance_sheet",
+                "splits",
+                "insider_transactions",
+            ):
+                try:
+                    setattr(self, attr, getattr(obj, attr, None))
+                except Exception:
+                    setattr(self, attr, None)
+        except Exception as exc:
+            logger.debug("PreloadedYFTicker init failed for %s: %s", ticker, exc)
+
+
+def preload_yf_ticker_data(ticker: str) -> PreloadedYFTicker:
+    """Fetch yfinance quarterly statements & splits ONCE per ticker for fast multi-date backtests."""
+    return PreloadedYFTicker(ticker)
+
+
 def compute_deterministic_pillars_134(
     fundamentals: Optional[PointInTimeFundamentals],
 ) -> Tuple[Optional[float], Optional[float], Optional[float]]:

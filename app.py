@@ -885,7 +885,7 @@ def _render_live_screening_tab(
                 }
             )
         )
-        st.dataframe(styled_df, use_container_width=True, hide_index=True)
+        st.dataframe(styled_df, width="stretch", hide_index=True)
 
         # 3. Single-Stock Deep Dive Drawer
         st.subheader("🔍 單一標的深度剖析")
@@ -901,7 +901,7 @@ def _render_live_screening_tab(
         col_left, col_right = st.columns([1.2, 1.0])
         with col_left:
             fig = _build_drift_cone_figure(selected, cached_bundle)
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width="stretch")
 
         with col_right:
             verdict_badge = VERDICT_BADGES.get(
@@ -991,7 +991,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
         )
         st.button(
             "📂 載入每日觀察名單",
-            use_container_width=True,
+            width="stretch",
             disabled=not bool(cur_daily_bt),
             on_click=_on_load_daily_to_bt,
             help="一鍵將 configs/daily_watchlist.txt 目前設定的每日掃描觀察名單帶入回測框，並自動切換至對應市場。",
@@ -1040,7 +1040,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
         with add_col:
             st.button(
                 "➕ 加入切點",
-                use_container_width=True,
+                width="stretch",
                 on_click=_on_add_custom_bt_date,
                 key="bt_add_custom_date_btn",
             )
@@ -1114,7 +1114,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
     run_bt_btn = st.button(
         "🧪 執行零前視偏差歷史回測",
         type="primary",
-        use_container_width=True,
+        width="stretch",
         key="bt_run_btn",
     )
     render_backtest_ai_guide(key_prefix="tab5_bt_guide")
@@ -1271,7 +1271,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                 "等效簡單報酬率": "{:+.2%}",
             }
         ),
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
     )
 
@@ -1279,9 +1279,9 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
     if bt_report.per_date_summary:
         ch_left, ch_right = st.columns(2)
         with ch_left:
-            st.plotly_chart(_build_backtest_winrate_chart(bt_report), use_container_width=True)
+            st.plotly_chart(_build_backtest_winrate_chart(bt_report), width="stretch")
         with ch_right:
-            st.plotly_chart(_build_backtest_return_chart(bt_report), use_container_width=True)
+            st.plotly_chart(_build_backtest_return_chart(bt_report), width="stretch")
 
         # 3.5 Multi-Checkpoint Cumulative Equity, Dynamic Exposure & Walk-Forward-Style Risk Table
         st.subheader("📈 多策略累積淨值曲線、標的入選比例與進階風控分析（以全市場樣本為基準）")
@@ -1343,12 +1343,12 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                     "⚖️ **滿倉等權重口徑**：各切點只要有標的過關（n≥1），即以 `100%` 資金等權重投入當期入選標的並依序連乘為累積淨值（起點 `1.00x`）；"
                     "僅當某切點無標的過關（n=0）時才空手避險（報酬 `0%`），適合純粹衡量選股能力。"
                 )
-            st.plotly_chart(_build_backtest_cumulative_equity_chart(analytics), use_container_width=True)
+            st.plotly_chart(_build_backtest_cumulative_equity_chart(analytics), width="stretch")
             exp_col1, exp_col2 = st.columns(2)
             with exp_col1:
-                st.plotly_chart(_build_backtest_dynamic_exposure_chart(analytics), use_container_width=True)
+                st.plotly_chart(_build_backtest_dynamic_exposure_chart(analytics), width="stretch")
             with exp_col2:
-                st.plotly_chart(_build_backtest_capital_exposure_chart(analytics), use_container_width=True)
+                st.plotly_chart(_build_backtest_capital_exposure_chart(analytics), width="stretch")
 
             def _fmt_ratio(val: Optional[float]) -> str:
                 if val is None:
@@ -1413,7 +1413,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                         else ("N/A" if s["information_ratio"] is None else f"{s['information_ratio']:+.2f}"),
                     }
                 )
-            st.dataframe(pd.DataFrame(risk_rows), use_container_width=True, hide_index=True)
+            st.dataframe(pd.DataFrame(risk_rows), width="stretch", hide_index=True)
 
             # 3.6 Intra-Period Daily Staggered-Entry Simulation (Simulates Tab 1 Daily Scanning)
             with st.container(border=True):

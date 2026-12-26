@@ -31,8 +31,10 @@ from models.schemas import (
 )
 from services.cache import load_cached_bundle, save_cached_bundle
 from services.fundamental_fetcher import (
+    PreloadedYFTicker,
     compute_deterministic_composite_score,
     fetch_point_in_time_fundamentals,
+    preload_yf_ticker_data,
 )
 from services.tw_fetcher import fetch_tw_stock
 from services.us_fetcher import fetch_us_stock
@@ -1067,6 +1069,7 @@ async def run_backtest_async(
     quant_cfg = QuantConfig(significance_level=config.significance_level)
     all_records: List[BacktestTradeRecord] = []
     total_dates = len(sorted_eval_dates)
+    bt_yf_cache: Dict[str, PreloadedYFTicker] = {}
 
     for d_idx, eval_date in enumerate(sorted_eval_dates, start=1):
         base_pct = 0.35 + 0.60 * ((d_idx - 1) / total_dates)
@@ -1126,13 +1129,17 @@ async def run_backtest_async(
             ai_reasoning = ""
 
             if config.use_fundamental_composite_gate and not config.enable_ai_blind_test and quant_res.is_statistically_submartingale and quant_res.quant_score >= config.quant_score_threshold:
+                t_key = slice_res.bundle.ticker
+                if slice_res.bundle.market == "TW" and t_key not in bt_yf_cache:
+                    bt_yf_cache[t_key] = await asyncio.to_thread(preload_yf_ticker_data, t_key)
                 try:
                     pit_fundamentals = await asyncio.to_thread(
                         fetch_point_in_time_fundamentals,
-                        slice_res.bundle.ticker,
+                        t_key,
                         slice_res.bundle.market,
                         eval_date,
                         slice_res.bundle.prices,
+                        bt_yf_cache.get(t_key),
                     )
                 except Exception:
                     pit_fundamentals = None
@@ -1822,15 +1829,21 @@ def simulate_intra_period_daily_entries(
     eval_cache: Dict[tuple[str, str], Optional[QuantCheckResult]] = {}
     comp_cache: Dict[tuple[str, str], float] = {}
     sec_facts_cache: Dict[str, Optional[dict]] = {}
-    if use_composite_gate and market == "US":
-        from services.fundamental_fetcher import _fetch_sec_company_facts
+    yf_preload_cache: Dict[str, PreloadedYFTicker] = {}
+    if use_composite_gate:
+        if market == "US":
+            from services.fundamental_fetcher import _fetch_sec_company_facts
 
-        _sec_dir = settings.CACHE_DIR / "sec_edgar_wf"
-        for t_sym in bundles.keys():
-            try:
-                sec_facts_cache[t_sym] = _fetch_sec_company_facts(t_sym, cache_dir=_sec_dir)
-            except Exception:
-                sec_facts_cache[t_sym] = None
+            _sec_dir = settings.CACHE_DIR / "sec_edgar_wf"
+            for t_sym in bundles.keys():
+                try:
+                    sec_facts_cache[t_sym] = _fetch_sec_company_facts(t_sym, cache_dir=_sec_dir)
+                except Exception:
+                    sec_facts_cache[t_sym] = None
+        else:
+            # Preload TW yfinance quarterly statements ONCE per ticker (turns 1,600 HTTP calls into ~8!)
+            for t_sym in bundles.keys():
+                yf_preload_cache[t_sym] = preload_yf_ticker_data(t_sym)
 
     def _get_composite_on_date(t_sym: str, d_str: str, q_res: QuantCheckResult) -> float:
         key = (t_sym, d_str)
@@ -1846,7 +1859,7 @@ def simulate_intra_period_daily_entries(
                 prices_df=past_pts,
                 sec_company_facts=sec_facts_cache.get(t_sym),
                 use_sec_edgar=(sec_facts_cache.get(t_sym) is not None),
-                ticker_obj=None,
+                ticker_obj=yf_preload_cache.get(t_sym),
             )
         except Exception:
             pit_f = None

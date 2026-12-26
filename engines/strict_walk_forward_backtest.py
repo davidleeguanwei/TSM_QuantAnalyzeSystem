@@ -466,18 +466,25 @@ def run_strict_walk_forward_backtest(
 
     rebalance_count = 0
 
-    # Pre-fetch cached free SEC EDGAR XBRL facts once per ticker when 0-quota composite gate is enabled
+    # Pre-fetch cached free SEC EDGAR XBRL (US) or preloaded yfinance statements (TW) once per ticker
     sec_facts_cache: Dict[str, Optional[dict]] = {}
-    if config.use_fundamental_composite_gate and config.market == "US" and config.asset_mode == "STOCK":
-        from config import settings as _wf_settings
-        from services.fundamental_fetcher import _fetch_sec_company_facts
+    yf_preload_cache: Dict[str, object] = {}
+    if config.use_fundamental_composite_gate and config.asset_mode == "STOCK":
+        if config.market == "US":
+            from config import settings as _wf_settings
+            from services.fundamental_fetcher import _fetch_sec_company_facts
 
-        _sec_dir = _wf_settings.CACHE_DIR / "sec_edgar_wf"
-        for _t in ordered_universe.keys():
-            try:
-                sec_facts_cache[_t] = _fetch_sec_company_facts(_t, cache_dir=_sec_dir)
-            except Exception:
-                sec_facts_cache[_t] = None
+            _sec_dir = _wf_settings.CACHE_DIR / "sec_edgar_wf"
+            for _t in ordered_universe.keys():
+                try:
+                    sec_facts_cache[_t] = _fetch_sec_company_facts(_t, cache_dir=_sec_dir)
+                except Exception:
+                    sec_facts_cache[_t] = None
+        else:
+            from services.fundamental_fetcher import preload_yf_ticker_data
+
+            for _t in ordered_universe.keys():
+                yf_preload_cache[_t] = preload_yf_ticker_data(_t)
 
     # Walk forward day by day starting from min_start_idx
     for idx in range(min_start_idx, len(calendar_dates)):
@@ -702,7 +709,7 @@ def run_strict_walk_forward_backtest(
                                     prices_df=(b_obj.prices if b_obj is not None else None),
                                     sec_company_facts=sec_facts_cache.get(qr.ticker),
                                     use_sec_edgar=(sec_facts_cache.get(qr.ticker) is not None),
-                                    ticker_obj=None,
+                                    ticker_obj=yf_preload_cache.get(qr.ticker),
                                 )
                             except Exception:
                                 pit_f = None
