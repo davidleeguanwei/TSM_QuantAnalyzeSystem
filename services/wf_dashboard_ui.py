@@ -1262,14 +1262,23 @@ def render_strict_walk_forward_tab() -> None:
                     width="stretch",
                     key="btn_run_wf_plateau",
                 )
+                plateau_progress_slot = st.empty()
                 if run_plateau_btn:
-                    with st.spinner("正在計算周邊 9 組鄰近參數之嚴格 Walk-Forward 表現..."):
-                        plateau_rep = run_parameter_plateau_check(
-                            asset_bundles=wf_bundles_saved,
-                            benchmark_bundle=wf_bm_saved,
-                            base_config=wf_cfg_saved,
-                        )
-                        st.session_state["strict_wf_plateau"] = plateau_rep
+                    plateau_prog = plateau_progress_slot.progress(
+                        0.0, text="初始化 3×3 鄰近參數高原敏感度檢驗..."
+                    )
+
+                    def _on_plateau_progress(pct: float, msg: str) -> None:
+                        plateau_prog.progress(pct, text=msg)
+
+                    plateau_rep = run_parameter_plateau_check(
+                        asset_bundles=wf_bundles_saved,
+                        benchmark_bundle=wf_bm_saved,
+                        base_config=wf_cfg_saved,
+                        progress_callback=_on_plateau_progress,
+                    )
+                    plateau_progress_slot.empty()
+                    st.session_state["strict_wf_plateau"] = plateau_rep
 
                 plateau_saved: Optional[ParameterPlateauReport] = st.session_state.get("strict_wf_plateau")
                 if plateau_saved is not None and plateau_saved.cells:

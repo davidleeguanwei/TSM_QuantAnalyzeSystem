@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
@@ -666,27 +666,67 @@ def run_parameter_plateau_check(
     asset_bundles: Dict[str, StockRawBundle],
     benchmark_bundle: StockRawBundle,
     base_config: WalkForwardConfig,
+    progress_callback: Optional[Callable[[float, str], None]] = None,
 ) -> ParameterPlateauReport:
     """Evaluate a compact 3x3 neighborhood around (holding_days, significance_level).
 
     Strictly for checking whether performance sits on a stable plateau vs. an overfitted spike.
     """
+
+    def _report(pct: float, msg: str) -> None:
+        if progress_callback is not None:
+            progress_callback(max(0.0, min(1.0, float(pct))), msg)
+
     h_grid = _build_holding_neighbors(base_config.holding_days)
     a_grid = _build_alpha_neighbors(base_config.significance_level)
+    total_cells = max(1, len(h_grid) * len(a_grid))
+
+    # Preload fundamental caches ONCE across all 9 grid evaluations
+    sec_facts_cache: Dict[str, Optional[dict]] = {}
+    yf_preload_cache: Dict[str, object] = {}
+    if base_config.use_fundamental_composite_gate and base_config.asset_mode == "STOCK":
+        from services.fundamental_fetcher import (
+            PreloadedYFTicker,
+            _fetch_sec_company_facts,
+            preload_yf_ticker_data,
+        )
+
+        _report(0.04, f"預載 {len(asset_bundles)} 檔歷史財報快照（供 9 組參數共用）...")
+        if base_config.market == "US":
+            _sec_dir = settings.CACHE_DIR / "sec_edgar_wf"
+            for sym in asset_bundles.keys():
+                try:
+                    sec_facts_cache[sym] = _fetch_sec_company_facts(sym, cache_dir=_sec_dir)
+                except Exception:
+                    sec_facts_cache[sym] = None
+                if sec_facts_cache[sym] is None:
+                    yf_preload_cache[sym] = PreloadedYFTicker(sym, fetch=False)
+        else:
+            for sym in asset_bundles.keys():
+                yf_preload_cache[sym] = preload_yf_ticker_data(sym)
 
     cells: List[PlateauCell] = []
     base_sharpe = 0.0
+    step_idx = 0
     for h in h_grid:
         for a in a_grid:
+            step_idx += 1
+            is_base = (h == base_config.holding_days) and (abs(a - base_config.significance_level) < 1e-6)
+            base_tag = "（★ 基準設定）" if is_base else ""
+            _report(
+                0.08 + 0.88 * ((step_idx - 1) / total_cells),
+                f"正在驗證第 {step_idx}/{total_cells} 組參數：持有期 H={h} 交易日 × 顯著水準 α={a:.3f} {base_tag}...",
+            )
             cfg = base_config.model_copy(update={"holding_days": h, "significance_level": a})
             rep = run_strict_walk_forward_backtest(
                 asset_bundles=asset_bundles,
                 benchmark_bundle=benchmark_bundle,
                 config=cfg,
+                preloaded_sec_facts=sec_facts_cache,
+                preloaded_yf_cache=yf_preload_cache,
             )
             fm = rep.full_metrics
             oos_cagr = rep.out_of_sample_metrics.net_cagr if rep.out_of_sample_metrics else fm.net_cagr
-            is_base = (h == base_config.holding_days) and (abs(a - base_config.significance_level) < 1e-6)
             if is_base:
                 base_sharpe = fm.sharpe_ratio
             cells.append(
@@ -702,6 +742,11 @@ def run_parameter_plateau_check(
                     trade_count=fm.trade_count,
                 )
             )
+            _report(
+                0.08 + 0.88 * (step_idx / total_cells),
+                f"已完成第 {step_idx}/{total_cells} 組（H={h} 日 / α={a:.3f} → 年化 {fm.net_cagr:+.2%}、夏普 {fm.sharpe_ratio:.2f}）",
+            )
+    _report(1.0, f"3×3 參數高原敏感度檢驗完成！（共評估 {len(cells)} 組鄰近參數）")
 
     sharpes = np.asarray([c.sharpe for c in cells], dtype=np.float64)
     pos_oos_ratio = float(np.mean([c.oos_cagr > 0.0 for c in cells])) if cells else 0.0
