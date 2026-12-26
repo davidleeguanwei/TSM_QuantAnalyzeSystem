@@ -1730,6 +1730,9 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                         pd.DataFrame(sim_rows),
                         width="stretch",
                         hide_index=True,
+                        column_config={
+                            "策略模式": st.column_config.TextColumn("策略模式", width="medium"),
+                        },
                         alt="單日切點進場與期內每日分批進場完整績效、資金動用率與風險指標對照表",
                     )
 
@@ -2018,6 +2021,15 @@ div[data-testid="stMarkdownContainer"] table {
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
     white-space: nowrap;
+}
+/* Stabilize st.dataframe (Glide Data Grid) horizontal touch-scrolling on mobile browsers */
+div[data-testid="stDataFrame"] {
+    max-width: 100%;
+    overscroll-behavior-x: contain;
+    touch-action: pan-x pan-y;
+}
+div[data-testid="stDataFrame"] canvas {
+    touch-action: pan-x pan-y !important;
 }
 /* Prevent Streamlit Cloud top toolbar from clipping the main title on both desktop and mobile */
 .block-container,
