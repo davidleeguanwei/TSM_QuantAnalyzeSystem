@@ -562,8 +562,18 @@ def render_live_detailed_analysis_report(
         )
 
     df_full = pd.DataFrame(rows)
-    st.table(
-        df_full.style.format(
+    pass_cnt = sum(1 for q in quant_results if q.is_statistically_submartingale)
+    fail_cnt = len(quant_results) - pass_cnt
+
+    def _style_judgment_col(val: object) -> str:
+        text = str(val or "")
+        if text.startswith("✅") or ("通過" in text and "未通過" not in text):
+            return "background-color: #d4edda; color: #155724;"
+        return "background-color: #f8d7da; color: #721c24;"
+
+    styled_full = (
+        df_full.style.map(_style_judgment_col, subset=["客觀判定說明"])
+        .format(
             {
                 "量化分": "{:.1f}",
                 "年化對數報酬": "{:+.1%}",
@@ -578,12 +588,22 @@ def render_live_detailed_analysis_report(
                 "建議權重": "{:.1%}",
             },
             na_rep="—",
-        ),
-        border="horizontal",
-        width="stretch",
-        hide_index=True,
-        alt="全體觀察名單雙軌量化檢定明細與客觀判定說明（自動換行展開）",
+        )
     )
+    with st.expander(
+        f"展開檢視「逐檔詳細量化分析與客觀判定明細」（共 {len(rows)} 檔｜✅ 通過 {pass_cnt} 檔 / ❌ 淘汰 {fail_cnt} 檔）",
+        expanded=True,
+    ):
+        st.dataframe(
+            styled_full,
+            width="stretch",
+            hide_index=True,
+            height=440,
+            column_config={
+                "客觀判定說明": st.column_config.TextColumn("客觀判定說明", width="large"),
+            },
+            alt="全體觀察名單雙軌量化檢定明細與客觀判定說明（可滾動與點欄排序）",
+        )
 
     # --- Live Idle Capital Allocation Calculator ---
     _render_idle_capital_allocator(

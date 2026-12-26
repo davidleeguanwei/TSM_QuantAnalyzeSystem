@@ -943,11 +943,7 @@ def _render_live_screening_tab(
                 elif not selected.ai_eval.news_audits:
                     st.caption("本地快取中尚無此標的之新聞摘要紀錄。")
     else:
-        st.warning("本次掃描無標的同時通過所有統計下鞅初篩條件，請檢視下方全體觀察名單量化體檢與反向情境診斷總表。")
-
-    # 4. Always show full-watchlist quant health check & regime-shift diagnostic table
-    st.divider()
-    _render_quant_diagnostics_table(display_quant)
+        st.warning("本次掃描無標的同時通過所有統計下鞅初篩條件，請展開下方「📑 詳細量化分析結果與逐檔客觀判定報表」檢視各檔淘汰原因。")
 
 
 def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None:
