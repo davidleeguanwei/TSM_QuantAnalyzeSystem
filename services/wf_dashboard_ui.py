@@ -444,23 +444,28 @@ def _render_idle_capital_allocator(
             delta_color="off",
         )
         use_live_cash_sweep = bool(st.session_state.get("live_idle_cash_sweep_top", True))
+        sweep_etf_lbl = "00864B" if is_tw else "SGOV"
+        min_sweep_cash = 1000.0 if is_tw else 20.0
         can_sweep_now = (
             use_live_cash_sweep
-            and not is_tw
-            and plan.remaining_cash >= 20.0
+            and plan.remaining_cash >= min_sweep_cash
             and (len(plan.rows) >= 2 or (regime_state is not None and regime_state.regime == "BEAR"))
         )
         m2.metric(
-            "保留現金（未投入餘額）" if not can_sweep_now else "閒置資金停泊建議 (SGOV)",
+            "保留現金（未投入餘額）" if not can_sweep_now else f"閒置資金停泊建議 ({sweep_etf_lbl})",
             fmt_money(plan.remaining_cash),
             f"比例 {plan.remaining_cash_pct:.1%}"
             + (
-                ""
-                if is_tw
+                f"（停泊 {sweep_etf_lbl} 短債）"
+                if (is_tw and can_sweep_now)
                 else (
-                    f"（約 NT${rem_twd_eq:,.0f}，停泊 SGOV 領月息）"
-                    if can_sweep_now
-                    else f"（約 NT${rem_twd_eq:,.0f}，保留現金）"
+                    ""
+                    if is_tw
+                    else (
+                        f"（約 NT${rem_twd_eq:,.0f}，停泊 SGOV 領月息）"
+                        if can_sweep_now
+                        else f"（約 NT${rem_twd_eq:,.0f}，保留現金）"
+                    )
                 )
             ),
             delta_color="off",
@@ -473,11 +478,18 @@ def _render_idle_capital_allocator(
         )
 
         if can_sweep_now:
-            st.success(
-                f"💵 **閒置資金可調度停泊建議（已達 {len(plan.rows)} 檔）**：本期剩餘現金 "
-                f"**{fmt_money(plan.remaining_cash)}**（約 **NT${rem_twd_eq:,.0f}**，佔 `{plan.remaining_cash_pct:.1%}`）"
-                "建議暫泊於 **`SGOV`（0～3 個月美國短天期國庫券 ETF，月配息）** 領息；下期若主動策略需買股時再隨時賣出調度。"
-            )
+            if is_tw:
+                st.success(
+                    f"💵 **台股閒置資金可調度停泊建議（已達 {len(plan.rows)} 檔）**：本期剩餘現金 "
+                    f"**{fmt_money(plan.remaining_cash)}**（佔 `{plan.remaining_cash_pct:.1%}`）"
+                    "建議暫泊於 **`00864B`（中信美國公債 0-1 年，台版 SGOV，不配息累積淨值、免證交稅免換匯）**；下期主動策略需買股時隨時賣出調度。"
+                )
+            else:
+                st.success(
+                    f"💵 **美股閒置資金可調度停泊建議（已達 {len(plan.rows)} 檔）**：本期剩餘現金 "
+                    f"**{fmt_money(plan.remaining_cash)}**（約 **NT${rem_twd_eq:,.0f}**，佔 `{plan.remaining_cash_pct:.1%}`）"
+                    "建議暫泊於 **`SGOV`（0～3 個月美國短天期國庫券 ETF，月配息）** 領息；下期若主動策略需買股時再隨時賣出調度。"
+                )
 
         alloc_rows = []
         for row in plan.rows:
@@ -759,9 +771,9 @@ def render_strict_walk_forward_tab() -> None:
             key="wf_daily_staggered_entry",
         )
         use_wf_cash_sweep = c_comp4.toggle(
-            "💵 閒置現金停泊 SGOV",
+            "💵 閒置現金停泊短債",
             value=True,
-            help="開啟時當主動持股 >= 2 檔或大盤進入 BEAR 空頭避險時，自動將未投入之閒置資金暫泊於 SGOV（0～3 月美國國庫券 ETF）領息並扣 0.05% 調度滑價；下期需買股時隨時賣出調度。",
+            help="開啟時當主動持股 >= 2 檔或大盤進入 BEAR 空頭避險時，自動將未投入之閒置資金暫泊於短債 ETF（美股 SGOV / 台股 00864B）並扣 0.05% 調度滑價；下期需買股時隨時賣出調度。",
             key="wf_idle_cash_sweep",
         )
 
@@ -881,6 +893,12 @@ def render_strict_walk_forward_tab() -> None:
                 if not bundles:
                     st.error("標的池內無任何有效歷史價格資料。")
                 else:
+                    sweep_etf_sym = ("00864B.TWO" if wf_market == "TW" else "SGOV") if use_wf_cash_sweep else None
+                    sweep_bundle = (
+                        _load_or_fetch_history(sweep_etf_sym, wf_market, lookback_cal_days, bt_cache)
+                        if sweep_etf_sym
+                        else None
+                    )
                     prog.progress(0.75, text="執行日曆時間梯次 Walk-Forward 模擬與 Newey-West HAC 檢定...")
                     wf_cfg = WalkForwardConfig(
                         market=wf_market,
@@ -895,13 +913,14 @@ def render_strict_walk_forward_tab() -> None:
                         use_fundamental_composite_gate=use_wf_comp_gate,
                         fundamental_composite_threshold=float(wf_comp_th),
                         daily_staggered_entry=use_wf_daily_staggered,
-                        idle_cash_sweep_etf=("SGOV" if use_wf_cash_sweep else None),
+                        idle_cash_sweep_etf=sweep_etf_sym,
                         friction=FrictionConfig.for_market(wf_market, wf_mode),
                     )
                     report = run_strict_walk_forward_backtest(
                         asset_bundles=bundles,
                         benchmark_bundle=bm_bundle,
                         config=wf_cfg,
+                        idle_sweep_bundle=sweep_bundle,
                     )
                     prog.progress(0.92, text="計算組合相關性、PCA 分散度與 Block Bootstrap 壓力測試...")
                     div_diag = compute_diversification_diagnostics(

@@ -1101,9 +1101,9 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
 
         c_bt_sw1, c_bt_sw2 = st.columns([1.2, 1.8], vertical_alignment="center")
         bt_use_cash_sweep = c_bt_sw1.toggle(
-            "💵 閒置現金停泊 SGOV",
+            "💵 閒置現金停泊短債",
             value=True,
-            help="當期主動持股 >= 2 檔或大盤進入 BEAR 空頭避險時，將未投入之閒置資金停泊於 SGOV 短債國庫券領息（已扣 0.10% 來回價差）；關閉則閒置現金保守計 0%（即時切換、免重跑回測）。",
+            help="當期主動持股 >= 2 檔或大盤進入 BEAR 空頭避險時，將未投入之閒置資金停泊於短債 ETF（美股 SGOV / 台股 00864B，已扣 0.10% 來回價差）；關閉則閒置現金保守計 0%（即時切換、免重跑回測）。",
             key="bt_idle_cash_sweep",
         )
         enable_ai_blind = c_bt_sw2.checkbox(
@@ -1402,8 +1402,9 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                 bull_n = sum(1 for v in regime_lbl_map.values() if v == "BULL")
                 side_n = sum(1 for v in regime_lbl_map.values() if v == "SIDEWAYS")
                 bear_n = sum(1 for v in regime_lbl_map.values() if v == "BEAR")
+                sw_etf_bt = "00864B" if bt_mkt_str == "TW" else "SGOV"
                 cash_desc = (
-                    "當期持股 >= 2 檔或 BEAR 空頭時，未投入資金停泊 `SGOV` 短債領息（扣 `0.10%` 價差）；"
+                    f"當期持股 >= 2 檔或 BEAR 空頭時，未投入資金停泊 `{sw_etf_bt}` 短債領息（扣 `0.10%` 價差）；"
                     if bt_use_cash_sweep
                     else "未投入資金保留為現金（保守計息 `0%`）；"
                 )
@@ -2075,9 +2076,9 @@ def main() -> None:
                 enforce_liq = st.toggle("啟用流動性濾網 (近20日均成交額)", value=True, key="live_enforce_liq")
                 enforce_fdr = st.toggle("啟用 BH-FDR 多重檢定校正", value=False, key="live_enforce_fdr")
                 st.toggle(
-                    "💵 閒置現金停泊 SGOV",
+                    "💵 閒置現金停泊短債",
                     value=True,
-                    help="開啟時當主動持股 >= 2 檔或大盤進入 BEAR 空頭避險時，下方資金分配試算會自動建議將剩餘閒置現金可調度停泊於 SGOV（0～3 月美國國庫券 ETF）領月息；關閉則保留為現金。",
+                    help="開啟時當主動持股 >= 2 檔或大盤進入 BEAR 空頭避險時，下方資金分配試算會自動建議將剩餘閒置現金可調度停泊於短債 ETF（美股 SGOV / 台股 00864B）；關閉則保留為現金。",
                     key="live_idle_cash_sweep_top",
                 )
 

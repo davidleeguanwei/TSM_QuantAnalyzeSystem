@@ -262,9 +262,11 @@ def discover_market_top_portfolios(
         raise RuntimeError(f"Missing benchmark {bm_sym} for {market}")
 
     sweep_bundle: Optional[StockRawBundle] = None
-    if idle_cash_sweep_etf and market == "US":
+    resolved_sweep_sym: Optional[str] = None
+    if idle_cash_sweep_etf:
+        resolved_sweep_sym = "00864B.TWO" if (market == "TW" and idle_cash_sweep_etf in ("AUTO", "SGOV")) else idle_cash_sweep_etf
         sweep_bundle = _load_or_fetch_history(
-            idle_cash_sweep_etf, "US", lookback_cal_days, allow_network=allow_network, cache_dir=cache_dir
+            resolved_sweep_sym, market, lookback_cal_days, allow_network=allow_network, cache_dir=cache_dir
         )
 
     bundles: Dict[str, StockRawBundle] = {}
@@ -623,7 +625,7 @@ def discover_market_top_portfolios(
             use_fundamental_composite_gate=use_composite_gate,
             fundamental_composite_threshold=composite_threshold,
             daily_staggered_entry=daily_staggered_entry,
-            idle_cash_sweep_etf=idle_cash_sweep_etf,
+            idle_cash_sweep_etf=resolved_sweep_sym,
             friction=friction,
         )
         rep = run_strict_walk_forward_backtest(
@@ -783,7 +785,7 @@ def run_full_top100_discovery(
             "use_composite_gate": use_composite_gate,
             "composite_threshold": composite_threshold,
             "daily_staggered_entry": daily_staggered_entry,
-            "idle_cash_sweep_etf": idle_cash_sweep_etf,
+            "idle_cash_sweep_etf": ("SGOV / 00864B.TWO" if idle_cash_sweep_etf else None),
             "significance_level": 0.05,
         },
         "markets": {

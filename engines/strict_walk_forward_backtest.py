@@ -39,6 +39,12 @@ from models.schemas import AssetModeType, MarketType, PricePoint, RegimeType, St
 from services.data_cleaner import CleanedPriceBar, clean_and_enrich_prices
 
 
+DEFAULT_SWEEP_ETF_BY_MARKET: Dict[MarketType, str] = {
+    "US": "SGOV",
+    "TW": "00864B.TWO",
+}
+
+
 class FrictionConfig(BaseModel):
     """Market-specific realistic transaction cost and slippage assumptions."""
 
@@ -504,17 +510,27 @@ def run_strict_walk_forward_backtest(
     prev_sweep_w = 0.0
     sweep_ep: Optional[Dict[str, Any]] = None
 
-    # Precompute daily total return & close price map for idle cash sweep ETF (e.g. SGOV) if enabled
+    # Precompute daily total return & close price map for idle cash sweep ETF (US: SGOV, TW: 00864B.TWO)
+    resolved_sweep_etf: Optional[str] = None
+    if config.idle_cash_sweep_etf:
+        raw_sw = str(config.idle_cash_sweep_etf).strip().upper()
+        if raw_sw in ("AUTO", "DEFAULT"):
+            resolved_sweep_etf = DEFAULT_SWEEP_ETF_BY_MARKET[config.market]
+        elif raw_sw == "SGOV" and config.market == "TW":
+            resolved_sweep_etf = DEFAULT_SWEEP_ETF_BY_MARKET["TW"]
+        else:
+            resolved_sweep_etf = raw_sw
+
     sweep_ret_by_date: Dict[str, float] = {}
     sweep_px_by_date: Dict[str, float] = {}
-    if config.idle_cash_sweep_etf:
+    if resolved_sweep_etf:
         sw_bnd = idle_sweep_bundle
-        if sw_bnd is None and config.market == "US":
+        if sw_bnd is None:
             from config import settings as _wf_settings
             from services.cache import load_cached_bundle
 
             for _cdir in (_wf_settings.CACHE_DIR / "strict_wf_history", _wf_settings.CACHE_DIR):
-                sw_bnd = load_cached_bundle(config.idle_cash_sweep_etf, cache_dir=_cdir)
+                sw_bnd = load_cached_bundle(resolved_sweep_etf, cache_dir=_cdir)
                 if sw_bnd is not None and len(sw_bnd.prices) >= 60:
                     break
         if sw_bnd is not None and len(sw_bnd.prices) >= 2:
@@ -537,13 +553,14 @@ def run_strict_walk_forward_backtest(
         net_r = float(sweep_ep["net_factor"] - 1.0)
         entry_px = float(sweep_ep["entry_px"])
         exit_px = float(sweep_px_by_date.get(exit_date_str, entry_px * (1.0 + gross_r)))
+        sw_sym_label = str(resolved_sweep_etf or DEFAULT_SWEEP_ETF_BY_MARKET[config.market])
         closed_trades.append(
             WalkForwardTrade(
                 signal_date=str(sweep_ep["start_date"]),
                 entry_date=str(sweep_ep["start_date"]),
                 exit_date=exit_date_str,
-                ticker=str(config.idle_cash_sweep_etf or "SGOV"),
-                name=f"閒置資金停泊短債 ({config.idle_cash_sweep_etf or 'SGOV'} Cash Sweep)",
+                ticker=sw_sym_label,
+                name=f"閒置資金停泊短債 ({sw_sym_label} Cash Sweep)",
                 regime_at_signal=sweep_ep["regime"],
                 weight_in_tranche=round(avg_w / max(tranche_capital_share, 1e-6), 4),
                 entry_open=round(entry_px, 4),
