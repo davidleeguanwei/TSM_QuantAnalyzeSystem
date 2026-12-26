@@ -838,7 +838,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--min-score", type=float, default=60.0, help="量化分數門檻（預設 60.0）")
     parser.add_argument("--max-weight", type=float, default=0.25, help="單檔權重上限（預設 0.25 = 25%%）")
     parser.add_argument("--no-compound", action="store_true", help="停用獲利複利滾入下期（預設啟用複利）")
-    parser.add_argument("--no-ai-shadow", action="store_true", help="停用 AI 影子模式記錄（預設於進場／續抱時記錄 AI BROKEN 判定但不擋單）")
+    parser.add_argument("--ai-shadow", action="store_true", help="選配：啟用 AI 影子模式新聞記錄（預設關閉，0 Tavily / 0 Gemini 消耗）")
     parser.add_argument("--use-composite-gate", action="store_true", help="選配：啟用 0 額度綜合分數門檻（量化 50% + 基本面 P1/P3/P4 50%，完全無 AI 干涉）")
     parser.add_argument("--composite-threshold", type=float, default=65.0, help="0 額度綜合分數門檻值（預設 65.0）")
     parser.add_argument("--as-of", default=None, help="指定執行日期 YYYY-MM-DD（預設今天）")
@@ -914,8 +914,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         watchlist_review_action_override=wl_action_preview,
     )
 
-    # Method B: AI Shadow Mode (records AI BROKEN/verdict ONLY for BUY_NEW / HOLD_ROLLOVER without blocking orders)
-    if (args.execute or args.simulate_fills) and not args.no_ai_shadow:
+    # Optional AI Shadow Mode (OFF by default — 0 Tavily / 0 Gemini calls unless --ai-shadow is passed)
+    if (args.execute or args.simulate_fills) and args.ai_shadow:
         shadow_notes = run_ai_shadow_checks(plan=plan, quant_results=quant_results, run_date=run_dt)
         if shadow_notes:
             attach_ai_shadow_notes_to_plan(plan, shadow_notes)
