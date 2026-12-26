@@ -2048,6 +2048,11 @@ div[data-testid="stMainBlockContainer"] {
     h2, h3 {
         font-size: 1.15rem !important;
     }
+    /* Hide desktop-only Plotly floating toolbar icons on phones so they never overlap chart titles */
+    .modebar-container,
+    .modebar {
+        display: none !important;
+    }
     /* Prevent long st.metric values (e.g. SIDEWAYS (盤整警戒)) from truncating on narrow phones */
     div[data-testid="stMetricValue"],
     div[data-testid="stMetricValue"] > div {

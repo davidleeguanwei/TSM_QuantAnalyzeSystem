@@ -216,10 +216,13 @@ def _build_correlation_heatmap_figure(diag: DiversificationDiagnostics) -> go.Fi
         )
     )
     fig.update_layout(
-        title=f"標的池日報酬相關係數矩陣（近 {diag.aligned_days} 交易日對齊）",
+        title=dict(
+            text=f"標的池日報酬相關係數矩陣（近 {diag.aligned_days} 日）",
+            font=dict(size=14),
+        ),
         template="plotly_white",
-        height=380,
-        margin=dict(l=40, r=20, t=50, b=40),
+        height=390,
+        margin=dict(l=45, r=16, t=72, b=45),
         yaxis=dict(autorange="reversed"),
     )
     return fig
@@ -1321,7 +1324,7 @@ def render_strict_walk_forward_tab() -> None:
         wf_bm_saved = st.session_state.get("strict_wf_bm_bundle")
         wf_cfg_saved = st.session_state.get("strict_wf_config")
         if wf_bundles_saved and wf_bm_saved and wf_cfg_saved:
-            with st.container(border=True):
+            with st.container(border=True, key="wf_plateau_container"):
                 cp1, cp2 = st.columns([2.4, 1.0], vertical_alignment="center")
                 cp1.markdown(
                     "**🧪 3×3 參數高原敏感度檢驗（防過擬合針尖）**  \n"
