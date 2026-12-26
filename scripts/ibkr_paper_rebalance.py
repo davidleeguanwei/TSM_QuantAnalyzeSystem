@@ -53,7 +53,10 @@ DEFAULT_TOP100_REPORT_PATH = BASE_DIR / "data" / "reports" / "top100_discovery_l
 DEFAULT_WATCHLIST_PATH = BASE_DIR / "configs" / "daily_watchlist.txt"
 DEFAULT_STATE_PATH = BASE_DIR / "data" / "paper_rebalance_state.json"
 
-ActionType = Literal["SELL_EXIT", "HOLD_ROLLOVER", "BUY_NEW"]
+ActionType = Literal["SELL_EXIT", "HOLD_ROLLOVER", "BUY_NEW", "BUY_DCA"]
+
+TAG_CORE_DCA = "核心被動 DCA"
+TAG_ACTIVE_SUBMARTINGALE = "主動下鞅策略"
 
 
 @dataclass
@@ -72,6 +75,8 @@ class PaperRebalanceState:
     period_payday_deposited: bool = False
     period_scan_stopped: bool = False
     settled_cash_usd: float = 0.0
+    last_dca_executed_month: Optional[str] = None
+    dca_pending_cash_usd: float = 0.0
     positions: Dict[str, PaperPositionState] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
@@ -81,6 +86,8 @@ class PaperRebalanceState:
             "period_payday_deposited": self.period_payday_deposited,
             "period_scan_stopped": self.period_scan_stopped,
             "settled_cash_usd": round(float(self.settled_cash_usd), 4),
+            "last_dca_executed_month": self.last_dca_executed_month,
+            "dca_pending_cash_usd": round(float(self.dca_pending_cash_usd), 4),
             "positions": {k: asdict(v) for k, v in self.positions.items()},
         }
 
@@ -104,6 +111,8 @@ class PaperRebalanceState:
             period_payday_deposited=bool(payload.get("period_payday_deposited", False)),
             period_scan_stopped=bool(payload.get("period_scan_stopped", False)),
             settled_cash_usd=float(payload.get("settled_cash_usd", 0.0)),
+            last_dca_executed_month=payload.get("last_dca_executed_month"),
+            dca_pending_cash_usd=float(payload.get("dca_pending_cash_usd", 0.0)),
             positions=positions,
         )
 
@@ -117,6 +126,7 @@ class PlannedOrder:
     est_notional_usd: float
     reason: str
     quant_score: Optional[float] = None
+    strategy_tag: str = TAG_ACTIVE_SUBMARTINGALE
 
 
 @dataclass
@@ -134,6 +144,8 @@ class RebalancePlan:
     total_equity_usd: float
     orders: List[PlannedOrder]
     scan_stopped_after: bool
+    dca_fresh_deposit_twd: float = 0.0
+    dca_fresh_deposit_usd: float = 0.0
     notes: List[str] = field(default_factory=list)
 
 
@@ -251,6 +263,8 @@ def build_paper_rebalance_plan(
     target_vol: float = 0.15,
     min_holdings_to_stop: int = 2,
     compound_profits: bool = True,
+    dca_split_ratio: float = 0.0,
+    dca_ticker: str = "SPY",
     top100_report_path: Path = DEFAULT_TOP100_REPORT_PATH,
     watchlist_review_action_override: Optional[str] = None,
 ) -> RebalancePlan:
@@ -372,16 +386,58 @@ def build_paper_rebalance_plan(
         projected_cash_usd += min(est_sell_proceeds_usd, cost_basis_sold)
 
     # 4. Credit monthly fresh payday budget on T0 (only once per period)
+    # Supports dual-track split: e.g., 50% Core Passive DCA (SPY) + 50% Active Submartingale
+    dca_ratio = max(0.0, min(1.0, float(dca_split_ratio)))
+    dca_sym = str(dca_ticker or "SPY").strip().upper()
     fresh_deposit_twd = 0.0
     fresh_deposit_usd = 0.0
+    dca_fresh_deposit_twd = 0.0
+    dca_fresh_deposit_usd = 0.0
     if run_date.day >= payday_day and (is_new_period_start or not state.period_payday_deposited):
-        fresh_deposit_twd = float(monthly_budget_twd)
-        fresh_deposit_usd = round(fresh_deposit_twd / max(float(fx_rate_usd_to_twd), 1e-6), 2)
+        total_twd = float(monthly_budget_twd)
+        dca_fresh_deposit_twd = round(total_twd * dca_ratio, 2)
+        fresh_deposit_twd = round(total_twd - dca_fresh_deposit_twd, 2)
+        fx_safe = max(float(fx_rate_usd_to_twd), 1e-6)
+        dca_fresh_deposit_usd = round(dca_fresh_deposit_twd / fx_safe, 2) if dca_fresh_deposit_twd > 0.0 else 0.0
+        fresh_deposit_usd = round(fresh_deposit_twd / fx_safe, 2) if fresh_deposit_twd > 0.0 else 0.0
         projected_cash_usd += fresh_deposit_usd
-        notes.append(
-            f"本月發薪日 T0 入金：NT${fresh_deposit_twd:,.0f}（匯率 {fx_rate_usd_to_twd:.4f} ≈ US${fresh_deposit_usd:,.2f}），"
-            f"合併前期結餘與複利現金後可用現金 US${projected_cash_usd:,.2f}。"
-        )
+        if dca_fresh_deposit_usd > 0.0:
+            notes.append(
+                f"本月發薪日 T0 雙軌入金（總預算 NT${total_twd:,.0f} @ {fx_rate_usd_to_twd:.4f}）："
+                f"核心被動 DCA NT${dca_fresh_deposit_twd:,.0f} (US${dca_fresh_deposit_usd:,.2f}) ＋ "
+                f"主動下鞅策略 NT${fresh_deposit_twd:,.0f} (US${fresh_deposit_usd:,.2f})，"
+                f"主動策略合併前期結餘後可用現金 US${projected_cash_usd:,.2f}。"
+            )
+        else:
+            notes.append(
+                f"本月發薪日 T0 入金：NT${fresh_deposit_twd:,.0f}（匯率 {fx_rate_usd_to_twd:.4f} ≈ US${fresh_deposit_usd:,.2f}），"
+                f"合併前期結餘與複利現金後可用現金 US${projected_cash_usd:,.2f}。"
+            )
+
+    # 4.5 Core Passive DCA order (buy SPY once per month on/after payday; retries if pending cash exists)
+    dca_deployable_usd = round(float(state.dca_pending_cash_usd) + dca_fresh_deposit_usd, 2)
+    if (
+        run_date.day >= payday_day
+        and dca_deployable_usd >= 20.0
+        and state.last_dca_executed_month != active_period_month
+    ):
+        dca_px = float(latest_prices_usd.get(dca_sym, 0.0))
+        if dca_px > 0.0:
+            dca_shares = round(dca_deployable_usd / dca_px, 4)
+            orders.append(
+                PlannedOrder(
+                    action="BUY_DCA",
+                    ticker=dca_sym,
+                    shares=dca_shares,
+                    est_price_usd=dca_px,
+                    est_notional_usd=dca_deployable_usd,
+                    reason=f"每月發薪日核心被動 DCA 買入 {dca_sym}（US${dca_deployable_usd:,.2f}，長期持有不賣出）",
+                    quant_score=None,
+                    strategy_tag=TAG_CORE_DCA,
+                )
+            )
+        else:
+            notes.append(f"核心被動 DCA 標的 {dca_sym} 暫無最新報價，待下次執行補買（保留 US${dca_deployable_usd:,.2f}）。")
 
     # 5. Decide whether to scan for new BUY entries today
     # - Before payday_day of a new month (e.g., 1st–4th): only do watchlist review & maturity exits
@@ -472,6 +528,8 @@ def build_paper_rebalance_plan(
         total_equity_usd=total_equity_usd,
         orders=orders,
         scan_stopped_after=scan_stopped_after,
+        dca_fresh_deposit_twd=dca_fresh_deposit_twd,
+        dca_fresh_deposit_usd=dca_fresh_deposit_usd,
         notes=notes,
     )
 
@@ -490,6 +548,8 @@ def _record_plan_execution_to_ledger_and_state(
     fx = float(plan.fx_rate_usd_to_twd)
     new_positions = dict(state.positions)
     cash_usd = float(state.settled_cash_usd)
+    dca_pending_usd = float(state.dca_pending_cash_usd)
+    last_dca_month = state.last_dca_executed_month
 
     # 1. Record SELL exits first so cash is credited before buys
     for order in plan.orders:
@@ -538,7 +598,35 @@ def _record_plan_execution_to_ledger_and_state(
                     period_month=plan.period_month,
                 )
 
-    # 2. Record monthly payday DEPOSIT
+    # 2. Record monthly payday DEPOSITs (Core Passive DCA & Active Submartingale separately tagged)
+    if plan.dca_fresh_deposit_usd > 0.0:
+        dca_dep_ev = HistoricalLedgerEvent(
+            event_id=generate_event_id(),
+            date=plan.run_date,
+            event_type="DEPOSIT",
+            ticker=None,
+            market=None,
+            shares=0.0,
+            price=0.0,
+            cash_amount=round(plan.dca_fresh_deposit_usd, 2),
+            fee=0.0,
+            tax=0.0,
+            currency="USD",
+            fx_rate_to_twd=fx,
+            note=f"IBKR Paper 每月發薪日核心被動 DCA 入金（NT${plan.dca_fresh_deposit_twd:,.0f} @ {fx:.4f}）",
+            strategy_tag=TAG_CORE_DCA,
+        )
+        add_ledger_event(
+            dca_dep_ev,
+            ledger_path=ledger_path,
+            allow_margin=True,
+            auto_fill_price=False,
+            auto_fill_fx=False,
+            auto_fill_fees=False,
+            auto_deposit_for_buy=False,
+        )
+        dca_pending_usd += plan.dca_fresh_deposit_usd
+
     if plan.fresh_deposit_usd > 0.0:
         dep_ev = HistoricalLedgerEvent(
             event_id=generate_event_id(),
@@ -553,8 +641,8 @@ def _record_plan_execution_to_ledger_and_state(
             tax=0.0,
             currency="USD",
             fx_rate_to_twd=fx,
-            note=f"IBKR Paper 每月發薪日預算入金（NT${plan.fresh_deposit_twd:,.0f} @ {fx:.4f}）",
-            strategy_tag="主動下鞅策略",
+            note=f"IBKR Paper 每月發薪日主動下鞅預算入金（NT${plan.fresh_deposit_twd:,.0f} @ {fx:.4f}）",
+            strategy_tag=TAG_ACTIVE_SUBMARTINGALE,
         )
         add_ledger_event(
             dep_ev,
@@ -567,13 +655,45 @@ def _record_plan_execution_to_ledger_and_state(
         )
         cash_usd += plan.fresh_deposit_usd
 
-    # 3. Record BUY new entries
+    # 3. Record BUY new entries (both Active BUY_NEW and Core Passive BUY_DCA)
     for order in plan.orders:
-        if order.action == "BUY_NEW":
-            fill_sh, fill_px, fill_fee = executed_fills.get(
-                ("BUY_NEW", order.ticker),
-                (order.shares, order.est_price_usd, 0.0),
+        if order.action == "BUY_DCA":
+            if ("BUY_DCA", order.ticker) not in executed_fills:
+                continue
+            fill_sh, fill_px, fill_fee = executed_fills[("BUY_DCA", order.ticker)]
+            if fill_sh <= 1e-8:
+                continue
+            dca_buy_ev = HistoricalLedgerEvent(
+                event_id=generate_event_id(),
+                date=plan.run_date,
+                event_type="BUY",
+                ticker=order.ticker,
+                market="US",
+                shares=round(fill_sh, 6),
+                price=round(fill_px, 4),
+                cash_amount=0.0,
+                fee=round(fill_fee, 4),
+                tax=0.0,
+                currency="USD",
+                fx_rate_to_twd=fx,
+                note=f"IBKR Paper 核心被動 DCA｜{order.reason}",
+                strategy_tag=TAG_CORE_DCA,
             )
+            add_ledger_event(
+                dca_buy_ev,
+                ledger_path=ledger_path,
+                allow_margin=True,
+                auto_fill_price=False,
+                auto_fill_fx=False,
+                auto_fill_fees=False,
+                auto_deposit_for_buy=False,
+            )
+            dca_pending_usd = max(0.0, dca_pending_usd - (fill_sh * fill_px + fill_fee))
+            last_dca_month = plan.period_month
+        elif order.action == "BUY_NEW":
+            if ("BUY_NEW", order.ticker) not in executed_fills:
+                continue
+            fill_sh, fill_px, fill_fee = executed_fills[("BUY_NEW", order.ticker)]
             if fill_sh <= 1e-8:
                 continue
             buy_ev = HistoricalLedgerEvent(
@@ -590,7 +710,7 @@ def _record_plan_execution_to_ledger_and_state(
                 currency="USD",
                 fx_rate_to_twd=fx,
                 note=f"IBKR Paper 自動進場｜{order.reason}",
-                strategy_tag="主動下鞅策略",
+                strategy_tag=TAG_ACTIVE_SUBMARTINGALE,
             )
             add_ledger_event(
                 buy_ev,
@@ -613,9 +733,15 @@ def _record_plan_execution_to_ledger_and_state(
     updated_state = PaperRebalanceState(
         last_watchlist_review_month=plan.run_date[:7],
         current_period_month=plan.period_month,
-        period_payday_deposited=(state.period_payday_deposited or plan.fresh_deposit_usd > 0.0),
+        period_payday_deposited=(
+            state.period_payday_deposited
+            or plan.fresh_deposit_usd > 0.0
+            or plan.dca_fresh_deposit_usd > 0.0
+        ),
         period_scan_stopped=plan.scan_stopped_after,
         settled_cash_usd=round(cash_usd, 4),
+        last_dca_executed_month=last_dca_month,
+        dca_pending_cash_usd=round(dca_pending_usd, 4),
         positions=new_positions,
     )
     save_rebalance_state(updated_state, state_path=state_path)
@@ -656,7 +782,7 @@ def execute_orders_on_ibkr_paper(
         print(f"[IBKR Paper Verified] Connected to Paper Account: {account_id} on {host}:{port}")
 
         fills: Dict[Tuple[str, str], Tuple[float, float, float]] = {}
-        actionable = [o for o in plan.orders if o.action in ("SELL_EXIT", "BUY_NEW")]
+        actionable = [o for o in plan.orders if o.action in ("SELL_EXIT", "BUY_NEW", "BUY_DCA")]
         # Execute SELLs first, then BUYs
         actionable.sort(key=lambda o: 0 if o.action == "SELL_EXIT" else 1)
 
@@ -786,6 +912,8 @@ def fetch_live_market_inputs(
 
     bundles = []
     latest_prices: Dict[str, float] = {}
+    if bm_bundle.prices:
+        latest_prices[bm_bundle.ticker.upper()] = float(bm_bundle.prices[-1].close)
     for sym in tickers:
         b = fetch_us_stock(ticker=sym, lookback_days=365, fetch_news=False, use_cache=False)
         bundles.append(b)
@@ -832,7 +960,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--host", default="127.0.0.1", help="IB Gateway / TWS 主機位址（預設 127.0.0.1）")
     parser.add_argument("--port", type=int, default=4002, help="IBKR Paper 專用 Port（IB Gateway=4002, TWS=7497）")
     parser.add_argument("--client-id", type=int, default=77, help="IBKR API Client ID（預設 77）")
-    parser.add_argument("--monthly-twd", type=float, default=50000.0, help="每月發薪日預設新投入預算（台幣，預設 50000）")
+    parser.add_argument("--monthly-twd", type=float, default=50000.0, help="每月發薪日預設新投入總預算（台幣，預設 50000）")
+    parser.add_argument("--dca-split-ratio", type=float, default=0.5, help="每月總預算撥給『核心被動 DCA』之比例（預設 0.5 = 各半 NT$25,000；設 0 則全數投入主動策略）")
+    parser.add_argument("--dca-ticker", default="SPY", help="核心被動 DCA 買入標的（預設 SPY）")
     parser.add_argument("--payday", type=int, default=5, help="每月發薪日 T0（預設 5 號）")
     parser.add_argument("--holding-days", type=int, default=21, help="單筆持有交易日數 H（預設 21 天）")
     parser.add_argument("--min-score", type=float, default=60.0, help="量化分數門檻（預設 60.0）")
@@ -860,6 +990,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 1
 
     quant_results, latest_prices, regime_state, fx_rate = fetch_live_market_inputs(all_needed_tickers, run_dt)
+    dca_sym_clean = str(args.dca_ticker or "SPY").strip().upper()
+    if float(args.dca_split_ratio) > 0.0 and dca_sym_clean not in latest_prices:
+        dca_b = fetch_us_stock(ticker=dca_sym_clean, lookback_days=30, fetch_news=False, use_cache=False)
+        if dca_b.prices:
+            latest_prices[dca_sym_clean] = float(dca_b.prices[-1].close)
 
     if args.use_composite_gate:
         from services.fundamental_fetcher import (
@@ -911,6 +1046,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         min_quant_score=float(args.min_score),
         max_single_weight=float(args.max_weight),
         compound_profits=(not args.no_compound),
+        dca_split_ratio=float(args.dca_split_ratio),
+        dca_ticker=dca_sym_clean,
         watchlist_review_action_override=wl_action_preview,
     )
 
@@ -943,7 +1080,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         fills = {
             (o.action, o.ticker): (o.shares, o.est_price_usd, 0.0)
             for o in plan.orders
-            if o.action in ("SELL_EXIT", "BUY_NEW")
+            if o.action in ("SELL_EXIT", "BUY_NEW", "BUY_DCA")
         }
 
     updated = _record_plan_execution_to_ledger_and_state(

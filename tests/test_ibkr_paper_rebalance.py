@@ -254,3 +254,78 @@ def test_next_period_rollover_vs_exit_and_profit_compounding():
     assert orders_by_t["JNJ"].action == "HOLD_ROLLOVER"
     assert "[AI影子: STRONG (85分)]" in orders_by_t["JNJ"].reason
     assert "[AI影子:" not in orders_by_t["LRCX"].reason
+
+
+def test_50_50_core_dca_and_active_split(tmp_path: Path):
+    # Monthly NT$50,000 split 50/50 -> NT$25,000 Core Passive DCA (SPY) + NT$25,000 Active Submartingale
+    state0 = PaperRebalanceState()
+    q_jan = [
+        _make_quant("JNJ", passed=True, score=82.0, ewma_vol=0.20),
+        _make_quant("MU", passed=True, score=76.0, ewma_vol=0.25),
+    ]
+    prices = {"SPY": 600.0, "JNJ": 200.0, "MU": 150.0}
+    plan1 = build_paper_rebalance_plan(
+        run_date=date(2026, 1, 5),
+        state=state0,
+        active_watchlist=["JNJ", "MU"],
+        quant_results=q_jan,
+        latest_prices_usd=prices,
+        regime_state=_bull_regime(),
+        fx_rate_usd_to_twd=32.0,
+        monthly_budget_twd=50000.0,
+        dca_split_ratio=0.5,
+        dca_ticker="SPY",
+        watchlist_review_action_override="KEEP_STILL_GREEN",
+    )
+    assert plan1.dca_fresh_deposit_twd == 25000.0
+    assert plan1.fresh_deposit_twd == 25000.0
+    assert abs(plan1.dca_fresh_deposit_usd - 781.25) < 0.05
+    assert abs(plan1.fresh_deposit_usd - 781.25) < 0.05
+
+    dca_orders = [o for o in plan1.orders if o.action == "BUY_DCA"]
+    active_orders = [o for o in plan1.orders if o.action == "BUY_NEW"]
+    assert len(dca_orders) == 1
+    assert dca_orders[0].ticker == "SPY"
+    assert dca_orders[0].strategy_tag == "核心被動 DCA"
+    assert abs(dca_orders[0].est_notional_usd - 781.25) < 0.05
+    assert len(active_orders) == 2
+
+    paper_ledger = tmp_path / "paper_ledger_split.json"
+    state_file = tmp_path / "paper_state_split.json"
+    fills = {
+        ("BUY_DCA", "SPY"): (dca_orders[0].shares, 600.0, 0.35),
+        ("BUY_NEW", "JNJ"): (active_orders[0].shares, 200.0, 0.35),
+        ("BUY_NEW", "MU"): (active_orders[1].shares, 150.0, 0.35),
+    }
+    state1 = _record_plan_execution_to_ledger_and_state(
+        plan=plan1,
+        state=state0,
+        executed_fills=fills,
+        ledger_path=paper_ledger,
+        state_path=state_file,
+    )
+    assert state1.last_dca_executed_month == "2026-01"
+    assert "SPY" not in state1.positions  # SPY is Core Passive DCA, never sold by active 21d exit logic
+    assert set(state1.positions.keys()) == {"JNJ", "MU"}
+
+    evs = load_ledger(paper_ledger)
+    dca_evs = [e for e in evs if e.strategy_tag == "核心被動 DCA"]
+    act_evs = [e for e in evs if e.strategy_tag == "主動下鞅策略"]
+    assert [e.event_type for e in dca_evs] == ["DEPOSIT", "BUY"]
+    assert [e.event_type for e in act_evs] == ["DEPOSIT", "BUY", "BUY"]
+
+    # Same month later day: must NOT double-buy SPY
+    plan_later = build_paper_rebalance_plan(
+        run_date=date(2026, 1, 12),
+        state=state1,
+        active_watchlist=["JNJ", "MU"],
+        quant_results=q_jan,
+        latest_prices_usd=prices,
+        regime_state=_bull_regime(),
+        fx_rate_usd_to_twd=32.0,
+        monthly_budget_twd=50000.0,
+        dca_split_ratio=0.5,
+        dca_ticker="SPY",
+        watchlist_review_action_override="ALREADY_REVIEWED_THIS_MONTH",
+    )
+    assert [o for o in plan_later.orders if o.action == "BUY_DCA"] == []
