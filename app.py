@@ -1053,7 +1053,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
 
         sub_c1, sub_c2 = st.columns(2)
         with sub_c1:
-            holding_days = st.slider(
+            holding_days = st.number_input(
                 "樣本外持有交易日數 (H)",
                 min_value=5,
                 max_value=252,
@@ -1063,7 +1063,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                 key="bt_holding_days",
             )
         with sub_c2:
-            quant_threshold = st.slider(
+            quant_threshold = st.number_input(
                 "基準組量化門檻分數",
                 min_value=50.0,
                 max_value=90.0,
