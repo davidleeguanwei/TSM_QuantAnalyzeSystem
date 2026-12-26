@@ -1888,6 +1888,22 @@ def main() -> None:
                     help="預設關閉（純量化模式：100% 依嚴格 7 大關下鞅濾網與波動定倉，不耗 AI/Tavily 額度）；勾選後才會對通過 7 關的 Top N 標的呼叫 AI 過審。",
                     key="live_enable_ai",
                 )
+                c_lcomp1, c_lcomp2 = st.columns([1.65, 1.0], vertical_alignment="bottom")
+                live_use_comp_top = c_lcomp1.toggle(
+                    "📊 啟用 0 額度綜合分數門檻（無 AI）",
+                    value=True,
+                    help="量化 50% + 基本面 P1/P3/P4 50%，完全無 AI 干涉、不消耗 Tavily 與 Gemini 額度！於掃描通過 7 大關之標的計算 Point-in-Time『綜合分數』並套用於下方資金分配試算。",
+                    key="live_use_composite_gate_top",
+                )
+                c_lcomp2.number_input(
+                    "綜合分數門檻",
+                    min_value=50.0,
+                    max_value=90.0,
+                    value=65.0,
+                    step=5.0,
+                    disabled=(not live_use_comp_top),
+                    key="live_composite_th_top",
+                )
                 top_n_for_ai = (
                     st.slider(
                         "進入 AI 深度評估的 Top N 數量",
