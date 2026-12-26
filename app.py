@@ -1265,7 +1265,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
             "等效簡單報酬率": float(np.exp(bt_report.mean_realized_log_return) - 1.0),
         },
         {
-            "分組": "純 7 大關通過組 (不卡量化分數，同即時掃描／嚴格雙軌標準)",
+            "分組": "純 7 大關通過組 (不卡分數，對應關閉綜合分數時標準)",
             "樣本數": sg_count,
             "勝率 (S_T1 > S_T0)": sg_win_rate,
             "平均樣本外對數報酬": sg_mean_log_ret,
