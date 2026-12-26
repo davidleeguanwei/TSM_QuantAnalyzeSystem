@@ -1206,43 +1206,76 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
         f"{ai_mode_text}"
     )
 
-    # 1. KPI Summary Cards
+    # 1. KPI Summary Cards (highlight expected return + win rate + filter impact)
     k1, k2, k3, k4 = st.columns(4)
-    k1.metric("總驗證樣本數", bt_report.total_signals, f"整體勝率 {bt_report.overall_win_rate:.1%}")
+    all_simple_ret = float(np.exp(bt_report.mean_realized_log_return) - 1.0)
+    q_simple_ret = float(np.exp(bt_report.quant_only_mean_log_return) - 1.0)
+    comp_simple_ret = float(np.exp(comp_mean_log_ret) - 1.0) if comp_count > 0 else 0.0
+
+    k1.metric(
+        "總驗證樣本數",
+        f"{bt_report.total_signals} 筆",
+        f"整體均報酬 {all_simple_ret:+.2%} ｜ 勝率 {bt_report.overall_win_rate:.1%}",
+        delta_color="off",
+    )
     k2.metric(
-        "純量化基準組勝率",
-        f"{bt_report.quant_only_win_rate:.1%}",
-        f"平均對數報酬 {bt_report.quant_only_mean_log_return:+.2%} (n={bt_report.quant_only_signals})",
+        "純量化基準組・平均淨報酬",
+        f"{q_simple_ret:+.2%}",
+        f"勝率 {bt_report.quant_only_win_rate:.1%} (n={bt_report.quant_only_signals})",
+        delta_color="off",
     )
     if use_comp_only:
         if comp_count > 0:
-            win_delta = comp_win_rate - bt_report.quant_only_win_rate
+            ret_delta = comp_simple_ret - q_simple_ret
             k3.metric(
-                f"綜合分數組勝率 (>={comp_thr:.0f})",
-                f"{comp_win_rate:.1%}",
-                f"{win_delta:+.1%} vs 純量化 (n={comp_count})",
+                f"綜合分數組 (>={comp_thr:.0f}) 均報酬",
+                f"{comp_simple_ret:+.2%}",
+                f"{ret_delta:+.2%} vs 純量化 ｜ 勝率 {comp_win_rate:.1%} (n={comp_count})",
             )
         else:
-            k3.metric(f"綜合分數組勝率 (>={comp_thr:.0f})", "N/A", "無達綜合分數門檻樣本")
-    elif bt_report.hybrid_signals > 0:
-        win_delta = bt_report.hybrid_win_rate - bt_report.quant_only_win_rate
-        k3.metric(
-            "量化+AI 混合組勝率",
-            f"{bt_report.hybrid_win_rate:.1%}",
-            f"{win_delta:+.1%} vs 純量化 (n={bt_report.hybrid_signals})",
-        )
-    else:
-        k3.metric("量化+AI 混合組勝率", "N/A", "尚未啟用 AI 盲測或無通過樣本")
+            k3.metric(f"綜合分數組 (>={comp_thr:.0f}) 均報酬", "N/A", "無達綜合分數門檻樣本")
 
-    if bt_report.broken_verdict_signals > 0:
-        k4.metric(
-            "BROKEN 避險攔截勝率",
-            f"{bt_report.broken_verdict_win_rate:.1%}",
-            f"攔截 {bt_report.broken_verdict_signals} 筆 | 報酬 {bt_report.broken_verdict_mean_log_return:+.2%}",
-            delta_color="inverse",
-        )
+        # Card 4: Show what the composite gate actually filtered out (instead of dead BROKEN=0 when AI is off)
+        q_thr_val = float(meta.get("quant_threshold", 60.0))
+        filtered_out_recs = [
+            r
+            for r in bt_report.records
+            if r.is_statistically_submartingale
+            and r.quant_score >= q_thr_val
+            and r.final_composite_score < comp_thr
+        ]
+        if filtered_out_recs:
+            fo_simple = float(np.exp(float(np.mean([r.realized_log_return for r in filtered_out_recs]))) - 1.0)
+            fo_win = float(sum(1 for r in filtered_out_recs if r.is_winner) / len(filtered_out_recs))
+            k4.metric(
+                "綜合門檻濾除樣本",
+                f"{len(filtered_out_recs)} 筆",
+                f"濾除組均報酬 {fo_simple:+.2%} ｜ 勝率 {fo_win:.1%}",
+                delta_color="inverse" if fo_simple < q_simple_ret else "off",
+            )
+        else:
+            k4.metric("綜合門檻濾除樣本", "0 筆", "所有量化達標股皆通過綜合門檻", delta_color="off")
     else:
-        k4.metric("BROKEN 避險攔截組", "0 筆", "無觸發結構性破壞攔截")
+        if bt_report.hybrid_signals > 0:
+            h_simple_ret = float(np.exp(bt_report.hybrid_mean_log_return) - 1.0)
+            ret_delta = h_simple_ret - q_simple_ret
+            k3.metric(
+                "量化+AI 混合組・均報酬",
+                f"{h_simple_ret:+.2%}",
+                f"{ret_delta:+.2%} vs 純量化 ｜ 勝率 {bt_report.hybrid_win_rate:.1%} (n={bt_report.hybrid_signals})",
+            )
+        else:
+            k3.metric("量化+AI 混合組・均報酬", "N/A", "尚未啟用 AI 盲測或無通過樣本")
+
+        if bt_report.broken_verdict_signals > 0:
+            k4.metric(
+                "BROKEN 避險攔截勝率",
+                f"{bt_report.broken_verdict_win_rate:.1%}",
+                f"攔截 {bt_report.broken_verdict_signals} 筆 | 報酬 {bt_report.broken_verdict_mean_log_return:+.2%}",
+                delta_color="inverse",
+            )
+        else:
+            k4.metric("BROKEN 避險攔截組", "0 筆", "無觸發結構性破壞攔截")
 
     # 2. Ablation Comparison Table
     st.subheader("📊 對照組績效比較表 (Ablation Comparison)")
