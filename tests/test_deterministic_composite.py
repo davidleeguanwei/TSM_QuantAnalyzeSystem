@@ -48,3 +48,16 @@ def test_deterministic_composite_score_fallback_when_no_fundamentals():
     assert res.fundamental_score is None
     assert res.composite_score == 72.0
     assert res.passed_threshold is True
+
+
+def test_deterministic_composite_score_never_expands_p4_alone_when_p1_p3_missing():
+    # Simulates TW historical cutoff where yfinance lacks statements (P1=None, P3=None)
+    # and a strong stock has high MA200 extension (>35% -> P4=35). Must fall back to quant_score!
+    p4_only = PointInTimeFundamentals(ma200_extension_pct=0.55)
+    res = compute_deterministic_composite_score(quant_score=78.0, fundamentals=p4_only, threshold=65.0)
+    assert res.p1_fundamental is None
+    assert res.p3_valuation is None
+    assert res.p4_crowding == 35.0
+    assert res.fundamental_score is None
+    assert res.composite_score == 78.0
+    assert res.passed_threshold is True

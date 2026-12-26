@@ -1011,6 +1011,21 @@ def compute_deterministic_composite_score(
       (e.g., ETFs or missing statements), falls back cleanly to `quant_score`.
     """
     p1, p3, p4 = compute_deterministic_pillars_134(fundamentals)
+    # Guardrail: require at least one true fundamental pillar (P1 or P3) before blending.
+    # Never let P4 (pure technical MA200 extension) expand from 21% to 100% when statements are missing
+    # (e.g. TW historical cutoffs on yfinance), which would falsely kill strong trending stocks.
+    if p1 is None and p3 is None:
+        return DeterministicCompositeScore(
+            quant_score=round(float(quant_score), 1),
+            p1_fundamental=None,
+            p3_valuation=None,
+            p4_crowding=p4,
+            fundamental_score=None,
+            composite_score=round(float(quant_score), 1),
+            passed_threshold=(round(float(quant_score), 1) >= float(threshold)),
+            threshold=float(threshold),
+        )
+
     w1, w3, w4 = pillar_weights
     parts: List[Tuple[float, float]] = []
     if p1 is not None and w1 > 0.0:
