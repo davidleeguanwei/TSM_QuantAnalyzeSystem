@@ -326,12 +326,12 @@ def _render_idle_capital_allocator(
 
         c_in1, c_in2 = st.columns([1.2, 1.8], vertical_alignment="bottom")
         idle_cap_twd = c_in1.number_input(
-            "輸入當期總閒置資金（TWD / NT$）",
+            "輸入當期主動策略可投資資金（TWD / NT$）",
             min_value=0.0,
-            value=50_000.0,
+            value=25_000.0,
             step=5_000.0,
             format="%.0f",
-            key=f"live_idle_capital_twd_{market}",
+            key=f"live_idle_capital_twd_v2_{market}",
         )
         mode_choice = c_in2.segmented_control(
             "資金分配模式",

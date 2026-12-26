@@ -2119,14 +2119,15 @@ def main() -> None:
             with top_c3:
                 enforce_liq = st.toggle("啟用流動性濾網 (近20日均成交額)", value=True, key="live_enforce_liq")
                 enforce_fdr = st.toggle("啟用 BH-FDR 多重檢定校正", value=False, key="live_enforce_fdr")
+                st.markdown("<div style='height: 30px;'></div>", unsafe_allow_html=True)
                 live_max_single_weight_pct = st.number_input(
                     "單檔建議權重上限 (%)",
                     min_value=5,
                     max_value=100,
-                    value=100,
+                    value=25,
                     step=5,
-                    help="預設 100%（多檔同日過關且加總超過大盤風險預算時仍會自動等比縮放）；若需強制分散可調低至 25%～50%",
-                    key="live_max_single_weight_pct",
+                    help="預設 25%（對齊 Tab 2、Tab 5 與 IBKR 模擬交易單檔風控上限）；多檔同日過關且加總超過大盤風險預算時仍會自動等比縮放",
+                    key="live_max_single_weight_pct_v2",
                 )
 
             wl_c1, wl_c2 = st.columns([1.45, 1.0], vertical_alignment="bottom")
