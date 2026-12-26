@@ -1555,13 +1555,8 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                     single_day_meta = {
                         "seven_gate": (f"🎯 單日切點進場 (僅 T0 買)・純 7 大關 ({mode_tag})", "#f59e0b", "dash"),
                         "quant_only": (f"🎯 單日切點進場 (僅 T0 買)・過 7 大關且 >= {q_thr_lbl} ({mode_tag})", "#2563eb", "dash"),
-                        "hybrid": (
-                            f"🎯 單日切點進場 (僅 T0 買)・綜合分數 >= {c_thr_lbl} ({mode_tag})"
-                            if use_comp_only
-                            else f"🎯 單日切點進場 (僅 T0 買)・量化+AI 混合組 ({mode_tag})",
-                            "#ec4899",
-                            "dash",
-                        ),
+                        "composite_no_ai": (f"🎯 單日切點進場 (僅 T0 買)・綜合分數 >= {c_thr_lbl} ({mode_tag})", "#ec4899", "dash"),
+                        "hybrid": (f"🎯 單日切點進場 (僅 T0 買)・量化+AI 混合組 ({mode_tag})", "#ec4899", "dash"),
                     }
                     single_day_rows = []
                     for s in analytics["strategies"]:
