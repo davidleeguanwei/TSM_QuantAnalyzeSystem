@@ -363,7 +363,7 @@ def _render_idle_capital_allocator(
         comp_c1, comp_c2 = st.columns([2.1, 0.9], vertical_alignment="bottom")
         use_live_comp = comp_c1.toggle(
             "📊 啟用 0 額度綜合分數門檻（無 AI）",
-            value=False,
+            value=True,
             help="量化 50% + 基本面 P1/P3/P4 50%，完全無 AI 干涉、不消耗 Tavily 與 Gemini 額度！僅利用 Point-in-Time 財報造血 (P1)、估值安全邊際 (P3)、200日線乖離 (P4) 與量化分數計算『綜合分數』進行第二層把關。",
             key=f"live_use_composite_gate_{market}",
         )
@@ -711,7 +711,7 @@ def render_strict_walk_forward_tab() -> None:
         c_comp1, c_comp2 = st.columns([2.2, 0.8], vertical_alignment="bottom")
         use_wf_comp_gate = c_comp1.toggle(
             "📊 啟用 0 額度綜合分數門檻（無 AI）",
-            value=False,
+            value=True,
             help="量化 50% + 基本面 P1/P3/P4 50%，完全無 AI 干涉！零 Tavily 額度、零 LLM 成本，以 Point-in-Time 財報造血 (P1)、估值安全邊際 (P3) 與 200日線乖離 (P4) 搭配量化分數計算『綜合分數』。",
             key="wf_use_composite_gate",
         )
