@@ -1547,23 +1547,61 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
 
                 daily_sim = st.session_state.get("bt_daily_sim_result")
                 if daily_sim and daily_sim.get("strategies"):
-                    # Overlay comparison chart: Benchmark + Single-Day Cutoff (7-gate) + Daily Staggered (7-gate)
+                    # Overlay comparison chart: Benchmark + ALL Single-Day Cutoff strategies + ALL Daily Staggered strategies
                     fig_cmp = go.Figure()
+                    mode_tag = f"上限 {bt_max_single_pct}%" if bt_sizing_mode == "vol_regime" else "滿倉等權"
+                    q_thr_lbl = f"{float(meta.get('quant_threshold', 60.0)):.0f}"
+                    c_thr_lbl = f"{float(meta.get('composite_threshold', 65.0)):.0f}"
+                    single_day_meta = {
+                        "seven_gate": (f"🎯 單日切點進場 (僅 T0 買)・純 7 大關 ({mode_tag})", "#f59e0b", "dash"),
+                        "quant_only": (f"🎯 單日切點進場 (僅 T0 買)・過 7 大關且 >= {q_thr_lbl} ({mode_tag})", "#2563eb", "dash"),
+                        "hybrid": (
+                            f"🎯 單日切點進場 (僅 T0 買)・綜合分數 >= {c_thr_lbl} ({mode_tag})"
+                            if use_comp_only
+                            else f"🎯 單日切點進場 (僅 T0 買)・量化+AI 混合組 ({mode_tag})",
+                            "#ec4899",
+                            "dash",
+                        ),
+                    }
+                    single_day_rows = []
                     for s in analytics["strategies"]:
-                        if s["key"] in ("all", "seven_gate"):
-                            if s["key"] == "seven_gate":
-                                mode_tag = f"上限 {bt_max_single_pct}%" if bt_sizing_mode == "vol_regime" else "滿倉等權"
-                                trace_name = f"🎯 單日切點進場 (僅 T0 買)・純 7 大關 ({mode_tag})（{s['equity_curve'][-1]:.2f}x）"
-                            else:
-                                trace_name = f"{s['label']}（{s['equity_curve'][-1]:.2f}x）"
+                        s_k = s["key"]
+                        if s_k == "all":
                             fig_cmp.add_trace(
                                 go.Scatter(
                                     x=analytics["dates"],
                                     y=s["equity_curve"],
                                     mode="lines+markers",
-                                    name=trace_name,
+                                    name=f"{s['label']}（{s['equity_curve'][-1]:.2f}x）",
                                     line=dict(color=s["color"], width=2.0, dash=s["dash"]),
                                 )
+                            )
+                        elif s_k in single_day_meta:
+                            sd_label, sd_color, sd_dash = single_day_meta[s_k]
+                            fig_cmp.add_trace(
+                                go.Scatter(
+                                    x=analytics["dates"],
+                                    y=s["equity_curve"],
+                                    mode="lines+markers",
+                                    name=f"{sd_label}（{s['equity_curve'][-1]:.2f}x）",
+                                    line=dict(color=sd_color, width=2.0, dash=sd_dash),
+                                )
+                            )
+                            single_day_rows.append(
+                                {
+                                    "策略模式": sd_label,
+                                    "期內總進場筆數": s["total_trades"],
+                                    "預算用盡略過次數": "—",
+                                    "累積總報酬": f"{s['cumulative_return']:+.2%}",
+                                    "年化報酬 TWR": f"{s.get('cagr', 0.0):+.2%}",
+                                    "策略夏普": "N/A" if s["sharpe"] is None else f"{s['sharpe']:.2f}",
+                                    "策略 MDD": f"{s['mdd']:.2%}",
+                                    "Calmar": _fmt_calmar(s.get("calmar_ratio"), None, True).replace(" (基準)", ""),
+                                    "交易勝率": f"{s['win_rate']:.2%}",
+                                    "盈虧比": _fmt_ratio(s["payoff_ratio"]),
+                                    "獲利因子 (PF)": _fmt_ratio(s["profit_factor"]),
+                                    "平均資金動用率": f"{s['avg_capital_exposure']:.1%} (閒置 {s['avg_idle_cash']:.1%})",
+                                }
                             )
                     for ds in daily_sim["strategies"]:
                         fig_cmp.add_trace(
@@ -1581,22 +1619,22 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                         yaxis_title="累積淨值倍數 (x)",
                         hovermode="x unified",
                         template="plotly_white",
-                        height=380,
+                        height=420,
                         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
                     )
                     st.plotly_chart(
                         fig_cmp,
                         width="stretch",
-                        alt="全市場基準、單日切點進場與期內每日分批進場之累積淨值比較曲線",
+                        alt="全市場基準、單日切點進場（3 策略）與期內每日分批進場（3 策略）之累積淨值比較曲線",
                     )
 
-                    sim_rows = []
+                    sim_rows = list(single_day_rows)
                     for ds in daily_sim["strategies"]:
                         sim_rows.append(
                             {
                                 "策略模式": ds["label"],
                                 "期內總進場筆數": ds["total_trades"],
-                                "預算用盡略過次數": ds["skipped_budget_count"],
+                                "預算用盡略過次數": str(ds["skipped_budget_count"]),
                                 "累積總報酬": f"{ds['cumulative_return']:+.2%}",
                                 "年化報酬 TWR": f"{ds['cagr']:+.2%}",
                                 "策略夏普": "N/A" if ds["sharpe"] is None else f"{ds['sharpe']:.2f}",
@@ -1612,7 +1650,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                         pd.DataFrame(sim_rows),
                         width="stretch",
                         hide_index=True,
-                        alt="期內每日分批進場實戰模擬績效、資金動用率與風險指標明細表",
+                        alt="單日切點進場與期內每日分批進場完整績效、資金動用率與風險指標對照表",
                     )
 
                     if daily_sim.get("entries") or daily_sim.get("entries_quant") or daily_sim.get("entries_composite"):
