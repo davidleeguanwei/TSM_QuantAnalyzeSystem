@@ -329,3 +329,77 @@ def test_50_50_core_dca_and_active_split(tmp_path: Path):
         watchlist_review_action_override="ALREADY_REVIEWED_THIS_MONTH",
     )
     assert [o for o in plan_later.orders if o.action == "BUY_DCA"] == []
+
+
+def test_sgov_idle_cash_sweep_and_unsweep(tmp_path: Path):
+    # Period 1 (Jan 5): 2 stocks pass (25% cap each = 50% deployed) -> remaining 50% sweeps into SGOV!
+    state0 = PaperRebalanceState()
+    q_jan = [
+        _make_quant("JNJ", passed=True, score=82.0, ewma_vol=0.20),
+        _make_quant("MU", passed=True, score=76.0, ewma_vol=0.25),
+    ]
+    prices = {"SPY": 600.0, "SGOV": 100.0, "JNJ": 200.0, "MU": 150.0, "NVDA": 120.0, "PLTR": 80.0}
+    plan1 = build_paper_rebalance_plan(
+        run_date=date(2026, 1, 5),
+        state=state0,
+        active_watchlist=["JNJ", "MU", "NVDA", "PLTR"],
+        quant_results=q_jan,
+        latest_prices_usd=prices,
+        regime_state=_bull_regime(),
+        fx_rate_usd_to_twd=32.0,
+        monthly_budget_twd=50000.0,
+        dca_split_ratio=0.5,
+        dca_ticker="SPY",
+        cash_sweep_ticker="SGOV",
+        watchlist_review_action_override="KEEP_STILL_GREEN",
+    )
+    sweep_buys = [o for o in plan1.orders if o.action == "BUY_SWEEP"]
+    assert len(sweep_buys) == 1
+    assert sweep_buys[0].ticker == "SGOV"
+    assert sweep_buys[0].strategy_tag == "主動下鞅策略"
+    assert sweep_buys[0].est_notional_usd > 350.0  # ~50% of $781.25 active cash
+
+    paper_ledger = tmp_path / "paper_ledger_sweep.json"
+    state_file = tmp_path / "paper_state_sweep.json"
+    fills1 = {
+        (o.action, o.ticker): (o.shares, o.est_price_usd, 0.0)
+        for o in plan1.orders
+        if o.action in ("BUY_DCA", "BUY_NEW", "BUY_SWEEP")
+    }
+    state1 = _record_plan_execution_to_ledger_and_state(
+        plan=plan1,
+        state=state0,
+        executed_fills=fills1,
+        ledger_path=paper_ledger,
+        state_path=state_file,
+    )
+    assert state1.sweep_ticker == "SGOV"
+    assert state1.sweep_shares > 3.5
+
+    # Period 2 (Feb 5): JNJ & MU hold rollover, NVDA & PLTR newly pass -> needs cash -> sells SGOV (SELL_SWEEP)!
+    q_feb = [
+        _make_quant("JNJ", passed=True, score=85.0, ewma_vol=0.20),
+        _make_quant("MU", passed=True, score=80.0, ewma_vol=0.25),
+        _make_quant("NVDA", passed=True, score=88.0, ewma_vol=0.20),
+        _make_quant("PLTR", passed=True, score=86.0, ewma_vol=0.20),
+    ]
+    # Pretend fresh deposit is 0 by setting monthly_budget_twd=0 to force selling SGOV for NVDA & PLTR!
+    plan2 = build_paper_rebalance_plan(
+        run_date=date(2026, 2, 5),
+        state=state1,
+        active_watchlist=["JNJ", "MU", "NVDA", "PLTR"],
+        quant_results=q_feb,
+        latest_prices_usd=prices,
+        regime_state=_bull_regime(),
+        fx_rate_usd_to_twd=32.0,
+        monthly_budget_twd=0.0,
+        dca_split_ratio=0.5,
+        dca_ticker="SPY",
+        cash_sweep_ticker="SGOV",
+        watchlist_review_action_override="KEEP_STILL_GREEN",
+    )
+    sell_sweeps = [o for o in plan2.orders if o.action == "SELL_SWEEP"]
+    new_buys2 = [o for o in plan2.orders if o.action == "BUY_NEW"]
+    assert len(sell_sweeps) == 1
+    assert sell_sweeps[0].ticker == "SGOV"
+    assert len(new_buys2) == 2

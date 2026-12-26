@@ -1406,6 +1406,7 @@ def compute_checkpoint_portfolio_analytics(
     max_single_weight: float = 1.0,
     target_annual_vol: float = 0.15,
     composite_score_threshold: float = 65.0,
+    idle_cash_sweep: bool = True,
 ) -> Dict[str, Any]:
     """Compute multi-checkpoint cumulative equity curves, dynamic exposures, Sharpe, MDD, Payoff, PF & IR.
 
@@ -1560,6 +1561,13 @@ def compute_checkpoint_portfolio_analytics(
             else:
                 cap_exp = 0.0
                 p_ret = 0.0
+            if idle_cash_sweep and key != "all" and sizing_mode == "vol_regime":
+                idle_w_cp = max(0.0, 1.0 - cap_exp)
+                is_bear_cp = bool(regime_multipliers_by_date is not None and regime_multipliers_by_date.get(d, 1.0) <= 1e-6)
+                if idle_w_cp > 1e-6 and (len(day_sel) >= 2 or is_bear_cp):
+                    # Park idle cash in SGOV short-term T-bill ETF (~rf minus 0.10% round-trip spread)
+                    sweep_net_period = max(0.0, rf_per_period - 0.001)
+                    p_ret += idle_w_cp * sweep_net_period
             capital_exposures.append(cap_exp)
             period_returns.append(p_ret)
             eq *= max(1e-6, 1.0 + p_ret)
@@ -1708,6 +1716,7 @@ def simulate_intra_period_daily_entries(
     use_regime_filter: bool = True,
     use_composite_gate: bool = False,
     composite_score_threshold: float = 65.0,
+    idle_cash_sweep: bool = True,
     lookback_days: int = 252,
     historical_bundles: Optional[Dict[str, StockRawBundle]] = None,
     benchmark_bundle: Optional[StockRawBundle] = None,
@@ -2092,6 +2101,12 @@ def simulate_intra_period_daily_entries(
                     entry_row["樣本外對數報酬"] = round(float(np.log(max(1e-9, 1.0 + net_r))), 5)
                     entries_by_strategy[s_key].append(entry_row)
 
+            if idle_cash_sweep:
+                idle_w_d = max(0.0, 1.0 - min(1.0, float(allocated)))
+                t0_cap, _ = _get_regime_at(win_days[0][1])
+                if idle_w_d > 1e-6 and (p_entries >= 2 or t0_cap <= 1e-6):
+                    # Park remaining period cash in SGOV short-term T-bill ETF (net of 0.10% round-trip spread)
+                    p_ret += idle_w_d * max(0.0, rf_per_period - 0.001)
             period_returns.append(float(p_ret))
             capital_exposures.append(min(1.0, float(allocated)))
             counts.append(p_entries)

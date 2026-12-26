@@ -53,7 +53,7 @@ DEFAULT_TOP100_REPORT_PATH = BASE_DIR / "data" / "reports" / "top100_discovery_l
 DEFAULT_WATCHLIST_PATH = BASE_DIR / "configs" / "daily_watchlist.txt"
 DEFAULT_STATE_PATH = BASE_DIR / "data" / "paper_rebalance_state.json"
 
-ActionType = Literal["SELL_EXIT", "HOLD_ROLLOVER", "BUY_NEW", "BUY_DCA"]
+ActionType = Literal["SELL_EXIT", "HOLD_ROLLOVER", "BUY_NEW", "BUY_DCA", "BUY_SWEEP", "SELL_SWEEP"]
 
 TAG_CORE_DCA = "核心被動 DCA"
 TAG_ACTIVE_SUBMARTINGALE = "主動下鞅策略"
@@ -77,6 +77,9 @@ class PaperRebalanceState:
     settled_cash_usd: float = 0.0
     last_dca_executed_month: Optional[str] = None
     dca_pending_cash_usd: float = 0.0
+    sweep_ticker: Optional[str] = None
+    sweep_shares: float = 0.0
+    sweep_avg_price: float = 0.0
     positions: Dict[str, PaperPositionState] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
@@ -88,6 +91,9 @@ class PaperRebalanceState:
             "settled_cash_usd": round(float(self.settled_cash_usd), 4),
             "last_dca_executed_month": self.last_dca_executed_month,
             "dca_pending_cash_usd": round(float(self.dca_pending_cash_usd), 4),
+            "sweep_ticker": self.sweep_ticker,
+            "sweep_shares": round(float(self.sweep_shares), 6),
+            "sweep_avg_price": round(float(self.sweep_avg_price), 4),
             "positions": {k: asdict(v) for k, v in self.positions.items()},
         }
 
@@ -113,6 +119,9 @@ class PaperRebalanceState:
             settled_cash_usd=float(payload.get("settled_cash_usd", 0.0)),
             last_dca_executed_month=payload.get("last_dca_executed_month"),
             dca_pending_cash_usd=float(payload.get("dca_pending_cash_usd", 0.0)),
+            sweep_ticker=payload.get("sweep_ticker"),
+            sweep_shares=float(payload.get("sweep_shares", 0.0)),
+            sweep_avg_price=float(payload.get("sweep_avg_price", 0.0)),
             positions=positions,
         )
 
@@ -265,6 +274,7 @@ def build_paper_rebalance_plan(
     compound_profits: bool = True,
     dca_split_ratio: float = 0.0,
     dca_ticker: str = "SPY",
+    cash_sweep_ticker: Optional[str] = None,
     top100_report_path: Path = DEFAULT_TOP100_REPORT_PATH,
     watchlist_review_action_override: Optional[str] = None,
 ) -> RebalancePlan:
@@ -443,8 +453,17 @@ def build_paper_rebalance_plan(
     # - Before payday_day of a new month (e.g., 1st–4th): only do watchlist review & maturity exits
     # - On T0 (new period start): always scan
     # - After T0 within same period: scan ONLY if `not period_scan_stopped` AND `len(kept_positions) < min_holdings_to_stop`
+    sweep_sym_clean = (
+        str(cash_sweep_ticker).strip().upper()
+        if cash_sweep_ticker and str(cash_sweep_ticker).strip().upper() not in ("NONE", "OFF", "")
+        else None
+    )
+    held_sweep_sym = (state.sweep_ticker or sweep_sym_clean or "SGOV").upper()
+    sweep_px_cur = float(latest_prices_usd.get(held_sweep_sym, state.sweep_avg_price or 0.0))
+    sweep_mv_usd = float(state.sweep_shares) * sweep_px_cur if (state.sweep_shares > 1e-8 and sweep_px_cur > 0.0) else 0.0
+
     held_mv_usd = sum(pos.shares * float(latest_prices_usd.get(sym, pos.avg_price)) for sym, pos in kept_positions.items())
-    total_equity_usd = round(held_mv_usd + projected_cash_usd, 2)
+    total_equity_usd = round(held_mv_usd + projected_cash_usd + sweep_mv_usd, 2)
 
     should_scan_buys = False
     if is_new_period_start:
@@ -464,9 +483,11 @@ def build_paper_rebalance_plan(
         should_scan_buys = False
 
     buy_count = 0
+    total_buy_new_usd = 0.0
+    planned_buy_new_orders: List[PlannedOrder] = []
     if should_scan_buys and total_equity_usd > 0.0:
         regime_max_invested_usd = total_equity_usd * float(regime_state.risk_multiplier)
-        deployable_usd = min(projected_cash_usd, max(0.0, regime_max_invested_usd - held_mv_usd))
+        deployable_usd = min(projected_cash_usd + sweep_mv_usd, max(0.0, regime_max_invested_usd - held_mv_usd))
         single_cap_usd = total_equity_usd * float(max_single_weight)
 
         candidates: List[QuantCheckResult] = []
@@ -491,7 +512,7 @@ def build_paper_rebalance_plan(
             if target_usd < 20.0:
                 continue
             est_shares = round(target_usd / px, 4)
-            orders.append(
+            planned_buy_new_orders.append(
                 PlannedOrder(
                     action="BUY_NEW",
                     ticker=sym,
@@ -506,13 +527,67 @@ def build_paper_rebalance_plan(
                 )
             )
             deployable_usd -= target_usd
+            total_buy_new_usd += target_usd
             buy_count += 1
+
+    # 5.5 Liquidate just enough SGOV sweep shares if active BUY_NEW orders exceed settled cash
+    sell_sweep_notional_usd = 0.0
+    if total_buy_new_usd > projected_cash_usd + 1e-6 and sweep_mv_usd > 0.0 and sweep_px_cur > 0.0:
+        shortfall_usd = min(sweep_mv_usd, (total_buy_new_usd - projected_cash_usd) + 5.0)
+        sell_sh = min(float(state.sweep_shares), round(shortfall_usd / sweep_px_cur, 4))
+        if sell_sh > 1e-6:
+            sell_sweep_notional_usd = round(sell_sh * sweep_px_cur, 2)
+            orders.append(
+                PlannedOrder(
+                    action="SELL_SWEEP",
+                    ticker=held_sweep_sym,
+                    shares=sell_sh,
+                    est_price_usd=sweep_px_cur,
+                    est_notional_usd=sell_sweep_notional_usd,
+                    reason=f"調度短債停泊資金（賣出 {held_sweep_sym} 約 US${sell_sweep_notional_usd:,.2f} 供主動策略買股）",
+                    quant_score=None,
+                    strategy_tag=TAG_ACTIVE_SUBMARTINGALE,
+                )
+            )
+
+    orders.extend(planned_buy_new_orders)
 
     final_holding_count = len(kept_positions) + buy_count
     scan_stopped_after = bool(
         (run_date.day >= payday_day and final_holding_count >= min_holdings_to_stop)
         or (not is_new_period_start and state.period_scan_stopped)
     )
+
+    # 5.6 Park remaining active idle cash in SGOV once >= 2 active holdings are established (or BEAR regime)
+    remaining_active_cash_usd = round(
+        max(0.0, projected_cash_usd + sell_sweep_notional_usd - total_buy_new_usd), 2
+    )
+    can_park_idle = (final_holding_count >= min_holdings_to_stop) or (regime_state.risk_multiplier <= 0.0)
+    if (
+        sweep_sym_clean
+        and run_date.day >= payday_day
+        and can_park_idle
+        and remaining_active_cash_usd >= 20.0
+        and sell_sweep_notional_usd <= 0.0
+    ):
+        sw_px = float(latest_prices_usd.get(sweep_sym_clean, 0.0))
+        if sw_px > 0.0:
+            sw_sh = round(remaining_active_cash_usd / sw_px, 4)
+            orders.append(
+                PlannedOrder(
+                    action="BUY_SWEEP",
+                    ticker=sweep_sym_clean,
+                    shares=sw_sh,
+                    est_price_usd=sw_px,
+                    est_notional_usd=remaining_active_cash_usd,
+                    reason=(
+                        f"主動部位已達 {final_holding_count} 檔（或空頭防禦），將剩餘閒置資金 US${remaining_active_cash_usd:,.2f} "
+                        f"可調度停泊於 {sweep_sym_clean} 領短債月息"
+                    ),
+                    quant_score=None,
+                    strategy_tag=TAG_ACTIVE_SUBMARTINGALE,
+                )
+            )
 
     return RebalancePlan(
         run_date=run_iso,
@@ -550,10 +625,49 @@ def _record_plan_execution_to_ledger_and_state(
     cash_usd = float(state.settled_cash_usd)
     dca_pending_usd = float(state.dca_pending_cash_usd)
     last_dca_month = state.last_dca_executed_month
+    sweep_ticker = state.sweep_ticker
+    sweep_shares = float(state.sweep_shares)
+    sweep_avg_price = float(state.sweep_avg_price)
 
-    # 1. Record SELL exits first so cash is credited before buys
+    # 1. Record SELL exits & SELL_SWEEP first so cash is credited before buys
     for order in plan.orders:
-        if order.action == "SELL_EXIT":
+        if order.action == "SELL_SWEEP":
+            if ("SELL_SWEEP", order.ticker) not in executed_fills:
+                continue
+            fill_sh, fill_px, fill_fee = executed_fills[("SELL_SWEEP", order.ticker)]
+            if fill_sh <= 1e-8:
+                continue
+            sw_sell_ev = HistoricalLedgerEvent(
+                event_id=generate_event_id(),
+                date=plan.run_date,
+                event_type="SELL",
+                ticker=order.ticker,
+                market="US",
+                shares=round(fill_sh, 6),
+                price=round(fill_px, 4),
+                cash_amount=0.0,
+                fee=round(fill_fee, 4),
+                tax=0.0,
+                currency="USD",
+                fx_rate_to_twd=fx,
+                note=f"IBKR Paper 調度短債停泊｜{order.reason}",
+                strategy_tag=TAG_ACTIVE_SUBMARTINGALE,
+            )
+            add_ledger_event(
+                sw_sell_ev,
+                ledger_path=ledger_path,
+                allow_margin=True,
+                auto_fill_price=False,
+                auto_fill_fx=False,
+                auto_fill_fees=False,
+                auto_deposit_for_buy=False,
+            )
+            cash_usd += max(0.0, fill_sh * fill_px - fill_fee)
+            sweep_shares = max(0.0, sweep_shares - fill_sh)
+            if sweep_shares <= 1e-6:
+                sweep_shares = 0.0
+                sweep_avg_price = 0.0
+        elif order.action == "SELL_EXIT":
             fill_sh, fill_px, fill_fee = executed_fills.get(
                 ("SELL_EXIT", order.ticker),
                 (order.shares, order.est_price_usd, 0.0),
@@ -729,6 +843,42 @@ def _record_plan_execution_to_ledger_and_state(
                 avg_price=round(fill_px, 4),
                 period_month=plan.period_month,
             )
+        elif order.action == "BUY_SWEEP":
+            if ("BUY_SWEEP", order.ticker) not in executed_fills:
+                continue
+            fill_sh, fill_px, fill_fee = executed_fills[("BUY_SWEEP", order.ticker)]
+            if fill_sh <= 1e-8:
+                continue
+            sw_buy_ev = HistoricalLedgerEvent(
+                event_id=generate_event_id(),
+                date=plan.run_date,
+                event_type="BUY",
+                ticker=order.ticker,
+                market="US",
+                shares=round(fill_sh, 6),
+                price=round(fill_px, 4),
+                cash_amount=0.0,
+                fee=round(fill_fee, 4),
+                tax=0.0,
+                currency="USD",
+                fx_rate_to_twd=fx,
+                note=f"IBKR Paper 閒置資金停泊｜{order.reason}",
+                strategy_tag=TAG_ACTIVE_SUBMARTINGALE,
+            )
+            add_ledger_event(
+                sw_buy_ev,
+                ledger_path=ledger_path,
+                allow_margin=True,
+                auto_fill_price=False,
+                auto_fill_fx=False,
+                auto_fill_fees=False,
+                auto_deposit_for_buy=False,
+            )
+            cash_usd = max(0.0, cash_usd - (fill_sh * fill_px + fill_fee))
+            prev_cost = sweep_shares * sweep_avg_price
+            sweep_shares += fill_sh
+            sweep_avg_price = (prev_cost + fill_sh * fill_px) / sweep_shares if sweep_shares > 1e-8 else fill_px
+            sweep_ticker = order.ticker
 
     updated_state = PaperRebalanceState(
         last_watchlist_review_month=plan.run_date[:7],
@@ -742,6 +892,9 @@ def _record_plan_execution_to_ledger_and_state(
         settled_cash_usd=round(cash_usd, 4),
         last_dca_executed_month=last_dca_month,
         dca_pending_cash_usd=round(dca_pending_usd, 4),
+        sweep_ticker=sweep_ticker,
+        sweep_shares=round(sweep_shares, 6),
+        sweep_avg_price=round(sweep_avg_price, 4),
         positions=new_positions,
     )
     save_rebalance_state(updated_state, state_path=state_path)
@@ -782,14 +935,14 @@ def execute_orders_on_ibkr_paper(
         print(f"[IBKR Paper Verified] Connected to Paper Account: {account_id} on {host}:{port}")
 
         fills: Dict[Tuple[str, str], Tuple[float, float, float]] = {}
-        actionable = [o for o in plan.orders if o.action in ("SELL_EXIT", "BUY_NEW", "BUY_DCA")]
+        actionable = [o for o in plan.orders if o.action in ("SELL_EXIT", "SELL_SWEEP", "BUY_NEW", "BUY_DCA", "BUY_SWEEP")]
         # Execute SELLs first, then BUYs
-        actionable.sort(key=lambda o: 0 if o.action == "SELL_EXIT" else 1)
+        actionable.sort(key=lambda o: 0 if o.action in ("SELL_EXIT", "SELL_SWEEP") else 1)
 
         for order in actionable:
             contract = Stock(order.ticker, "SMART", "USD")
             ib.qualifyContracts(contract)
-            if order.action == "SELL_EXIT":
+            if order.action in ("SELL_EXIT", "SELL_SWEEP"):
                 ib_order = MarketOrder("SELL", round(order.shares, 4))
             else:
                 # IBKR supports fractional US stock orders via cashQty!
@@ -963,6 +1116,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--monthly-twd", type=float, default=50000.0, help="每月發薪日預設新投入總預算（台幣，預設 50000）")
     parser.add_argument("--dca-split-ratio", type=float, default=0.5, help="每月總預算撥給『核心被動 DCA』之比例（預設 0.5 = 各半 NT$25,000；設 0 則全數投入主動策略）")
     parser.add_argument("--dca-ticker", default="SPY", help="核心被動 DCA 買入標的（預設 SPY）")
+    parser.add_argument("--cash-sweep-ticker", default="SGOV", help="主動策略閒置現金可調度停泊 ETF（預設 SGOV；設 NONE 則不停泊）")
     parser.add_argument("--payday", type=int, default=5, help="每月發薪日 T0（預設 5 號）")
     parser.add_argument("--holding-days", type=int, default=21, help="單筆持有交易日數 H（預設 21 天）")
     parser.add_argument("--min-score", type=float, default=60.0, help="量化分數門檻（預設 60.0）")
@@ -995,6 +1149,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         dca_b = fetch_us_stock(ticker=dca_sym_clean, lookback_days=30, fetch_news=False, use_cache=False)
         if dca_b.prices:
             latest_prices[dca_sym_clean] = float(dca_b.prices[-1].close)
+    sweep_sym_arg = str(args.cash_sweep_ticker or "").strip().upper()
+    sweep_sym_clean = None if sweep_sym_arg in ("", "NONE", "OFF") else sweep_sym_arg
+    for _sw_need in {sweep_sym_clean, state.sweep_ticker}:
+        if _sw_need and _sw_need not in latest_prices:
+            sw_b = fetch_us_stock(ticker=_sw_need, lookback_days=30, fetch_news=False, use_cache=False)
+            if sw_b.prices:
+                latest_prices[_sw_need] = float(sw_b.prices[-1].close)
 
     if args.use_composite_gate:
         from services.fundamental_fetcher import (
@@ -1048,6 +1209,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         compound_profits=(not args.no_compound),
         dca_split_ratio=float(args.dca_split_ratio),
         dca_ticker=dca_sym_clean,
+        cash_sweep_ticker=sweep_sym_clean,
         watchlist_review_action_override=wl_action_preview,
     )
 
@@ -1080,7 +1242,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         fills = {
             (o.action, o.ticker): (o.shares, o.est_price_usd, 0.0)
             for o in plan.orders
-            if o.action in ("SELL_EXIT", "BUY_NEW", "BUY_DCA")
+            if o.action in ("SELL_EXIT", "SELL_SWEEP", "BUY_NEW", "BUY_DCA", "BUY_SWEEP")
         }
 
     updated = _record_plan_execution_to_ledger_and_state(

@@ -247,6 +247,7 @@ def discover_market_top_portfolios(
     use_composite_gate: bool = True,
     composite_threshold: float = 65.0,
     daily_staggered_entry: bool = True,
+    idle_cash_sweep_etf: Optional[str] = "SGOV",
     beam_width: int = 60,
     max_size: int = 12,
     allow_network: bool = True,
@@ -259,6 +260,12 @@ def discover_market_top_portfolios(
     bm_bundle = _load_or_fetch_history(bm_sym, market, lookback_cal_days, allow_network=allow_network, cache_dir=cache_dir)
     if bm_bundle is None:
         raise RuntimeError(f"Missing benchmark {bm_sym} for {market}")
+
+    sweep_bundle: Optional[StockRawBundle] = None
+    if idle_cash_sweep_etf and market == "US":
+        sweep_bundle = _load_or_fetch_history(
+            idle_cash_sweep_etf, "US", lookback_cal_days, allow_network=allow_network, cache_dir=cache_dir
+        )
 
     bundles: Dict[str, StockRawBundle] = {}
     if allow_network and max_workers > 1:
@@ -499,17 +506,36 @@ def discover_market_top_portfolios(
 
     wr_mat = raw_w_mat * unit_ret_mat
     active_ids = [i for i in range(T) if raw_w_mat[i].sum() > 0]
+    rf_daily_fallback = (0.015 if market == "TW" else 0.04) / 252.0
+    sweep_ret_vec = np.zeros(n_days, dtype=np.float64)
+    if idle_cash_sweep_etf:
+        sw_map: Dict[str, float] = {}
+        if sweep_bundle is not None and len(sweep_bundle.prices) >= 2:
+            sw_pts_s = sorted(sweep_bundle.prices, key=lambda p: p.date)
+            for _k in range(1, len(sw_pts_s)):
+                if sw_pts_s[_k - 1].close > 0:
+                    sw_map[sw_pts_s[_k].date] = float((sw_pts_s[_k].close - sw_pts_s[_k - 1].close) / sw_pts_s[_k - 1].close)
+        for _di, _ds in enumerate(eval_dates):
+            sweep_ret_vec[_di] = sw_map.get(_ds, rf_daily_fallback)
 
     def eval_batch_subsets(subsets: List[Tuple[int, ...]]) -> Tuple[np.ndarray, np.ndarray]:
         B = len(subsets)
         w_sum = np.zeros((B, n_days), dtype=np.float64)
         wr_sum = np.zeros((B, n_days), dtype=np.float64)
+        cnt_mat = np.zeros((B, n_days), dtype=np.int16)
         for row_i, idxs in enumerate(subsets):
             idx_list = list(idxs)
-            w_sum[row_i] = raw_w_mat[idx_list].sum(axis=0)
+            w_sub = raw_w_mat[idx_list]
+            w_sum[row_i] = w_sub.sum(axis=0)
             wr_sum[row_i] = wr_mat[idx_list].sum(axis=0)
+            cnt_mat[row_i] = (w_sub > 1e-6).sum(axis=0)
         scale = np.where(w_sum > budget_vec[None, :], budget_vec[None, :] / np.maximum(w_sum, 1e-12), 1.0)
         net_r = wr_sum * scale
+        if idle_cash_sweep_etf:
+            eff_exp = np.minimum(1.0, w_sum * scale)
+            can_sw = (cnt_mat >= 2) | (budget_vec[None, :] <= 1e-6)
+            sw_w = np.where(can_sw, np.maximum(0.0, 1.0 - eff_exp), 0.0)
+            net_r = net_r + sw_w * sweep_ret_vec[None, :]
         oos_r = net_r[:, split_idx:]
         is_r = net_r[:, :split_idx]
         net_t, net_p = fast_hac_t_batch(oos_r)
@@ -597,6 +623,7 @@ def discover_market_top_portfolios(
             use_fundamental_composite_gate=use_composite_gate,
             fundamental_composite_threshold=composite_threshold,
             daily_staggered_entry=daily_staggered_entry,
+            idle_cash_sweep_etf=idle_cash_sweep_etf,
             friction=friction,
         )
         rep = run_strict_walk_forward_backtest(
@@ -605,6 +632,7 @@ def discover_market_top_portfolios(
             wf_cfg,
             preloaded_sec_facts=sec_facts_cache,
             preloaded_yf_cache=yf_preload_cache,
+            idle_sweep_bundle=sweep_bundle,
         )
         fm = rep.full_metrics
         ism = rep.in_sample_metrics or fm
@@ -711,6 +739,7 @@ def run_full_top100_discovery(
     use_composite_gate: bool = True,
     composite_threshold: float = 65.0,
     daily_staggered_entry: bool = True,
+    idle_cash_sweep_etf: Optional[str] = "SGOV",
     allow_network: bool = True,
     output_path: Path = DISCOVERY_REPORT_PATH,
 ) -> Dict[str, Any]:
@@ -728,6 +757,7 @@ def run_full_top100_discovery(
         use_composite_gate=use_composite_gate,
         composite_threshold=composite_threshold,
         daily_staggered_entry=daily_staggered_entry,
+        idle_cash_sweep_etf=idle_cash_sweep_etf,
         allow_network=allow_network,
     )
     tw_res = discover_market_top_portfolios(
@@ -740,6 +770,7 @@ def run_full_top100_discovery(
         use_composite_gate=use_composite_gate,
         composite_threshold=composite_threshold,
         daily_staggered_entry=daily_staggered_entry,
+        idle_cash_sweep_etf=idle_cash_sweep_etf,
         allow_network=allow_network,
     )
 
@@ -752,6 +783,7 @@ def run_full_top100_discovery(
             "use_composite_gate": use_composite_gate,
             "composite_threshold": composite_threshold,
             "daily_staggered_entry": daily_staggered_entry,
+            "idle_cash_sweep_etf": idle_cash_sweep_etf,
             "significance_level": 0.05,
         },
         "markets": {
@@ -837,6 +869,7 @@ def main() -> int:
     parser.add_argument("--no-composite-gate", action="store_true", help="Disable deterministic composite gate")
     parser.add_argument("--composite-threshold", type=float, default=65.0)
     parser.add_argument("--pure-t0", action="store_true", help="Use pure T0 monthly rebalance instead of daily staggered entry")
+    parser.add_argument("--no-cash-sweep", action="store_true", help="Disable SGOV idle cash sweep")
     parser.add_argument("--offline", action="store_true", help="Use cached history only (no network)")
     parser.add_argument("--notify", action="store_true", help="Send Telegram digest after completion")
     args = parser.parse_args()
@@ -848,6 +881,7 @@ def main() -> int:
         use_composite_gate=not args.no_composite_gate,
         composite_threshold=args.composite_threshold,
         daily_staggered_entry=not args.pure_t0,
+        idle_cash_sweep_etf=(None if args.no_cash_sweep else "SGOV"),
         allow_network=not args.offline,
     )
     for mkt in ("US", "TW"):

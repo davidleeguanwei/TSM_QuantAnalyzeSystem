@@ -457,6 +457,13 @@ def _render_idle_capital_allocator(
             delta_color="off",
         )
 
+        if not is_tw and len(plan.rows) >= 2 and plan.remaining_cash >= 20.0:
+            st.success(
+                f"💵 **閒置資金可調度停泊建議（已達 {len(plan.rows)} 檔）**：本期剩餘現金 "
+                f"**{fmt_money(plan.remaining_cash)}**（約 **NT${rem_twd_eq:,.0f}**，佔 `{plan.remaining_cash_pct:.1%}`）"
+                "建議暫泊於 **`SGOV`（0～3 個月美國短天期國庫券 ETF，月配息）** 領息；下期若主動策略需買股時再隨時賣出調度。"
+            )
+
         alloc_rows = []
         for row in plan.rows:
             if row.estimated_shares is None:
@@ -694,7 +701,7 @@ def render_strict_walk_forward_tab() -> None:
             key="wf_max_single_weight_pct_v2",
         )
 
-        c_comp1, c_comp2, c_comp3 = st.columns([1.2, 0.8, 1.3], vertical_alignment="bottom")
+        c_comp1, c_comp2, c_comp3, c_comp4 = st.columns([1.05, 0.75, 1.15, 1.15], vertical_alignment="bottom")
         use_wf_comp_gate = c_comp1.toggle(
             "📊 啟用綜合分數門檻",
             value=True,
@@ -715,6 +722,12 @@ def render_strict_walk_forward_tab() -> None:
             value=True,
             help="開啟時模擬實戰每日掃描（解法二）：每 21 交易日週期內每日檢視未買標的，達標即依單檔上限與剩餘預算分批進場並實抱滿 H 日；關閉則僅於每期 T0 單日進場。",
             key="wf_daily_staggered_entry",
+        )
+        use_wf_cash_sweep = c_comp4.toggle(
+            "💵 閒置現金停泊 SGOV",
+            value=True,
+            help="開啟時當主動持股 >= 2 檔或大盤進入 BEAR 空頭避險時，自動將未投入之閒置資金暫泊於 SGOV（0～3 月美國國庫券 ETF）領息並扣 0.05% 調度滑價；下期需買股時隨時賣出調度。",
+            key="wf_idle_cash_sweep",
         )
 
         cur_daily = load_watchlist_file(DAILY_WATCHLIST_PATH) if DAILY_WATCHLIST_PATH.exists() else []
@@ -847,6 +860,7 @@ def render_strict_walk_forward_tab() -> None:
                         use_fundamental_composite_gate=use_wf_comp_gate,
                         fundamental_composite_threshold=float(wf_comp_th),
                         daily_staggered_entry=use_wf_daily_staggered,
+                        idle_cash_sweep_etf=("SGOV" if use_wf_cash_sweep else None),
                         friction=FrictionConfig.for_market(wf_market, wf_mode),
                     )
                     report = run_strict_walk_forward_backtest(
@@ -1358,11 +1372,13 @@ def _render_top100_discovery_section() -> None:
                 else "純量化（未開綜合分數）"
             )
             entry_txt = "期內每日分批進場" if params.get("daily_staggered_entry", False) else "純 T0 單日進場"
+            sw_etf = params.get("idle_cash_sweep_etf")
+            sweep_txt = f"閒置停泊 **{sw_etf}**" if sw_etf else "閒置現金 0%"
             st.caption(
                 f"📌 探勘參數：實際評估 **{params.get('eval_years', 5)} 年**（+1 年暖機）｜"
                 f"持有期 **{params.get('holding_days', 21)} 交易日**｜"
                 f"單檔上限 **{int(float(params.get('max_single_weight', 0.25)) * 100)}%**｜"
-                f"{comp_txt}｜**{entry_txt}**｜"
+                f"{comp_txt}｜**{entry_txt}**｜{sweep_txt}｜"
                 f"顯著水準 α = **{params.get('significance_level', 0.05)}**"
             )
 
@@ -1562,6 +1578,7 @@ def _render_top100_discovery_section() -> None:
                             use_composite_gate=True,
                             composite_threshold=65.0,
                             daily_staggered_entry=True,
+                            idle_cash_sweep_etf="SGOV",
                             allow_network=True,
                         )
                         st.success("✅ 最新百大權值股探勘報表已更新！")

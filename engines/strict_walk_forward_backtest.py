@@ -92,6 +92,15 @@ class WalkForwardConfig(BaseModel):
     enforce_liquidity_guard: bool = Field(default=True)
     enforce_fdr: bool = Field(default=False)
     cash_earns_rf: bool = Field(default=False, description="未投入現金是否計入無風險利率（預設 False 較保守）")
+    idle_cash_sweep_etf: Optional[str] = Field(
+        default="SGOV",
+        description="閒置現金可調度停泊標的（預設 SGOV 短債國庫券；當期持股 >= 2 檔或 BEAR 空頭時將剩餘資金停泊領息，None 則不停泊）",
+    )
+    idle_sweep_min_holdings: int = Field(
+        default=2,
+        ge=0,
+        description="觸發閒置現金停泊之最少主動持股檔數（預設 2 檔；BEAR 空頭防禦期不受此限）",
+    )
     rollover_same_ticker: bool = Field(
         default=True,
         description="同標的到期續抱差額調倉：同一開盤日同標的續抱之重疊權重免重複扣買賣摩擦",
@@ -388,6 +397,7 @@ def run_strict_walk_forward_backtest(
     config: WalkForwardConfig,
     preloaded_sec_facts: Optional[Dict[str, Optional[dict]]] = None,
     preloaded_yf_cache: Optional[Dict[str, object]] = None,
+    idle_sweep_bundle: Optional[StockRawBundle] = None,
 ) -> WalkForwardReport:
     """Execute strict calendar-time Walk-Forward backtest with zero look-ahead and real friction."""
     friction = config.friction or FrictionConfig.for_market(config.market, config.asset_mode)
@@ -491,6 +501,27 @@ def run_strict_walk_forward_backtest(
     }
     period_allocated = 0.0
     period_invested: set[str] = set()
+    prev_sweep_w = 0.0
+
+    # Precompute daily total return map for idle cash sweep ETF (e.g. SGOV) if enabled
+    sweep_ret_by_date: Dict[str, float] = {}
+    if config.idle_cash_sweep_etf:
+        sw_bnd = idle_sweep_bundle
+        if sw_bnd is None and config.market == "US":
+            from config import settings as _wf_settings
+            from services.cache import load_cached_bundle
+
+            for _cdir in (_wf_settings.CACHE_DIR / "strict_wf_history", _wf_settings.CACHE_DIR):
+                sw_bnd = load_cached_bundle(config.idle_cash_sweep_etf, cache_dir=_cdir)
+                if sw_bnd is not None and len(sw_bnd.prices) >= 60:
+                    break
+        if sw_bnd is not None and len(sw_bnd.prices) >= 2:
+            sw_pts = sorted(sw_bnd.prices, key=lambda p: p.date)
+            for _i in range(1, len(sw_pts)):
+                if sw_pts[_i - 1].close > 0:
+                    sweep_ret_by_date[sw_pts[_i].date] = float(
+                        (sw_pts[_i].close - sw_pts[_i - 1].close) / sw_pts[_i - 1].close
+                    )
 
     # Pre-fetch cached free SEC EDGAR XBRL (US) or preloaded yfinance statements (TW) once per ticker
     sec_facts_cache: Dict[str, Optional[dict]] = dict(preloaded_sec_facts) if preloaded_sec_facts else {}
@@ -663,8 +694,23 @@ def run_strict_walk_forward_backtest(
         total_exposure = min(
             1.0, sum(p.tranche_weight * tranche_capital_share for p in active_positions)
         )
-        if config.cash_earns_rf and total_exposure < 1.0:
-            cash_ret = (1.0 - total_exposure) * rf_daily
+        idle_w = max(0.0, 1.0 - total_exposure)
+        if config.idle_cash_sweep_etf and idle_w > 1e-6:
+            can_sweep = (
+                len(active_positions) >= config.idle_sweep_min_holdings
+                or current_regime.regime == "BEAR"
+            )
+            cur_sweep_w = idle_w if can_sweep else 0.0
+            if cur_sweep_w > 1e-6:
+                sw_day_r = sweep_ret_by_date.get(today_str, rf_daily)
+                sw_turn_cost = abs(cur_sweep_w - prev_sweep_w) * 0.0005
+                day_gross_pnl += cur_sweep_w * sw_day_r
+                day_net_pnl += cur_sweep_w * sw_day_r - sw_turn_cost
+            elif prev_sweep_w > 1e-6:
+                day_net_pnl -= prev_sweep_w * 0.0005
+            prev_sweep_w = cur_sweep_w
+        elif config.cash_earns_rf and idle_w > 1e-6:
+            cash_ret = idle_w * rf_daily
             day_gross_pnl += cash_ret
             day_net_pnl += cash_ret
 
