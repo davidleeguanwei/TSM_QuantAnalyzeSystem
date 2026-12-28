@@ -1,0 +1,51 @@
+name: Daily Stock Ranking 210 Snapshot (07:30 Taipei)
+
+on:
+  # Triggered precisely at 07:30 Tue-Sat (Asia/Taipei, right after US market close)
+  # via external cron-job.org -> GitHub workflow_dispatch REST API
+  # (GitHub native `schedule` disabled to avoid 6-hour UTC-peak congestion & duplicate runs)
+  workflow_dispatch:
+    inputs:
+      max_workers:
+        description: 'Concurrent worker threads for fetching 210 US+TW tickers'
+        required: false
+        default: '8'
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  update-ranking-snapshot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Build 210-Ticker US+TW Ranking & Dynamic Valuation Snapshot
+        env:
+          FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
+        run: |
+          python -m engines.valuation_engine
+
+      - name: Commit & Push Updated Ranking Snapshot
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/reports/stock_ranking_latest.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(ranking): daily update 210-ticker US+TW ranking snapshot"
+            git pull --rebase -X theirs origin main || true
+            git push
+          fi
