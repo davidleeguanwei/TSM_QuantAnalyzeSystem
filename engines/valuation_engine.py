@@ -1410,8 +1410,17 @@ def _extract_sec_instant_series(
     return resolved
 
 
-def _build_sec_quarterly_records(symbol: str, cache_dir: Optional[Path] = None) -> List[QuarterlyFinancialRecord]:
-    """Build full multi-year Point-in-Time quarterly records from SEC EDGAR XBRL Company Facts."""
+def _build_sec_quarterly_records(
+    symbol: str,
+    cache_dir: Optional[Path] = None,
+    split_events: Sequence[Tuple[str, float]] = (),
+) -> List[QuarterlyFinancialRecord]:
+    """Build full multi-year Point-in-Time quarterly records from SEC EDGAR XBRL Company Facts.
+
+    Each per-share / share-count fact is split-adjusted using its OWN exact SEC `filed` date
+    against `split_events` (facts filed before a split are pre-split; facts restated in a
+    later 10-K/10-Q after a split are already post-split).
+    """
     facts = _fetch_sec_company_facts(symbol, cache_dir=cache_dir)
     if not facts:
         return []
@@ -1428,6 +1437,14 @@ def _build_sec_quarterly_records(symbol: str, cache_dir: Optional[Path] = None) 
     all_dates = sorted(set(eps_map.keys()) | set(rev_map.keys()) | set(eq_map.keys()))
     if not all_dates:
         return []
+
+    def _split_factor_for_filed(filed_dt: date) -> float:
+        factor = 1.0
+        f_iso = filed_dt.isoformat()
+        for sp_date, sp_ratio in split_events:
+            if f_iso < sp_date and sp_ratio > 0:
+                factor *= sp_ratio
+        return factor
 
     def _nearest(mapping: Dict[date, Tuple[float, date]], target: date, tol_days: int = 15) -> Optional[Tuple[float, date]]:
         if target in mapping:
@@ -1460,10 +1477,20 @@ def _build_sec_quarterly_records(symbol: str, cache_dir: Optional[Path] = None) 
         else:
             filing_dt = raw_filed
 
-        eps_val = eps_pair[0] if eps_pair else None
+        eps_val: Optional[float] = None
+        if eps_pair is not None:
+            eps_sf = _split_factor_for_filed(eps_pair[1])
+            eps_val = eps_pair[0] / eps_sf
+            # Guard cross-split YTD subtraction artifact (e.g. post-split FY minus pre-split 9M)
+            if eps_val < 0 and any(abs((date.fromisoformat(sd) - d).days) <= 450 for sd, _ in split_events):
+                eps_val = None
+
         rev_val = rev_pair[0] if rev_pair else None
         eq_val = eq_pair[0] if eq_pair else None
-        sh_val = sh_pair[0] if (sh_pair and sh_pair[0] > 0) else None
+        sh_val: Optional[float] = None
+        if sh_pair is not None and sh_pair[0] > 0:
+            sh_sf = _split_factor_for_filed(sh_pair[1])
+            sh_val = sh_pair[0] * sh_sf
 
         sps_val = (rev_val / sh_val) if (rev_val is not None and sh_val is not None and sh_val > 0) else None
         bvps_val = (eq_val / sh_val) if (eq_val is not None and sh_val is not None and sh_val > 0) else None
@@ -1713,69 +1740,17 @@ def fetch_ticker_fundamentals_bundle(
     quarterly_records: List[QuarterlyFinancialRecord] = []
     if asset_type == "EQUITY":
         if market == "US":
-            quarterly_records = _build_sec_quarterly_records(std_sym, cache_dir=cache_dir)
+            quarterly_records = _build_sec_quarterly_records(
+                std_sym, cache_dir=cache_dir, split_events=split_events
+            )
         if len(quarterly_records) < 4:
             yf_recs = _extract_yf_quarterly_records(ticker_obj)
             if yf_recs:
-                # Merge without overwriting SEC records that have exact filing_date
                 existing_pes = {r.period_end for r in quarterly_records}
                 for r in yf_recs:
                     if r.period_end not in existing_pes:
                         quarterly_records.append(r)
                 quarterly_records.sort(key=lambda x: x.period_end)
-
-        # Normalize historical as-reported SEC per-share metrics to the same split-adjusted
-        # unit basis as `auto_adjust=True` prices (pure unit invariance; zero look-ahead).
-        # Handles both pre-split filings AND comparative-restatement mismatches (e.g. GOOGL 20:1).
-        if split_events and quarterly_records:
-            sorted_splits = sorted(split_events, key=lambda x: x[0])
-            # Estimate post-split reference medians for each per-share metric from the latest 6 quarters
-            latest_recs = quarterly_records[-min(len(quarterly_records), 6) :]
-            ref_eps = [abs(r.eps) for r in latest_recs if r.eps is not None and abs(r.eps) > 1e-6]
-            ref_sps = [r.sps for r in latest_recs if r.sps is not None and r.sps > 1e-6]
-            ref_bvps = [r.bvps for r in latest_recs if r.bvps is not None and r.bvps > 1e-6]
-            med_eps = float(np.median(ref_eps)) if ref_eps else None
-            med_sps = float(np.median(ref_sps)) if ref_sps else None
-            med_bvps = float(np.median(ref_bvps)) if ref_bvps else None
-
-            def _norm_per_share(val: Optional[float], ref_med: Optional[float], cum_sp: float) -> Optional[float]:
-                if val is None or cum_sp <= 1.0001:
-                    return val
-                # If ref_med exists, check whether `val` is still on pre-split scale vs already restated
-                if ref_med is not None and ref_med > 1e-6:
-                    raw_ratio = abs(val) / ref_med
-                    adj_ratio = (abs(val) / cum_sp) / ref_med
-                    # Pick whichever is closer to 1.0 in log-space (handles 2:1, 4:1, 10:1, 20:1 cleanly)
-                    if abs(math.log(max(adj_ratio, 1e-6))) < abs(math.log(max(raw_ratio, 1e-6))):
-                        return val / cum_sp
-                    return val
-                return val / cum_sp
-
-            normalized_recs: List[QuarterlyFinancialRecord] = []
-            for rec in quarterly_records:
-                cum_split = 1.0
-                for sp_date, sp_ratio in sorted_splits:
-                    if sp_date > rec.period_end:
-                        cum_split *= sp_ratio
-                if cum_split > 1.0001:
-                    new_eps = _norm_per_share(rec.eps, med_eps, cum_split)
-                    new_sps = _norm_per_share(rec.sps, med_sps, cum_split)
-                    new_bvps = _norm_per_share(rec.bvps, med_bvps, cum_split)
-                    normalized_recs.append(
-                        QuarterlyFinancialRecord(
-                            period_end=rec.period_end,
-                            filing_date=rec.filing_date,
-                            eps=new_eps,
-                            revenue=rec.revenue,
-                            shares=rec.shares,
-                            sps=new_sps,
-                            equity=rec.equity,
-                            bvps=new_bvps,
-                        )
-                    )
-                else:
-                    normalized_recs.append(rec)
-            quarterly_records = normalized_recs
 
     bundle = TickerFundamentalsBundle(
         symbol=std_sym,
