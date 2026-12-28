@@ -980,7 +980,7 @@ def compute_dynamic_fair_value(
                 fv,
                 model_name="動態 PEG=1.0 模型（TTM EPS × 營收 YoY 降級）",
                 basis_note=(
-                    f"無歷史/預估 Forward EPS，依 SPEC 3.3 降級採用 TTM EPS ({snap['ttm_eps']:.2f}) × "
+                    f"無歷史/預估 Forward EPS，降級採用 TTM EPS ({snap['ttm_eps']:.2f}) × "
                     f"近四季營收 YoY ({snap['rev_yoy_pct']:.1f}% → 鎖定 PE {target_pe:.1f}x，上限 60x)"
                 ),
                 multiple_used=target_pe,
