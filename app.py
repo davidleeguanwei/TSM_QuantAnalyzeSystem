@@ -2144,7 +2144,8 @@ def main() -> None:
     qp_mkt_direct = str(st.query_params.get("market", "")).strip().upper()
     qp_sym_direct = str(st.query_params.get("symbol", "")).strip().upper()
     if qp_view == "ticker" and qp_mkt_direct in ("US", "TW") and qp_sym_direct:
-        render_ticker_deep_dive_page(qp_mkt_direct, qp_sym_direct)  # type: ignore[arg-type]
+        qp_zh_direct = str(st.query_params.get("zh", "")).strip() == "1"
+        render_ticker_deep_dive_page(qp_mkt_direct, qp_sym_direct, enable_zh_summary=qp_zh_direct)  # type: ignore[arg-type]
         st.divider()
         st.caption(
             "*免責聲明：本系統產出之統計檢定與估值報告僅供量化研究與資訊整理參考，"

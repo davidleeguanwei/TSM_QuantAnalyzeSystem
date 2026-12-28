@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import html
+import json
 import math
+import os
 import re
+from pathlib import Path
 from typing import Dict, List, Literal, Optional, Sequence, Tuple
 
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+
+from config import settings
 
 from engines.valuation_backtest_engine import (
     FairValueBacktestReport,
@@ -139,12 +144,94 @@ def _load_universe_rows(
     return rows
 
 
-def _set_selected_ticker(market: MarketType, symbol: str) -> None:
+_SUMMARY_ZH_CACHE_PATH: Path = settings.CACHE_DIR / "summary_zh_cache.json"
+
+
+def _is_mostly_chinese(text: str) -> bool:
+    if not text:
+        return True
+    cjk_count = len(re.findall(r"[\u4e00-\u9fff]", text))
+    return cjk_count >= max(8, int(len(text) * 0.2))
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def _translate_business_summary_zh(symbol: str, summary_en: str) -> Tuple[Optional[str], Optional[str]]:
+    """Translate an English company/ETF business summary to Traditional Chinese via Gemini (disk-cached)."""
+    cleaned = (summary_en or "").strip()
+    if not cleaned or _is_mostly_chinese(cleaned):
+        return None, None
+
+    cache_key = f"{symbol.upper()}::{hash(cleaned)}"
+    disk_cache: Dict[str, str] = {}
+    if _SUMMARY_ZH_CACHE_PATH.exists():
+        try:
+            disk_cache = json.loads(_SUMMARY_ZH_CACHE_PATH.read_text(encoding="utf-8"))
+            if isinstance(disk_cache, dict) and cache_key in disk_cache:
+                return str(disk_cache[cache_key]), None
+        except Exception:
+            disk_cache = {}
+
+    api_key = settings.GEMINI_API_KEY or os.environ.get("GEMINI_API_KEY")
+    if not api_key:
+        return None, "未設定 `GEMINI_API_KEY`，無法呼叫 Gemini 進行翻譯。"
+
+    os.environ.setdefault("GEMINI_API_KEY", api_key)
+    os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+
+    try:
+        import litellm
+
+        prompt = (
+            "請將以下美股公司／ETF 業務簡介精準翻譯成自然流暢的「繁體中文（台灣財經用語）」，"
+            "保留專有名詞與產品名稱（可於括號保留英文），不要添加額外評論或前綴：\n\n"
+            f"{cleaned}"
+        )
+        candidate_models = [settings.DEFAULT_LLM_MODEL, "gemini/gemini-2.5-flash", "gemini/gemini-2.0-flash"]
+        seen_m: set[str] = set()
+        last_err = ""
+        for model_name in candidate_models:
+            if not model_name or model_name in seen_m:
+                continue
+            seen_m.add(model_name)
+            try:
+                resp = litellm.completion(
+                    model=model_name,
+                    messages=[{"role": "user", "content": prompt}],
+                    temperature=0.1,
+                    max_tokens=700,
+                    timeout=25,
+                )
+                content = str(resp.choices[0].message.content or "").strip()
+                if content:
+                    disk_cache[cache_key] = content
+                    try:
+                        _SUMMARY_ZH_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+                        _SUMMARY_ZH_CACHE_PATH.write_text(
+                            json.dumps(disk_cache, ensure_ascii=False, indent=2),
+                            encoding="utf-8",
+                        )
+                    except Exception:
+                        pass
+                    return content, None
+            except Exception as exc:
+                last_err = str(exc)
+                continue
+        return None, f"Gemini 翻譯暫時無法回應：{last_err[:120]}"
+    except Exception as exc:
+        return None, f"翻譯模組載入失敗：{exc}"
+
+
+def _set_selected_ticker(market: MarketType, symbol: str, enable_zh: bool = False) -> None:
     st.session_state["ranking_selected_ticker"] = (market, symbol)
+    st.session_state["ranking_enable_zh_summary"] = bool(enable_zh)
     try:
         st.query_params["view"] = "ticker"
         st.query_params["market"] = market
         st.query_params["symbol"] = symbol
+        if enable_zh:
+            st.query_params["zh"] = "1"
+        elif "zh" in st.query_params:
+            del st.query_params["zh"]
     except Exception:
         pass
 
@@ -279,12 +366,12 @@ def _render_fair_value_backtest_chart(
     return fig
 
 
-def render_ticker_deep_dive_page(market: MarketType, symbol: str) -> None:
+def render_ticker_deep_dive_page(market: MarketType, symbol: str, enable_zh_summary: bool = False) -> None:
     """Public entry point for standalone deep-link route `?view=ticker&market=..&symbol=..`."""
-    _render_ticker_deep_dive(market, symbol)
+    _render_ticker_deep_dive(market, symbol, enable_zh_summary=enable_zh_summary)
 
 
-def _render_ticker_deep_dive(market: MarketType, symbol: str) -> None:
+def _render_ticker_deep_dive(market: MarketType, symbol: str, enable_zh_summary: bool = False) -> None:
     """Render SPEC 3: 標的深度分析頁 (/ticker/[market]/[symbol])."""
     top_c1, top_c2 = st.columns([1.2, 4.0], vertical_alignment="center")
     with top_c1:
@@ -329,6 +416,22 @@ def _render_ticker_deep_dive(market: MarketType, symbol: str) -> None:
         st.markdown(f"**📋 成長定位判定依據**：{row.profile_reason}")
         with st.expander("📖 業務簡介與追蹤說明 (Business Summary)", expanded=True):
             st.write(row.business_summary)
+            if not _is_mostly_chinese(row.business_summary):
+                zh_default = bool(enable_zh_summary or st.session_state.get("ranking_enable_zh_summary", False))
+                zh_active = st.toggle(
+                    "🌐 使用 Gemini 翻譯成繁體中文對照",
+                    value=zh_default,
+                    key=f"deepdive_zh_toggle_{row.symbol}",
+                )
+                if zh_active:
+                    with st.spinner("正在呼叫 Gemini 翻譯業務簡介（首次翻譯後將自動快取）..."):
+                        zh_text, zh_err = _translate_business_summary_zh(row.symbol, row.business_summary)
+                    if zh_text:
+                        st.divider()
+                        st.markdown("**🇹🇼 繁體中文對照（Gemini 翻譯）**")
+                        st.write(zh_text)
+                    elif zh_err:
+                        st.caption(f"⚠️ {zh_err}")
 
     # --- 3.3 動態合理股價與區間 ---
     st.markdown("### 💎 動態合理估值區間")
@@ -443,7 +546,12 @@ def render_stock_ranking_tab() -> None:
     selected = st.session_state.get("ranking_selected_ticker")
     if selected is not None:
         sel_mkt, sel_sym = selected
-        _render_ticker_deep_dive(sel_mkt, sel_sym)
+        qp_zh = str(st.query_params.get("zh", "")).strip() == "1"
+        _render_ticker_deep_dive(
+            sel_mkt,
+            sel_sym,
+            enable_zh_summary=bool(qp_zh or st.session_state.get("ranking_enable_zh_summary", False)),
+        )
         return
 
     st.subheader("🏆 台美股標的排行與動態估值查詢")
@@ -511,8 +619,18 @@ def render_stock_ranking_tab() -> None:
                     if (sym_clean.endswith(".TW") or sym_clean.endswith(".TWO") or sym_clean[0].isdigit())
                     else "US"
                 )
-                _set_selected_ticker(auto_mkt, sym_clean)
+                _set_selected_ticker(
+                    auto_mkt,
+                    sym_clean,
+                    enable_zh=bool(st.session_state.get("ranking_enable_zh_summary", False)),
+                )
                 st.rerun()
+
+        enable_zh_summary = st.toggle(
+            "🌐 進入標的頁面時自動呼叫 Gemini 翻譯英文業務簡介（中英對照，翻譯結果會快取省額度）",
+            value=bool(st.session_state.get("ranking_enable_zh_summary", False)),
+            key="ranking_enable_zh_summary",
+        )
 
     # Load precomputed full ~210-ticker snapshot (<0.1s) and auto-reload if file mtime changed
     current_mtime = RANKING_SNAPSHOT_PATH.stat().st_mtime if RANKING_SNAPSHOT_PATH.exists() else None
@@ -618,7 +736,8 @@ def render_stock_ranking_tab() -> None:
         sec_esc = html.escape(r.sector)
         prof_esc = html.escape(r.growth_profile_display)
         inc_esc = html.escape(r.inception_display)
-        href = f"?view=ticker&market={html.escape(r.market)}&symbol={sym_esc}"
+        zh_q = "&zh=1" if enable_zh_summary else ""
+        href = f"?view=ticker&market={html.escape(r.market)}&symbol={sym_esc}{zh_q}"
         mkt_bg = "#1e293b" if r.market == "US" else "#0f766e"
         prof_bg = PROFILE_BADGE_COLORS.get(r.growth_profile, "#475569")
 
@@ -702,5 +821,5 @@ def render_stock_ranking_tab() -> None:
         if st.button("📈 進入深度分析", key="ranking_quick_jump_btn", width="stretch", type="primary"):
             idx_pick = quick_options.index(picked_label)
             picked = sorted_rows[idx_pick]
-            _set_selected_ticker(picked.market, picked.symbol)
+            _set_selected_ticker(picked.market, picked.symbol, enable_zh=bool(enable_zh_summary))
             st.rerun()
