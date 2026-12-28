@@ -15,6 +15,7 @@ from engines.valuation_backtest_engine import (
 )
 from engines.valuation_engine import (
     ALL_GROWTH_PROFILES,
+    RANKING_SNAPSHOT_PATH,
     StockRankingRow,
     TickerFundamentalsBundle,
     evaluate_ticker_ranking_row,
@@ -505,12 +506,17 @@ def render_stock_ranking_tab() -> None:
                     _set_selected_ticker(direct_mkt, sym_clean)
                     st.rerun()
 
-    # Load precomputed full ~210-ticker snapshot (<0.1s) or fall back to starter live load
-    if "ranking_rows_cache" not in st.session_state:
+    # Load precomputed full ~210-ticker snapshot (<0.1s) and auto-reload if file mtime changed
+    current_mtime = RANKING_SNAPSHOT_PATH.stat().st_mtime if RANKING_SNAPSHOT_PATH.exists() else None
+    if (
+        "ranking_rows_cache" not in st.session_state
+        or st.session_state.get("ranking_snapshot_mtime") != current_mtime
+    ):
         snap_rows, snap_gen_at = load_ranking_snapshot()
         if snap_rows:
             st.session_state["ranking_rows_cache"] = snap_rows
             st.session_state["ranking_snapshot_generated_at"] = snap_gen_at
+            st.session_state["ranking_snapshot_mtime"] = current_mtime
         else:
             prog_holder = st.empty()
             st.session_state["ranking_rows_cache"] = _load_universe_rows(
@@ -518,6 +524,7 @@ def render_stock_ranking_tab() -> None:
                 progress_placeholder=prog_holder,
             )
             st.session_state["ranking_snapshot_generated_at"] = "即時載入"
+            st.session_state["ranking_snapshot_mtime"] = None
 
     all_rows: List[StockRankingRow] = st.session_state["ranking_rows_cache"]
     snap_ts = st.session_state.get("ranking_snapshot_generated_at", "")
