@@ -543,34 +543,54 @@ def render_stock_ranking_tab() -> None:
         st.warning("目前篩選條件下無符合標的。若您想查詢清單外的任意台美股，請點擊右上方「🚀 深度分析搜尋代號」。")
         return
 
-    # --- 2.2 排行榜資料表 (15 Columns per SPEC 2.2) ---
+    # --- 2.2 排行榜資料表 (15 Columns per SPEC 2.2, true numeric types for native header sorting) ---
+    def _num_pct(val: Optional[float]) -> Optional[float]:
+        return round(val * 100.0, 2) if (val is not None and math.isfinite(val)) else None
+
+    def _num_val(val: Optional[float]) -> Optional[float]:
+        return round(val, 2) if (val is not None and math.isfinite(val)) else None
+
     table_records = []
     for r in sorted_rows:
-        mkt_badge = "🇺🇸 US" if r.market == "US" else "🇹🇼 TW"
         table_records.append(
             {
                 "代號/名稱": f"{r.symbol}｜{r.name}",
-                "市場": mkt_badge,
+                "市場": r.market,
                 "產業類別": r.sector,
                 "成長定位": r.growth_profile_display,
                 "成立時間": r.inception_display,
-                "歷年 CAGR": _fmt_pct(r.cagr_all),
-                "近一年報酬率": _fmt_pct(r.return_1y),
-                "歷年 MDD": _fmt_pct(r.mdd_all),
-                "近一年 MDD": _fmt_pct(r.mdd_1y),
-                "近一年波動率": _fmt_pct(r.volatility_1y, signed=False),
-                "近一年夏普值": _fmt_num(r.sharpe_1y),
-                "近一年索提諾比率": _fmt_num(r.sortino_1y),
-                "歷年趨勢訊噪比": _fmt_num(r.t_obs_all),
-                "歷年趨勢 R²": _fmt_num(r.trend_r2_all),
-                "近一年趨勢訊噪比": _fmt_num(r.t_obs_1y),
-                "近一年趨勢 R²": _fmt_num(r.trend_r2_1y),
+                "歷年 CAGR": _num_pct(r.cagr_all),
+                "近一年報酬率": _num_pct(r.return_1y),
+                "歷年 MDD": _num_pct(r.mdd_all),
+                "近一年 MDD": _num_pct(r.mdd_1y),
+                "近一年波動率": _num_pct(r.volatility_1y),
+                "近一年夏普值": _num_val(r.sharpe_1y),
+                "近一年索提諾比率": _num_val(r.sortino_1y),
+                "歷年趨勢訊噪比": _num_val(r.t_obs_all),
+                "歷年趨勢 R²": _num_val(r.trend_r2_all),
+                "近一年趨勢訊噪比": _num_val(r.t_obs_1y),
+                "近一年趨勢 R²": _num_val(r.trend_r2_1y),
             }
         )
 
     df_display = pd.DataFrame(table_records)
+    col_cfg = {
+        "市場": st.column_config.TextColumn("市場", width="small"),
+        "歷年 CAGR": st.column_config.NumberColumn("歷年 CAGR", format="%+.2f%%"),
+        "近一年報酬率": st.column_config.NumberColumn("近一年報酬率", format="%+.2f%%"),
+        "歷年 MDD": st.column_config.NumberColumn("歷年 MDD", format="%.2f%%"),
+        "近一年 MDD": st.column_config.NumberColumn("近一年 MDD", format="%.2f%%"),
+        "近一年波動率": st.column_config.NumberColumn("近一年波動率", format="%.2f%%"),
+        "近一年夏普值": st.column_config.NumberColumn("近一年夏普值", format="%.2f"),
+        "近一年索提諾比率": st.column_config.NumberColumn("近一年索提諾比率", format="%.2f"),
+        "歷年趨勢訊噪比": st.column_config.NumberColumn("歷年趨勢訊噪比", format="%.2f"),
+        "歷年趨勢 R²": st.column_config.NumberColumn("歷年趨勢 R²", format="%.2f"),
+        "近一年趨勢訊噪比": st.column_config.NumberColumn("近一年趨勢訊噪比", format="%.2f"),
+        "近一年趨勢 R²": st.column_config.NumberColumn("近一年趨勢 R²", format="%.2f"),
+    }
     event = st.dataframe(
         df_display,
+        column_config=col_cfg,
         width="stretch",
         height=520,
         hide_index=True,
