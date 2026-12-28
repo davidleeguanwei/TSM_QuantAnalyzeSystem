@@ -24,6 +24,7 @@ from engines.valuation_engine import (
     sort_ranking_rows,
 )
 from models.schemas import MarketType
+from services.metrics_guide_ui import render_stock_ranking_guide
 
 # Representative multi-profile starter universe (US + TW, covering ETF / Growth / Compounder / Defensive / Cyclical)
 DEFAULT_RANKING_UNIVERSE: List[Tuple[str, MarketType]] = [
@@ -345,6 +346,7 @@ def _render_ticker_deep_dive(market: MarketType, symbol: str) -> None:
         f"**採用模型**：{row.valuation_model_name}  \n"
         f"**計算基準說明**：{row.valuation_basis_note}"
     )
+    render_stock_ranking_guide(key_prefix=f"tab6_deepdive_guide_{row.symbol}")
 
     # Key Historical Stats Strip
     with st.expander("📊 完整 15 項風險與趨勢指標體檢", expanded=False):
@@ -434,6 +436,7 @@ def render_stock_ranking_tab() -> None:
         "所有指標（CAGR、MDD、波動率、夏普、索提諾、HAC 趨勢 t 值與方向性 R²）與合理估值均由真實歷史日線與 Point-in-Time 財報動態運算，絕無假資料。"
         "點擊任一標的列即可進入深度分析與 5 年合理股價回測頁。"
     )
+    render_stock_ranking_guide(key_prefix="tab6_leaderboard_guide")
 
     # --- 2.1 頂部控制列 (左上方定位下拉 + 市場篩選；右上方即時模糊搜尋) ---
     with st.container(border=True):
