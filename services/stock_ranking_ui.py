@@ -484,7 +484,7 @@ def render_stock_ranking_tab() -> None:
             ).strip()
 
         # Sorting controls (3-state: default / desc / asc)
-        s1, s2, s3 = st.columns([1.4, 1.1, 1.3], vertical_alignment="bottom")
+        s1, s2, s3 = st.columns([1.6, 1.2, 1.0], vertical_alignment="bottom")
         with s1:
             sort_label = st.selectbox(
                 "↕️ 排序欄位（Null / NaN 強制置底）",
@@ -502,27 +502,21 @@ def render_stock_ranking_tab() -> None:
             if not sort_dir_label:
                 sort_dir_label = "預設"
         with s3:
-            # Direct query button for arbitrary symbol not in starter universe
-            custom_q_col1, custom_q_col2 = st.columns([1.1, 1.0], vertical_alignment="bottom")
-            with custom_q_col1:
-                direct_mkt: MarketType = st.selectbox(
-                    "任意代號市場",
-                    options=["US", "TW"],
-                    index=0,
-                    key="ranking_direct_mkt",
-                )  # type: ignore[assignment]
-            with custom_q_col2:
-                if st.button(
-                    "🚀 深度分析搜尋代號",
-                    key="ranking_direct_go_btn",
-                    width="stretch",
-                    disabled=not bool(search_query),
-                ):
-                    sym_clean = search_query.strip().upper()
-                    if sym_clean.endswith(".TW") or sym_clean.endswith(".TWO") or sym_clean.isdigit():
-                        direct_mkt = "TW"
-                    _set_selected_ticker(direct_mkt, sym_clean)
-                    st.rerun()
+            if st.button(
+                "🚀 直接深度分析",
+                key="ranking_direct_go_btn",
+                width="stretch",
+                disabled=not bool(search_query),
+                help="自動辨識台美股代號（數字為台股、英文為美股），直接進入深度分析頁",
+            ):
+                sym_clean = search_query.strip().upper()
+                auto_mkt: MarketType = (
+                    "TW"
+                    if (sym_clean.endswith(".TW") or sym_clean.endswith(".TWO") or sym_clean[0].isdigit())
+                    else "US"
+                )
+                _set_selected_ticker(auto_mkt, sym_clean)
+                st.rerun()
 
     # Load precomputed full ~210-ticker snapshot (<0.1s) and auto-reload if file mtime changed
     current_mtime = RANKING_SNAPSHOT_PATH.stat().st_mtime if RANKING_SNAPSHOT_PATH.exists() else None
@@ -571,7 +565,7 @@ def render_stock_ranking_tab() -> None:
             elif selected_market in ("US", "TW"):
                 inferred_mkt = selected_market  # type: ignore[assignment]
             else:
-                inferred_mkt = direct_mkt
+                inferred_mkt = "US"
 
             with st.spinner(f"「{sym_clean}」不在百大名單中，正在即時動態抓取歷史日線與財報計算..."):
                 live_res = _cached_fetch_and_evaluate(sym_clean, inferred_mkt)
