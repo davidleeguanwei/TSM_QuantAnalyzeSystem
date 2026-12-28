@@ -354,7 +354,12 @@ def _render_ticker_deep_dive(market: MarketType, symbol: str) -> None:
     # Key Historical Stats Strip
     with st.expander("📊 完整 15 項風險與趨勢指標體檢", expanded=False):
         m1, m2, m3, m4, m5 = st.columns(5)
-        m1.metric("成立時間", row.inception_display)
+        m1.metric(
+            "成立時間",
+            row.inception_date or "—",
+            delta=f"已成立 {row.inception_years:.1f} 年" if row.inception_years is not None else None,
+            delta_color="off",
+        )
         m2.metric("歷年 CAGR", _fmt_pct(row.cagr_all))
         m3.metric("近一年報酬", _fmt_pct(row.return_1y))
         m4.metric("歷年 MDD", _fmt_pct(row.mdd_all))
