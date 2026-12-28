@@ -86,6 +86,17 @@ CYCLICAL_SECTOR_KEYWORDS: Tuple[str, ...] = (
     "marine",
 )
 
+NON_CYCLICAL_ASSET_LIGHT_KEYWORDS: Tuple[str, ...] = (
+    "軟體",
+    "網路",
+    "生技",
+    "醫療",
+    "software",
+    "internet",
+    "biotech",
+    "healthcare",
+)
+
 CYCLICAL_TICKERS = {
     "MU",
     "WDC",
@@ -551,12 +562,20 @@ def classify_growth_profile(
     sec_lower = (sector or "").lower()
     sym_upper = (symbol or "").strip().upper()
     is_cyclical_sector = (sym_upper in CYCLICAL_TICKERS) or any(kw in sec_lower for kw in CYCLICAL_SECTOR_KEYWORDS)
+    is_asset_light_sector = any(kw in sec_lower for kw in NON_CYCLICAL_ASSET_LIGHT_KEYWORDS)
     dd_count, has_reversal = _count_cyclical_drawdowns_5y(closes_all)
-    if is_cyclical_sector or (dd_count >= 2 and has_reversal):
+    # Price-pattern cyclicality requires BOTH non-asset-light sector AND sideways/weak long-term trend
+    # (prevents high-growth SaaS/AI compounders like PLTR/AMZN/NFLX/SHOP from being misclassified as PBR cyclicals)
+    is_price_cyclical = (
+        (not is_asset_light_sector)
+        and (dd_count >= 2 and has_reversal)
+        and (t_all < 1.5 and r2_all < 0.60)
+    )
+    if is_cyclical_sector or is_price_cyclical:
         why = (
             f"標的／產業屬於景氣循環領域（{sector}）"
             if is_cyclical_sector
-            else f"近 5 年經歷 {dd_count} 次深度回撤（<-35%）且年趨勢 t 值正負劇烈反轉"
+            else f"近 5 年經歷 {dd_count} 次深度回撤（<-35%）且年趨勢 t 值正負劇烈反轉，且長期無單邊複利趨勢（t_all={t_all:.2f} < 1.5、R²={r2_all:.2f} < 0.60）"
         )
         return ClassificationResult(
             profile="景氣循環型",
