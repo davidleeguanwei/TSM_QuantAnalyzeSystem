@@ -1561,9 +1561,42 @@ def fetch_ticker_fundamentals_bundle(
 # ---------------------------------------------------------------------------
 
 
+def _repair_tw_split_discontinuities(bars: Sequence[DailyBar]) -> List[DailyBar]:
+    """Repair unadjusted Yahoo Finance overnight split/capital-reduction cliffs in TW history.
+
+    TWSE/TPEx enforces a statutory daily price limit (±10%, ±7% pre-2015). Any overnight
+    price discontinuity exceeding ±35% (e.g. 0050.TW's 2013-12-31 -> 2014-01-02 -75.1%
+    missing 4-for-1 split adjustment in yfinance) is strictly a data-provider adjustment
+    cliff, not a real market crash. Backward-stitching earlier bars by `open_t / close_{t-1}`
+    preserves all genuine intraday/daily returns while eliminating fake cliffs.
+    """
+    if len(bars) < 2:
+        return list(bars)
+
+    arr = [b.model_copy() for b in bars]
+    for i in range(len(arr) - 1, 0, -1):
+        prev_c = arr[i - 1].close
+        curr_c = arr[i].close
+        curr_o = arr[i].open if arr[i].open > 0 else curr_c
+        if prev_c <= 0 or curr_c <= 0:
+            continue
+        overnight_ret = curr_o / prev_c - 1.0
+        close_ret = curr_c / prev_c - 1.0
+        if abs(overnight_ret) > 0.35 or abs(close_ret) > 0.35:
+            scale = curr_o / prev_c
+            if 0.05 <= scale <= 20.0:
+                for j in range(i):
+                    arr[j].open *= scale
+                    arr[j].high *= scale
+                    arr[j].low *= scale
+                    arr[j].close *= scale
+                    arr[j].dividend *= scale
+    return arr
+
+
 def evaluate_ticker_ranking_row(bundle: TickerFundamentalsBundle) -> StockRankingRow:
-    """Compute all 15 SPEC 2.2 metrics, SPEC 3.2 classification, and SPEC 3.3 live fair value."""
-    bars = bundle.bars
+    """Compute all 15 metrics, 7-tier classification, and dynamic live fair value."""
+    bars = _repair_tw_split_discontinuities(bundle.bars) if bundle.market == "TW" else bundle.bars
     closes = np.array([b.close for b in bars], dtype=np.float64)
     n = len(closes)
 

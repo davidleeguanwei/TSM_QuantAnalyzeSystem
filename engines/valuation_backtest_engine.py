@@ -22,6 +22,7 @@ from engines.valuation_engine import (
     TRADING_DAYS_PER_YEAR,
     GrowthProfileType,
     TickerFundamentalsBundle,
+    _repair_tw_split_discontinuities,
     compute_dynamic_fair_value,
 )
 
@@ -69,7 +70,7 @@ def run_fair_value_5y_backtest(
     horizon_days: int = TRADING_DAYS_PER_YEAR,
 ) -> FairValueBacktestReport:
     """Run strictly zero-lookahead weekly fair value backtest over the past 5 years."""
-    bars = bundle.bars
+    bars = _repair_tw_split_discontinuities(bundle.bars) if bundle.market == "TW" else bundle.bars
     n = len(bars)
     if n < 60:
         return FairValueBacktestReport(symbol=bundle.symbol, market=bundle.market, profile=profile)
