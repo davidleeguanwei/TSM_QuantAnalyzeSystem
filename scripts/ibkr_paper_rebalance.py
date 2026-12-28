@@ -1135,7 +1135,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--max-weight", type=float, default=0.25, help="單檔權重上限（預設 0.25 = 25%%）")
     parser.add_argument("--no-compound", action="store_true", help="停用獲利複利滾入下期（預設啟用複利）")
     parser.add_argument("--ai-shadow", action="store_true", help="選配：啟用 AI 影子模式新聞記錄（預設關閉，0 Tavily / 0 Gemini 消耗）")
-    parser.add_argument("--use-composite-gate", action="store_true", help="選配：啟用 0 額度綜合分數門檻（量化 50% + 基本面 P1/P3/P4 50%，完全無 AI 干涉）")
+    parser.add_argument("--use-composite-gate", action="store_true", help="選配：啟用綜合分數門檻（量化 50%% + 基本面 P1/P3/P4 50%%）")
     parser.add_argument("--composite-threshold", type=float, default=65.0, help="0 額度綜合分數門檻值（預設 65.0）")
     parser.add_argument("--as-of", default=None, help="指定執行日期 YYYY-MM-DD（預設今天）")
     args = parser.parse_args(argv)
