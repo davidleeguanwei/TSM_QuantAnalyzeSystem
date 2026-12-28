@@ -48,22 +48,40 @@ logger = logging.getLogger(__name__)
 GrowthProfileType = Literal[
     "穩定複利型",
     "高爆發成長型",
+    "高波動成長型",
     "題材脈衝型",
     "防禦牛皮型",
     "景氣循環型",
-    "價值陷阱／結構性衰退型",
+    "金融／利率敏感型",
+    "債券／固定收益型",
     "高股息型",
+    "價值陷阱／結構性衰退型",
 ]
 
 ALL_GROWTH_PROFILES: Tuple[str, ...] = (
     "全部",
     "穩定複利型",
     "高爆發成長型",
+    "高波動成長型",
     "題材脈衝型",
     "防禦牛皮型",
     "景氣循環型",
-    "價值陷阱／結構性衰退型",
+    "金融／利率敏感型",
+    "債券／固定收益型",
     "高股息型",
+    "價值陷阱／結構性衰退型",
+)
+
+FINANCIAL_SECTOR_KEYWORDS: Tuple[str, ...] = (
+    "金融",
+    "銀行",
+    "金控",
+    "保險",
+    "證券",
+    "financial",
+    "bank",
+    "insurance",
+    "capital markets",
 )
 
 CYCLICAL_SECTOR_KEYWORDS: Tuple[str, ...] = (
@@ -179,6 +197,7 @@ TRADING_DAYS_PER_YEAR = 252
 _PROFILE_CENTROIDS: Dict[GrowthProfileType, Tuple[float, float, float, float, float, float]] = {
     "穩定複利型": (2.4, 0.85, 1.8, 0.70, 0.20, 2.0),
     "高爆發成長型": (3.2, 0.55, 2.2, 0.55, 0.45, 1.8),
+    "高波動成長型": (1.8, 0.70, 1.0, 0.45, 0.50, 0.9),
     "題材脈衝型": (0.4, 0.25, 3.0, 0.80, 0.40, 2.2),
     "防禦牛皮型": (1.0, 0.85, 0.8, 0.65, 0.12, 1.0),
     "景氣循環型": (0.6, 0.20, 0.2, 0.15, 0.38, 0.4),
@@ -558,9 +577,20 @@ def classify_growth_profile(
             reason=f"歷年趨勢顯著向下（t_obs_all={t_all:.2f} < -1.65 且 R²={r2_all:.2f} < -0.70）",
         )
 
+    # Rule 1.5: 債券／固定收益型 (Bond ETFs have distinct rate-driven mean reversion)
+    if asset_type == "BOND_ETF":
+        return ClassificationResult(
+            profile="債券／固定收益型",
+            is_hybrid=False,
+            is_high_dividend=False,
+            display_label="債券／固定收益型",
+            reason=f"債券／固定收益型 ETF（{sector}），利率驅動且採 5 年均線回歸估值",
+        )
+
     # Rule 2: 景氣循環型 (checked before 高股息型 so one-off cyclical peak dividends stay cyclical)
     sec_lower = (sector or "").lower()
     sym_upper = (symbol or "").strip().upper()
+    is_financial_sector = any(kw in sec_lower for kw in FINANCIAL_SECTOR_KEYWORDS)
     is_cyclical_sector = (sym_upper in CYCLICAL_TICKERS) or any(kw in sec_lower for kw in CYCLICAL_SECTOR_KEYWORDS)
     is_asset_light_sector = any(kw in sec_lower for kw in NON_CYCLICAL_ASSET_LIGHT_KEYWORDS)
     dd_count, has_reversal = _count_cyclical_drawdowns_5y(closes_all)
@@ -568,6 +598,7 @@ def classify_growth_profile(
     # (prevents high-growth SaaS/AI compounders like PLTR/AMZN/NFLX/SHOP from being misclassified as PBR cyclicals)
     is_price_cyclical = (
         (not is_asset_light_sector)
+        and (not is_financial_sector)
         and (dd_count >= 2 and has_reversal)
         and (t_all < 1.5 and r2_all < 0.60)
     )
@@ -606,6 +637,16 @@ def classify_growth_profile(
             reason=hd_reason,
         )
 
+    # Rule 2.8: 金融／利率敏感型 (Banks / Financial Holdings / Insurers -> valued primarily via PBR)
+    if is_financial_sector:
+        return ClassificationResult(
+            profile="金融／利率敏感型",
+            is_hybrid=False,
+            is_high_dividend=is_high_div,
+            display_label="金融／利率敏感型",
+            reason=f"金融／銀行／金控產業（{sector}），資產負債表驅動且受利率週期影響，採 5 年 PBR 估值",
+        )
+
     # Rule 3: 題材脈衝型
     if t_1y > 2.5 and r2_1y > 0.70 and t_all < 1.0:
         return ClassificationResult(
@@ -634,6 +675,19 @@ def classify_growth_profile(
             is_high_dividend=is_high_div,
             display_label="高爆發成長型",
             reason=f"高斜率伴隨高震盪（t_obs_all={t_all:.2f} > 2.5 且 R²={r2_all:.2f} 介於 0.40~0.65）",
+        )
+
+    # Rule 5.5: 高波動成長型 (High annualized volatility >= 35% + positive long-term growth)
+    if vol_1y >= 0.35 and (cagr_val >= 0.10 or t_all >= 1.2) and r2_all > 0.25:
+        return ClassificationResult(
+            profile="高波動成長型",
+            is_hybrid=False,
+            is_high_dividend=is_high_div,
+            display_label="高波動成長型",
+            reason=(
+                f"高波動伴隨長期正向成長（近 1 年波動率={vol_1y*100:.1f}% >= 35%，"
+                f"且歷年 CAGR={cagr_val*100:+.1f}%、t_obs_all={t_all:.2f}、R²={r2_all:.2f}）"
+            ),
         )
 
     # Rule 6: 防禦牛皮型
@@ -675,6 +729,13 @@ def classify_growth_profile(
             missed.append(f"t_obs_all={t_all:.2f} 未達 > 2.5")
         if not (0.40 <= r2_all <= 0.65):
             missed.append(f"trend_r2_all={r2_all:.2f} 未落於 0.40~0.65")
+    elif best_profile == "高波動成長型":
+        if not (vol_1y >= 0.35):
+            missed.append(f"volatility_1y={vol_1y*100:.1f}% 未達 >= 35%")
+        if not (cagr_val >= 0.10 or t_all >= 1.2):
+            missed.append(f"CAGR={cagr_val*100:+.1f}% 且 t_obs_all={t_all:.2f} 偏低")
+        if not (r2_all > 0.25):
+            missed.append(f"trend_r2_all={r2_all:.2f} 未達 > 0.25")
     elif best_profile == "題材脈衝型":
         if not (t_1y > 2.5):
             missed.append(f"t_obs_1y={t_1y:.2f} 未達 > 2.5")
@@ -936,6 +997,97 @@ def compute_dynamic_fair_value(
             multiple_used=round(multiple_used, 2) if multiple_used is not None else None,
             metric_used=round(metric_used, 2) if metric_used is not None else None,
             is_fallback=is_fallback,
+        )
+
+    # 0A. 債券／固定收益型
+    if profile == "債券／固定收益型":
+        fv = _compute_linear_ma_midpoint(closes_5y)
+        return _finalize(
+            fv,
+            model_name="債券 ETF 5 年均線回歸中軸",
+            basis_note=f"債券／固定收益型 ETF 採用過去 5 年價格線性回歸中軸 ({fv:.2f})" if fv else "",
+        )
+
+    # 0B. 金融／利率敏感型 (5Y PBR median primary; fallback to dividend yield / PE)
+    if profile == "金融／利率敏感型":
+        if snap["bvps"] is not None and snap["bvps"] > 0 and multiples["pbr"]:
+            med_pbr = float(np.median(multiples["pbr"]))
+            fv = snap["bvps"] * med_pbr
+            return _finalize(
+                fv,
+                model_name="金融股 5 年股價淨值比中位數 (PBR)",
+                basis_note=f"金融業以淨值為核心錨點：最新 BVPS ({snap['bvps']:.2f}) × 過去 5 年 PBR 中位數 ({med_pbr:.2f}x)",
+                multiple_used=med_pbr,
+                metric_used=snap["bvps"],
+            )
+        if ttm_div > 0 and multiples["div_yield"]:
+            mean_dy = float(np.mean(multiples["div_yield"]))
+            if mean_dy > 0.005:
+                fv = ttm_div / mean_dy
+                return _finalize(
+                    fv,
+                    model_name="金融股 5 年平均殖利率（PBR 降級替代）",
+                    basis_note=f"缺少有效 BVPS，降級採用近 1 年現金股利 ({ttm_div:.2f}) ÷ 5 年平均殖利率 ({mean_dy*100:.2f}%)",
+                    multiple_used=mean_dy * 100.0,
+                    metric_used=ttm_div,
+                    is_fallback=True,
+                )
+        if snap["ttm_eps"] is not None and snap["ttm_eps"] > 0 and multiples["pe"]:
+            med_pe = float(np.median(multiples["pe"]))
+            fv = snap["ttm_eps"] * med_pe
+            return _finalize(
+                fv,
+                model_name="金融股 5 年 PE 中位數（PBR 降級替代）",
+                basis_note=f"缺少有效 BVPS / 殖利率，降級採用 TTM EPS ({snap['ttm_eps']:.2f}) × 5 年 PE 中位數 ({med_pe:.2f}x)",
+                multiple_used=med_pe,
+                metric_used=snap["ttm_eps"],
+                is_fallback=True,
+            )
+        fv = _compute_log_trend_midpoint(closes_5y)
+        return _finalize(
+            fv,
+            model_name="5 年對數趨勢線中軸（金融股降級替代）",
+            basis_note="缺少有效 BVPS / PE，降級採用 5 年對數趨勢線中軸",
+            is_fallback=True,
+        )
+
+    # 0C. 高波動成長型 (5Y PE median capped at 50x; fallback to 5Y PSR median when EPS <= 0)
+    if profile == "高波動成長型":
+        if asset_type in ("ETF", "HIGH_DIV_ETF", "BOND_ETF"):
+            fv = _compute_log_trend_midpoint(closes_5y)
+            return _finalize(
+                fv,
+                model_name="ETF 5 年對數趨勢線中軸",
+                basis_note="ETF 採用過去 5 年對數價格線性回歸中軸",
+                is_fallback=True,
+            )
+        if snap["ttm_eps"] is not None and snap["ttm_eps"] > 0 and multiples["pe"]:
+            med_pe = min(50.0, float(np.median(multiples["pe"])))
+            fv = snap["ttm_eps"] * med_pe
+            return _finalize(
+                fv,
+                model_name="高波動成長 5 年 PE 中位數（上限 50x）",
+                basis_note=f"TTM EPS ({snap['ttm_eps']:.2f}) × 過去 5 年 PE 中位數 ({med_pe:.1f}x，上限鎖定 50x 防過熱)",
+                multiple_used=med_pe,
+                metric_used=snap["ttm_eps"],
+            )
+        if snap["ttm_sps"] is not None and snap["ttm_sps"] > 0 and multiples["psr"]:
+            med_psr = float(np.median(multiples["psr"]))
+            fv = snap["ttm_sps"] * med_psr
+            return _finalize(
+                fv,
+                model_name="高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
+                basis_note=f"TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 ({snap['ttm_sps']:.2f}) × 5 年 PSR 中位數 ({med_psr:.2f}x)",
+                multiple_used=med_psr,
+                metric_used=snap["ttm_sps"],
+                is_fallback=True,
+            )
+        fv = _compute_log_trend_midpoint(closes_5y)
+        return _finalize(
+            fv,
+            model_name="5 年對數趨勢線中軸（降級替代）",
+            basis_note="缺少有效 EPS 與 SPS 財報，降級採用 5 年對數趨勢線中軸",
+            is_fallback=True,
         )
 
     # 0. 高股息型 (現金殖利率估值法)
