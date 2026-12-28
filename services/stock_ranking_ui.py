@@ -19,6 +19,8 @@ from engines.valuation_engine import (
     TickerFundamentalsBundle,
     evaluate_ticker_ranking_row,
     fetch_ticker_fundamentals_bundle,
+    load_full_ranking_universe,
+    load_ranking_snapshot,
     sort_ranking_rows,
 )
 from models.schemas import MarketType
@@ -499,15 +501,22 @@ def render_stock_ranking_tab() -> None:
                     _set_selected_ticker(direct_mkt, sym_clean)
                     st.rerun()
 
-    # Load or reuse session rows
+    # Load precomputed full ~210-ticker snapshot (<0.1s) or fall back to starter live load
     if "ranking_rows_cache" not in st.session_state:
-        prog_holder = st.empty()
-        st.session_state["ranking_rows_cache"] = _load_universe_rows(
-            DEFAULT_RANKING_UNIVERSE,
-            progress_placeholder=prog_holder,
-        )
+        snap_rows, snap_gen_at = load_ranking_snapshot()
+        if snap_rows:
+            st.session_state["ranking_rows_cache"] = snap_rows
+            st.session_state["ranking_snapshot_generated_at"] = snap_gen_at
+        else:
+            prog_holder = st.empty()
+            st.session_state["ranking_rows_cache"] = _load_universe_rows(
+                DEFAULT_RANKING_UNIVERSE,
+                progress_placeholder=prog_holder,
+            )
+            st.session_state["ranking_snapshot_generated_at"] = "即時載入"
 
     all_rows: List[StockRankingRow] = st.session_state["ranking_rows_cache"]
+    snap_ts = st.session_state.get("ranking_snapshot_generated_at", "")
 
     # Apply filters (Market -> Profile -> Search)
     filtered = all_rows
@@ -537,7 +546,11 @@ def render_stock_ranking_tab() -> None:
         sort_dir = "desc"
     sorted_rows = sort_ranking_rows(filtered, sort_field or None, direction=sort_dir)
 
-    st.caption(f"目前顯示 **{len(sorted_rows)}** / {len(all_rows)} 檔標的｜💡 **直接點擊表格任一列**，或使用下方快速選單進入深度分析與 5 年估值回測頁。")
+    ts_badge = f"｜數據快照更新：{snap_ts} (UTC+8)" if snap_ts else ""
+    st.caption(
+        f"目前顯示 **{len(sorted_rows)}** / {len(all_rows)} 檔標的（含美股前 100 大＋台股前 100 大＋核心 ETF）{ts_badge}"
+        "｜💡 **直接點擊表格任一列**，或使用下方快速選單進入深度分析與 5 年估值回測頁。"
+    )
 
     if not sorted_rows:
         st.warning("目前篩選條件下無符合標的。若您想查詢清單外的任意台美股，請點擊右上方「🚀 深度分析搜尋代號」。")

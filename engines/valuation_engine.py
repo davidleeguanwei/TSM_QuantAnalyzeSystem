@@ -16,7 +16,8 @@ import json
 import logging
 import math
 import time
-from datetime import date, datetime, timedelta
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple
 
@@ -1603,3 +1604,129 @@ def sort_ranking_rows(
     reverse = direction == "desc"
     valid_items.sort(key=lambda item: item[0], reverse=reverse)
     return [item[1] for item in valid_items] + null_items
+
+
+# ---------------------------------------------------------------------------
+# Full Top-100 US + Top-100 TW + Core ETFs Universe & Snapshot Builder
+# ---------------------------------------------------------------------------
+
+CORE_ETF_UNIVERSE: List[Tuple[str, MarketType]] = [
+    ("SPY", "US"),
+    ("QQQ", "US"),
+    ("SCHD", "US"),
+    ("TLT", "US"),
+    ("SGOV", "US"),
+    ("0050.TW", "TW"),
+    ("0056.TW", "TW"),
+    ("00878.TW", "TW"),
+    ("00919.TW", "TW"),
+    ("00864B.TWO", "TW"),
+]
+
+RANKING_SNAPSHOT_PATH: Path = settings.REPORTS_DIR / "stock_ranking_latest.json"
+
+
+def load_full_ranking_universe() -> List[Tuple[str, MarketType]]:
+    """Load US Top-100 + TW Top-100 + Core ETFs (~210 tickers) deduplicated in order."""
+    from config import BASE_DIR
+
+    universe: List[Tuple[str, MarketType]] = []
+    seen: set[Tuple[str, str]] = set()
+
+    def _add(sym: str, mkt: MarketType) -> None:
+        s = sym.strip().upper()
+        if not s or s.startswith("#"):
+            return
+        if mkt == "TW" and not (s.endswith(".TW") or s.endswith(".TWO")):
+            s = f"{s}.TW"
+        key = (mkt, s)
+        if key not in seen:
+            seen.add(key)
+            universe.append((s, mkt))
+
+    for sym, mkt in CORE_ETF_UNIVERSE:
+        _add(sym, mkt)
+
+    us_path = BASE_DIR / "configs" / "us_top100_watchlist.txt"
+    if us_path.exists():
+        for line in us_path.read_text(encoding="utf-8").splitlines():
+            _add(line, "US")
+
+    tw_path = BASE_DIR / "configs" / "tw_top100_watchlist.txt"
+    if tw_path.exists():
+        for line in tw_path.read_text(encoding="utf-8").splitlines():
+            _add(line, "TW")
+
+    return universe
+
+
+def build_ranking_snapshot(
+    universe: Optional[Sequence[Tuple[str, MarketType]]] = None,
+    max_workers: int = 8,
+    output_path: Path = RANKING_SNAPSHOT_PATH,
+    use_cache: bool = True,
+) -> Dict[str, Any]:
+    """Concurrently fetch real data & evaluate all ~210 tickers, saving lightweight JSON snapshot."""
+    target = list(universe) if universe is not None else load_full_ranking_universe()
+    results_map: Dict[Tuple[str, MarketType], StockRankingRow] = {}
+    failed: List[str] = []
+
+    def _worker(item: Tuple[str, MarketType]) -> Tuple[Tuple[str, MarketType], Optional[StockRankingRow]]:
+        sym, mkt = item
+        try:
+            bundle = fetch_ticker_fundamentals_bundle(sym, mkt, use_cache=use_cache)
+            if bundle is None:
+                return item, None
+            row = evaluate_ticker_ranking_row(bundle)
+            return item, row
+        except Exception as exc:
+            logger.warning("Ranking snapshot skipped %s (%s): %s", sym, mkt, exc)
+            return item, None
+
+    with ThreadPoolExecutor(max_workers=max(1, max_workers)) as pool:
+        futures = [pool.submit(_worker, item) for item in target]
+        done_count = 0
+        for fut in as_completed(futures):
+            item, row = fut.result()
+            done_count += 1
+            if row is not None:
+                results_map[item] = row
+            else:
+                failed.append(f"{item[1]}:{item[0]}")
+            if done_count % 25 == 0 or done_count == len(target):
+                print(f"[Ranking Snapshot] Progress: {done_count}/{len(target)} (ok={len(results_map)}, failed={len(failed)})", flush=True)
+
+    ordered_rows = [results_map[item].model_dump(mode="json") for item in target if item in results_map]
+    taipei_tz = timezone(timedelta(hours=8))
+    payload = {
+        "generated_at": datetime.now(taipei_tz).strftime("%Y-%m-%d %H:%M:%S"),
+        "total_requested": len(target),
+        "total_loaded": len(ordered_rows),
+        "failed_tickers": failed,
+        "rows": ordered_rows,
+    }
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    return payload
+
+
+def load_ranking_snapshot(snapshot_path: Path = RANKING_SNAPSHOT_PATH) -> Tuple[List[StockRankingRow], str]:
+    """Load precomputed real-data ranking snapshot (< 0.1s) and return (rows, generated_at)."""
+    if not snapshot_path.exists():
+        return [], ""
+    try:
+        raw = json.loads(snapshot_path.read_text(encoding="utf-8"))
+        gen_at = str(raw.get("generated_at", "")).strip()
+        rows = [StockRankingRow.model_validate(r) for r in raw.get("rows", [])]
+        return rows, gen_at
+    except Exception as exc:
+        logger.warning("Failed to load ranking snapshot %s: %s", snapshot_path, exc)
+        return [], ""
+
+
+if __name__ == "__main__":
+    summary = build_ranking_snapshot(max_workers=8, use_cache=True)
+    print(
+        f"Snapshot saved to {RANKING_SNAPSHOT_PATH}: "
+        f"{summary['total_loaded']}/{summary['total_requested']} tickers at {summary['generated_at']}"
+    )
