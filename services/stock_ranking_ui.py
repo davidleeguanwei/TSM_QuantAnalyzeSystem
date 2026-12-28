@@ -154,28 +154,45 @@ def _is_mostly_chinese(text: str) -> bool:
     return cjk_count >= max(8, int(len(text) * 0.2))
 
 
-@st.cache_data(ttl=86400, show_spinner=False)
+def _resolve_gemini_api_key() -> Optional[str]:
+    key = settings.GEMINI_API_KEY or os.environ.get("GEMINI_API_KEY")
+    if key:
+        return str(key).strip()
+    try:
+        sec_key = st.secrets.get("GEMINI_API_KEY")
+        if sec_key:
+            return str(sec_key).strip()
+    except Exception:
+        pass
+    return None
+
+
 def _translate_business_summary_zh(symbol: str, summary_en: str) -> Tuple[Optional[str], Optional[str]]:
-    """Translate an English company/ETF business summary to Traditional Chinese via Gemini (disk-cached)."""
+    """Translate an English company/ETF business summary to Traditional Chinese via Gemini (disk + session cached)."""
     cleaned = (summary_en or "").strip()
     if not cleaned or _is_mostly_chinese(cleaned):
         return None, None
 
-    cache_key = f"{symbol.upper()}::{hash(cleaned)}"
+    cache_key = f"{symbol.upper()}::{len(cleaned)}::{cleaned[:40]}"
+    mem_cache: Dict[str, str] = st.session_state.setdefault("_summary_zh_mem_cache", {})
+    if cache_key in mem_cache:
+        return mem_cache[cache_key], None
+
     disk_cache: Dict[str, str] = {}
     if _SUMMARY_ZH_CACHE_PATH.exists():
         try:
             disk_cache = json.loads(_SUMMARY_ZH_CACHE_PATH.read_text(encoding="utf-8"))
             if isinstance(disk_cache, dict) and cache_key in disk_cache:
-                return str(disk_cache[cache_key]), None
+                mem_cache[cache_key] = str(disk_cache[cache_key])
+                return mem_cache[cache_key], None
         except Exception:
             disk_cache = {}
 
-    api_key = settings.GEMINI_API_KEY or os.environ.get("GEMINI_API_KEY")
+    api_key = _resolve_gemini_api_key()
     if not api_key:
         return None, "未設定 `GEMINI_API_KEY`，無法呼叫 Gemini 進行翻譯。"
 
-    os.environ.setdefault("GEMINI_API_KEY", api_key)
+    os.environ["GEMINI_API_KEY"] = api_key
     os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 
     try:
@@ -183,10 +200,15 @@ def _translate_business_summary_zh(symbol: str, summary_en: str) -> Tuple[Option
 
         prompt = (
             "請將以下美股公司／ETF 業務簡介精準翻譯成自然流暢的「繁體中文（台灣財經用語）」，"
-            "保留專有名詞與產品名稱（可於括號保留英文），不要添加額外評論或前綴：\n\n"
+            "保留專有名詞與產品名稱（可於括號保留英文），直接輸出翻譯結果，不要添加額外評論或前綴：\n\n"
             f"{cleaned}"
         )
-        candidate_models = [settings.DEFAULT_LLM_MODEL, "gemini/gemini-2.5-flash", "gemini/gemini-2.0-flash"]
+        candidate_models = [
+            "gemini/gemini-3.5-flash-lite",
+            settings.DEFAULT_LLM_MODEL,
+            "gemini/gemini-2.5-flash-lite",
+            "gemini/gemini-2.5-flash",
+        ]
         seen_m: set[str] = set()
         last_err = ""
         for model_name in candidate_models:
@@ -196,13 +218,15 @@ def _translate_business_summary_zh(symbol: str, summary_en: str) -> Tuple[Option
             try:
                 resp = litellm.completion(
                     model=model_name,
+                    api_key=api_key,
                     messages=[{"role": "user", "content": prompt}],
                     temperature=0.1,
-                    max_tokens=700,
-                    timeout=25,
+                    max_tokens=1500,
+                    timeout=30,
                 )
                 content = str(resp.choices[0].message.content or "").strip()
                 if content:
+                    mem_cache[cache_key] = content
                     disk_cache[cache_key] = content
                     try:
                         _SUMMARY_ZH_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -214,9 +238,9 @@ def _translate_business_summary_zh(symbol: str, summary_en: str) -> Tuple[Option
                         pass
                     return content, None
             except Exception as exc:
-                last_err = str(exc)
+                last_err = f"{model_name}: {exc}"
                 continue
-        return None, f"Gemini 翻譯暫時無法回應：{last_err[:120]}"
+        return None, f"Gemini 翻譯暫時無法回應：{last_err[:160]}"
     except Exception as exc:
         return None, f"翻譯模組載入失敗：{exc}"
 
