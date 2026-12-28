@@ -940,6 +940,7 @@ def _compute_historical_multiples_pit(
     bars_up_to_t: Sequence[DailyBar],
     records: Sequence[QuarterlyFinancialRecord],
     as_of_date: str,
+    current_bvps: Optional[float] = None,
 ) -> Dict[str, List[float]]:
     """Compute rolling historical PE, PBR, PSR (5Y) and de-biased dividend yield (3Y) strictly <= as_of_date."""
     window = bars_up_to_t[-min(len(bars_up_to_t), 5 * TRADING_DAYS_PER_YEAR) :]
@@ -992,9 +993,17 @@ def _compute_historical_multiples_pit(
                 if 2.0 <= pe <= 150.0:
                     pe_list.append(pe)
             if snap["bvps"] is not None and snap["bvps"] > 0:
-                pbr = bar.close / snap["bvps"]
-                if 0.2 <= pbr <= 40.0:
-                    pbr_list.append(pbr)
+                # Guard M&A / recapitalization structural BVPS regime shifts (e.g. AMD+Xilinx 5.8x BVPS jump):
+                # only compare PBR across quarters in the same book-value regime (within 0.45x..2.2x of current BVPS).
+                bvps_comparable = True
+                if current_bvps is not None and current_bvps > 0:
+                    ratio_bv = current_bvps / snap["bvps"]
+                    if ratio_bv > 2.2 or ratio_bv < 0.45:
+                        bvps_comparable = False
+                if bvps_comparable:
+                    pbr = bar.close / snap["bvps"]
+                    if 0.2 <= pbr <= 40.0:
+                        pbr_list.append(pbr)
             if snap["ttm_sps"] is not None and snap["ttm_sps"] > 0:
                 psr = bar.close / snap["ttm_sps"]
                 if 0.1 <= psr <= 60.0:
@@ -1043,7 +1052,16 @@ def compute_dynamic_fair_value(
         "rev_yoy_pct": None,
         "bvps": None,
     }
-    multiples = _compute_historical_multiples_pit(bars_up_to_t, records, as_of_date)
+    multiples = _compute_historical_multiples_pit(
+        bars_up_to_t, records, as_of_date, current_bvps=snap["bvps"]
+    )
+    # Depressed near-zero EPS guard: if implied P/E > 120x (e.g. INTC $0.01, GE $0.03),
+    # treat PE as distorted and fall back seamlessly to PSR / Trendline instead of collapsing FV.
+    eps_usable = (
+        snap["ttm_eps"] is not None
+        and snap["ttm_eps"] > 0
+        and (current_price / snap["ttm_eps"]) <= 120.0
+    )
 
     # Smooth calendar-based trailing 1Y cash dividend strictly <= as_of_date (immune to ex-date shifts)
     ttm_div = _compute_smooth_ttm_dividend(bars_up_to_t)
@@ -1142,7 +1160,7 @@ def compute_dynamic_fair_value(
                 basis_note="ETF 採用過去 3 年對數價格線性回歸中軸",
                 is_fallback=True,
             )
-        if snap["ttm_eps"] is not None and snap["ttm_eps"] > 0 and multiples["pe"]:
+        if eps_usable and multiples["pe"]:
             med_pe = min(50.0, float(np.median(multiples["pe"])))
             pe_fv = snap["ttm_eps"] * med_pe
             fv = (0.5 * pe_fv + 0.5 * trend_3y) if trend_3y is not None else pe_fv
@@ -1214,7 +1232,7 @@ def compute_dynamic_fair_value(
                 model_name="ETF 5 年對數趨勢線中軸",
                 basis_note=f"ETF 採用過去 5 年對數價格線性回歸中軸 exp(a + b·t) = {fv:.2f}" if fv else "",
             )
-        if snap["ttm_eps"] is not None and snap["ttm_eps"] > 0 and multiples["pe"]:
+        if eps_usable and multiples["pe"]:
             med_pe = float(np.median(multiples["pe"]))
             pe_fv = snap["ttm_eps"] * med_pe
             fv = (0.5 * pe_fv + 0.5 * trend_3y) if trend_3y is not None else pe_fv
@@ -1266,7 +1284,7 @@ def compute_dynamic_fair_value(
         pe_fv: Optional[float] = None
         pe_note_part = ""
         med_pe_used: Optional[float] = None
-        if snap["ttm_eps"] is not None and snap["ttm_eps"] > 0 and multiples["pe"]:
+        if eps_usable and multiples["pe"]:
             med_pe_used = min(60.0, float(np.median(multiples["pe"])))
             pe_fv = snap["ttm_eps"] * med_pe_used
             pe_note_part = f"TTM EPS ({snap['ttm_eps']:.2f}) × 5 年 PE 中位數 ({med_pe_used:.1f}x) = {pe_fv:.2f}"
@@ -1396,34 +1414,41 @@ def compute_dynamic_fair_value(
             is_fallback=True,
         )
 
-    # 5. 景氣循環型 (NEVER uses PE!)
+    # 5. 景氣循環型 (NEVER uses PE! Dual-Anchor 50% comparable-regime 5Y PBR capped 15x + 50% 3Y Log-Trendline)
     if profile == "景氣循環型":
-        if snap["bvps"] is not None and snap["bvps"] > 0 and multiples["pbr"]:
-            med_pbr = float(np.median(multiples["pbr"]))
-            fv = snap["bvps"] * med_pbr
+        if snap["bvps"] is not None and snap["bvps"] > 0 and len(multiples["pbr"]) >= 4:
+            med_pbr = min(15.0, float(np.median(multiples["pbr"])))
+            pbr_fv = snap["bvps"] * med_pbr
+            fv = (0.5 * pbr_fv + 0.5 * trend_3y) if trend_3y is not None else pbr_fv
             return _finalize(
                 fv,
-                model_name="5 年股價淨值比中位數 (PBR，禁用 PE)",
-                basis_note=f"最新每股淨值 BVPS ({snap['bvps']:.2f}) × 過去 5 年 PBR 中位數 ({med_pbr:.2f}x)",
+                model_name="景氣循環雙錨估值（50% 5 年 PBR ＋ 50% 3 年趨勢線，禁用 PE）",
+                basis_note=(
+                    f"50% 淨值錨 [最新 BVPS ({snap['bvps']:.2f}) × 可比區間 5 年 PBR ({med_pbr:.2f}x) = {pbr_fv:.2f}] "
+                    f"＋ 50% 3 年對數趨勢線 ({trend_3y:.2f})"
+                    if trend_3y is not None
+                    else f"最新每股淨值 BVPS ({snap['bvps']:.2f}) × 過去 5 年 PBR 中位數 ({med_pbr:.2f}x)"
+                ),
                 multiple_used=med_pbr,
                 metric_used=snap["bvps"],
             )
         if snap["ttm_sps"] is not None and snap["ttm_sps"] > 0 and multiples["psr"]:
             med_psr = float(np.median(multiples["psr"]))
-            fv = snap["ttm_sps"] * med_psr
+            psr_fv = snap["ttm_sps"] * med_psr
+            fv = (0.5 * psr_fv + 0.5 * trend_3y) if trend_3y is not None else psr_fv
             return _finalize(
                 fv,
-                model_name="5 年股價營收比中位數（PBR 降級，禁用 PE）",
-                basis_note=f"缺少有效淨值 BVPS，降級採用 TTM SPS ({snap['ttm_sps']:.2f}) × 5 年 PSR 中位數 ({med_psr:.2f}x)",
+                model_name="5 年 PSR ＋ 趨勢線（PBR 降級，禁用 PE）",
+                basis_note=f"缺少可比區間 PBR，降級採用 TTM SPS ({snap['ttm_sps']:.2f}) × 5 年 PSR ({med_psr:.2f}x) 與 3 年趨勢線折衷",
                 multiple_used=med_psr,
                 metric_used=snap["ttm_sps"],
                 is_fallback=True,
             )
-        fv = _compute_log_trend_midpoint(closes_5y)
+        fv = trend_3y or trend_5y
         return _finalize(
             fv,
-            model_name="5 年對數趨勢線中軸（循環股降級，禁用 PE）",
-            basis_note="缺少有效 BVPS / SPS，降級採用 5 年對數趨勢線中軸",
+            model_name="3 年對數趨勢線中軸（循環股降級，禁用 PE）",
+            basis_note="缺少有效 BVPS / SPS，降級採用 3 年對數趨勢線中軸",
             is_fallback=True,
         )
 
@@ -1522,7 +1547,13 @@ def _build_sec_quarterly_records(
         return []
 
     today = date.today()
-    eps_series = extract_sec_quarterly_series(facts, DILUTED_EPS_XBRL_TAGS, today, ("USD/shares",))
+    eps_series = extract_sec_quarterly_series(
+        facts,
+        DILUTED_EPS_XBRL_TAGS,
+        today,
+        ("USD/shares",),
+        split_events=split_events,
+    )
     rev_series = extract_sec_quarterly_series(facts, REVENUE_XBRL_TAGS, today, ("USD",))
     eq_map = _extract_sec_instant_series(facts, EQUITY_XBRL_TAGS, ("USD",))
     sh_map = _extract_sec_instant_series(facts, SHARES_XBRL_TAGS, ("shares",))
@@ -1573,13 +1604,7 @@ def _build_sec_quarterly_records(
         else:
             filing_dt = raw_filed
 
-        eps_val: Optional[float] = None
-        if eps_pair is not None:
-            eps_sf = _split_factor_for_filed(eps_pair[1])
-            eps_val = eps_pair[0] / eps_sf
-            # Guard cross-split YTD subtraction artifact (e.g. post-split FY minus pre-split 9M)
-            if eps_val < 0 and any(abs((date.fromisoformat(sd) - d).days) <= 450 for sd, _ in split_events):
-                eps_val = None
+        eps_val: Optional[float] = eps_pair[0] if eps_pair is not None else None
 
         rev_val = rev_pair[0] if rev_pair else None
         eq_val = eq_pair[0] if eq_pair else None

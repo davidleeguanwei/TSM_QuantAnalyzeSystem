@@ -205,18 +205,31 @@ def extract_sec_quarterly_series(
     tag_priority: Sequence[str],
     t0_date: date,
     preferred_units: Sequence[str] = ("USD",),
+    split_events: Sequence[Tuple[str, float]] = (),
 ) -> List[Tuple[date, float, date]]:
     """Extract standalone quarterly (period_end, value, filed_date) tuples strictly with filed_date <= t0_date.
 
     Handles:
       - Multi-tag XBRL priority fallback across industries and historical taxonomy transitions.
       - Strict zero-lookahead invariant: every raw and derived fact satisfies `filed_date <= t0_date`.
+      - Per-fact split / reverse-split normalization BEFORE YTD-to-standalone subtraction when
+        `split_events` is provided for per-share metrics (`USD/shares`).
       - Standalone quarters (75..105 days) AND YTD-to-standalone decomposition (Q2=6M-3M, Q3=9M-6M, Q4=FY-9M).
     Returns list sorted descending by period_end (most recent quarter first).
     """
     us_gaap = (company_facts or {}).get("facts", {}).get("us-gaap", {})
     if not isinstance(us_gaap, dict) or not us_gaap:
         return []
+
+    is_per_share = bool(split_events) and any("shares" in u.lower() for u in preferred_units)
+
+    def _split_factor_for_filed(f_dt: date) -> float:
+        factor = 1.0
+        f_iso = f_dt.isoformat()
+        for sp_date, sp_ratio in split_events:
+            if f_iso < sp_date and sp_ratio > 0:
+                factor *= sp_ratio
+        return factor
 
     # Map quarter_end -> (val, filed_date) merged across tags in priority order
     resolved_quarters: Dict[date, Tuple[float, date]] = {}
@@ -267,6 +280,8 @@ def extract_sec_quarterly_series(
                 continue
             if not np.isfinite(val):
                 continue
+            if is_per_share:
+                val = val / _split_factor_for_filed(filed_dt)
 
             key = (start_dt, end_dt)
             prev = period_facts.get(key)
