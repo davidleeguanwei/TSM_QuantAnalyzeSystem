@@ -2137,12 +2137,26 @@ def main() -> None:
             src_name = Path(path).name if path is not None else Path(q_path).name  # type: ignore[arg-type]
             st.session_state["report_source"] = f"手機通知自動載入：{src_name}"
 
-    # Direct deep-link route: ?view=ticker&market=US&symbol=NVDA opens the Ticker Deep Dive directly
+    # Direct deep-link routes:
+    # - ?view=ticker&market=US&symbol=NVDA -> same-tab Ticker Deep Dive page
+    # - ?view=ranking -> same-tab return directly to the Stock Ranking Leaderboard
     qp_view = str(st.query_params.get("view", "")).strip().lower()
     qp_mkt_direct = str(st.query_params.get("market", "")).strip().upper()
     qp_sym_direct = str(st.query_params.get("symbol", "")).strip().upper()
     if qp_view == "ticker" and qp_mkt_direct in ("US", "TW") and qp_sym_direct:
         render_ticker_deep_dive_page(qp_mkt_direct, qp_sym_direct)  # type: ignore[arg-type]
+        st.divider()
+        st.caption(
+            "*免責聲明：本系統產出之統計檢定與估值報告僅供量化研究與資訊整理參考，"
+            "不構成任何形式之投資買賣建議。*"
+        )
+        return
+    if qp_view == "ranking":
+        if st.button("🏠 返回完整 6 大分頁總覽", key="ranking_back_to_all_tabs_btn"):
+            if "view" in st.query_params:
+                del st.query_params["view"]
+            st.rerun()
+        render_stock_ranking_tab()
         st.divider()
         st.caption(
             "*免責聲明：本系統產出之統計檢定與估值報告僅供量化研究與資訊整理參考，"

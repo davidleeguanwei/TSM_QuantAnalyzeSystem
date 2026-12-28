@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import math
 from typing import Dict, List, Literal, Optional, Sequence, Tuple
 
@@ -147,7 +148,8 @@ def _set_selected_ticker(market: MarketType, symbol: str) -> None:
 def _clear_selected_ticker() -> None:
     st.session_state.pop("ranking_selected_ticker", None)
     try:
-        for k in ("view", "market", "symbol"):
+        st.query_params["view"] = "ranking"
+        for k in ("market", "symbol"):
             if k in st.query_params:
                 del st.query_params[k]
     except Exception:
@@ -576,67 +578,97 @@ def render_stock_ranking_tab() -> None:
         st.warning("目前篩選條件下無符合標的。若您想查詢清單外的任意台美股，請點擊右上方「🚀 深度分析搜尋代號」。")
         return
 
-    # --- 2.2 排行榜資料表 (15 Columns per SPEC 2.2, true numeric types for native header sorting) ---
-    def _num_pct(val: Optional[float]) -> Optional[float]:
-        return round(val * 100.0, 2) if (val is not None and math.isfinite(val)) else None
+    # --- 2.2 排行榜資料表 (15 Columns, native same-tab <a target="_self"> hyperlinks, sticky header & first col) ---
+    def _color_pct_html(val: Optional[float], signed: bool = True) -> str:
+        if val is None or not math.isfinite(val):
+            return '<span style="color:#94a3b8;">—</span>'
+        txt = f"{val * 100:+.2f}%" if signed else f"{val * 100:.2f}%"
+        if not signed:
+            return txt
+        color = "#059669" if val > 0 else ("#dc2626" if val < 0 else "#334155")
+        return f'<span style="color:{color};font-weight:600;">{txt}</span>'
 
-    def _num_val(val: Optional[float]) -> Optional[float]:
-        return round(val, 2) if (val is not None and math.isfinite(val)) else None
+    def _num_html(val: Optional[float]) -> str:
+        if val is None or not math.isfinite(val):
+            return '<span style="color:#94a3b8;">—</span>'
+        return f"{val:.2f}"
 
-    table_records = []
+    rows_html_parts: List[str] = []
     for r in sorted_rows:
-        safe_label = f"{r.symbol}｜{r.name}".replace(" ", "\u00A0").replace("#", "")
-        ticker_link = f"?view=ticker&market={r.market}&symbol={r.symbol}#{safe_label}"
-        table_records.append(
-            {
-                "代號/名稱": ticker_link,
-                "市場": r.market,
-                "產業類別": r.sector,
-                "成長定位": r.growth_profile_display,
-                "成立時間": r.inception_display,
-                "歷年 CAGR": _num_pct(r.cagr_all),
-                "近一年報酬率": _num_pct(r.return_1y),
-                "歷年 MDD": _num_pct(r.mdd_all),
-                "近一年 MDD": _num_pct(r.mdd_1y),
-                "近一年波動率": _num_pct(r.volatility_1y),
-                "近一年夏普值": _num_val(r.sharpe_1y),
-                "近一年索提諾比率": _num_val(r.sortino_1y),
-                "歷年趨勢訊噪比": _num_val(r.t_obs_all),
-                "歷年趨勢 R²": _num_val(r.trend_r2_all),
-                "近一年趨勢訊噪比": _num_val(r.t_obs_1y),
-                "近一年趨勢 R²": _num_val(r.trend_r2_1y),
-            }
+        sym_esc = html.escape(r.symbol)
+        name_esc = html.escape(r.name)
+        sec_esc = html.escape(r.sector)
+        prof_esc = html.escape(r.growth_profile_display)
+        inc_esc = html.escape(r.inception_display)
+        href = f"?view=ticker&market={html.escape(r.market)}&symbol={sym_esc}"
+        mkt_bg = "#1e293b" if r.market == "US" else "#0f766e"
+        prof_bg = PROFILE_BADGE_COLORS.get(r.growth_profile, "#475569")
+
+        rows_html_parts.append(
+            "<tr>"
+            f'<td class="rk-sticky-col"><a class="rk-link" href="{href}" target="_self">{sym_esc}｜{name_esc}</a></td>'
+            f'<td class="rk-c"><span class="rk-mkt" style="background:{mkt_bg};">{html.escape(r.market)}</span></td>'
+            f'<td>{sec_esc}</td>'
+            f'<td><span class="rk-prof" style="background:{prof_bg};">{prof_esc}</span></td>'
+            f'<td class="rk-nowrap">{inc_esc}</td>'
+            f'<td class="rk-r">{_color_pct_html(r.cagr_all, signed=True)}</td>'
+            f'<td class="rk-r">{_color_pct_html(r.return_1y, signed=True)}</td>'
+            f'<td class="rk-r">{_color_pct_html(r.mdd_all, signed=True)}</td>'
+            f'<td class="rk-r">{_color_pct_html(r.mdd_1y, signed=True)}</td>'
+            f'<td class="rk-r">{_color_pct_html(r.volatility_1y, signed=False)}</td>'
+            f'<td class="rk-r">{_num_html(r.sharpe_1y)}</td>'
+            f'<td class="rk-r">{_num_html(r.sortino_1y)}</td>'
+            f'<td class="rk-r">{_num_html(r.t_obs_all)}</td>'
+            f'<td class="rk-r">{_num_html(r.trend_r2_all)}</td>'
+            f'<td class="rk-r">{_num_html(r.t_obs_1y)}</td>'
+            f'<td class="rk-r">{_num_html(r.trend_r2_1y)}</td>'
+            "</tr>"
         )
 
-    df_display = pd.DataFrame(table_records)
-    col_cfg = {
-        "代號/名稱": st.column_config.LinkColumn(
-            "代號/名稱",
-            display_text=r"#(.+)$",
-            pinned=True,
-            help="點擊超連結直接開啟該標的之深度分析與 5 年合理估值回測頁",
-        ),
-        "市場": st.column_config.TextColumn("市場", width="small"),
-        "歷年 CAGR": st.column_config.NumberColumn("歷年 CAGR", format="%+.2f%%"),
-        "近一年報酬率": st.column_config.NumberColumn("近一年報酬率", format="%+.2f%%"),
-        "歷年 MDD": st.column_config.NumberColumn("歷年 MDD", format="%.2f%%"),
-        "近一年 MDD": st.column_config.NumberColumn("近一年 MDD", format="%.2f%%"),
-        "近一年波動率": st.column_config.NumberColumn("近一年波動率", format="%.2f%%"),
-        "近一年夏普值": st.column_config.NumberColumn("近一年夏普值", format="%.2f"),
-        "近一年索提諾比率": st.column_config.NumberColumn("近一年索提諾比率", format="%.2f"),
-        "歷年趨勢訊噪比": st.column_config.NumberColumn("歷年趨勢訊噪比", format="%.2f"),
-        "歷年趨勢 R²": st.column_config.NumberColumn("歷年趨勢 R²", format="%.2f"),
-        "近一年趨勢訊噪比": st.column_config.NumberColumn("近一年趨勢訊噪比", format="%.2f"),
-        "近一年趨勢 R²": st.column_config.NumberColumn("近一年趨勢 R²", format="%.2f"),
-    }
-    st.dataframe(
-        df_display,
-        column_config=col_cfg,
-        width="stretch",
-        height=540,
-        hide_index=True,
-        key="ranking_leaderboard_table",
+    table_html = (
+        "<style>"
+        ".rk-wrap{max-height:540px;overflow:auto;border:1px solid #e2e8f0;border-radius:10px;background:#ffffff;}"
+        ".rk-tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:13.5px;color:#0f172a;}"
+        ".rk-tbl thead th{position:sticky;top:0;z-index:3;background:#f8fafc;color:#334155;font-weight:700;"
+        "padding:10px 12px;border-bottom:1px solid #cbd5e1;white-space:nowrap;text-align:left;}"
+        ".rk-tbl thead th.rk-sticky-head{left:0;z-index:4;box-shadow:2px 0 4px rgba(15,23,42,0.06);}"
+        ".rk-tbl thead th.rk-r{text-align:right;}"
+        ".rk-tbl thead th.rk-c{text-align:center;}"
+        ".rk-tbl tbody td{padding:9px 12px;border-bottom:1px solid #f1f5f9;white-space:nowrap;vertical-align:middle;}"
+        ".rk-tbl tbody tr:hover td{background:#f8fafc;}"
+        ".rk-tbl tbody td.rk-sticky-col{position:sticky;left:0;z-index:2;background:#ffffff;"
+        "box-shadow:2px 0 4px rgba(15,23,42,0.05);max-width:260px;overflow:hidden;text-overflow:ellipsis;}"
+        ".rk-tbl tbody tr:hover td.rk-sticky-col{background:#f8fafc;}"
+        ".rk-tbl td.rk-r{text-align:right;font-variant-numeric:tabular-nums;}"
+        ".rk-tbl td.rk-c{text-align:center;}"
+        ".rk-link{color:#2563eb !important;text-decoration:none;font-weight:600;}"
+        ".rk-link:hover{text-decoration:underline;color:#1d4ed8 !important;}"
+        ".rk-mkt{color:#fff;padding:2px 7px;border-radius:6px;font-size:11.5px;font-weight:700;}"
+        ".rk-prof{color:#fff;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:600;}"
+        "</style>"
+        '<div class="rk-wrap"><table class="rk-tbl">'
+        "<thead><tr>"
+        '<th class="rk-sticky-head">代號/名稱</th>'
+        '<th class="rk-c">市場</th>'
+        "<th>產業類別</th>"
+        "<th>成長定位</th>"
+        "<th>成立時間</th>"
+        '<th class="rk-r">歷年 CAGR</th>'
+        '<th class="rk-r">近一年報酬率</th>'
+        '<th class="rk-r">歷年 MDD</th>'
+        '<th class="rk-r">近一年 MDD</th>'
+        '<th class="rk-r">近一年波動率</th>'
+        '<th class="rk-r">近一年夏普值</th>'
+        '<th class="rk-r">近一年索提諾比率</th>'
+        '<th class="rk-r">歷年趨勢訊噪比</th>'
+        '<th class="rk-r">歷年趨勢 R²</th>'
+        '<th class="rk-r">近一年趨勢訊噪比</th>'
+        '<th class="rk-r">近一年趨勢 R²</th>'
+        "</tr></thead>"
+        f"<tbody>{''.join(rows_html_parts)}</tbody>"
+        "</table></div>"
     )
+    st.markdown(table_html, unsafe_allow_html=True)
 
     # Quick-jump dropdown fallback (great for mobile tap)
     q_c1, q_c2 = st.columns([3.0, 1.2], vertical_alignment="bottom")
