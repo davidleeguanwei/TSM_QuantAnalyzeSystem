@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-29 03:44:46",
+  "generated_at": "2026-12-29 04:36:19",
   "total_requested": 210,
   "total_loaded": 210,
   "failed_tickers": [],
@@ -102,12 +102,12 @@
       "is_high_dividend": true,
       "profile_reason": "美股持續高配息且配息佔總報酬比高（近 1 年殖利率 3.03% >= 3.0%、近 3 年均殖利率 3.72% >= 3.0%、配息貢獻比 28% >= 25%，且歷年 t=3.51 > 0.5、R²=0.98 > 0.40）",
       "current_price": 34.91,
-      "fair_value": 27.68,
-      "undervalued_price": 23.53,
-      "overvalued_price": 31.83,
-      "premium_discount_pct": 0.2611994164527496,
-      "valuation_model_name": "高股息 5 年平均殖利率估值法",
-      "valuation_basis_note": "近 1 年現金股利 (1.06) ÷ 過去 5 年平均殖利率 (3.82%)"
+      "fair_value": 31.11,
+      "undervalued_price": 26.44,
+      "overvalued_price": 35.78,
+      "premium_discount_pct": 0.12214721463876921,
+      "valuation_model_name": "高股息雙錨估值（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 殖利率法 [平滑年股利 (1.06) ÷ 還原修正 3 年均殖利率 (3.64%) = 29.08] ＋ 50% 3 年對數趨勢線 (33.15)"
     },
     {
       "symbol": "TLT",
@@ -137,12 +137,12 @@
       "is_high_dividend": false,
       "profile_reason": "債券／固定收益型 ETF（長天期美債 ETF），利率驅動且採 5 年均線回歸估值",
       "current_price": 79.7,
-      "fair_value": 76.51,
-      "undervalued_price": 65.03,
-      "overvalued_price": 87.99,
-      "premium_discount_pct": 0.04166773032119986,
-      "valuation_model_name": "債券 ETF 5 年均線回歸中軸",
-      "valuation_basis_note": "債券／固定收益型 ETF 採用過去 5 年價格線性回歸中軸 (76.51)"
+      "fair_value": 81.86,
+      "undervalued_price": 69.58,
+      "overvalued_price": 94.14,
+      "premium_discount_pct": -0.026410969376068905,
+      "valuation_model_name": "債券 ETF 利率適應雙錨估值（1年均線＋2年趨勢線）",
+      "valuation_basis_note": "債券／固定收益型 ETF 採用 50% 1 年移動平均 ＋ 50% 2 年對數趨勢線中軸 (81.86)"
     },
     {
       "symbol": "SGOV",
@@ -172,12 +172,12 @@
       "is_high_dividend": false,
       "profile_reason": "債券／固定收益型 ETF（短天期美債 ETF），利率驅動且採 5 年均線回歸估值",
       "current_price": 100.38,
-      "fair_value": 100.49,
-      "undervalued_price": 85.42,
-      "overvalued_price": 115.56,
-      "premium_discount_pct": -0.001126474901886998,
-      "valuation_model_name": "債券 ETF 5 年均線回歸中軸",
-      "valuation_basis_note": "債券／固定收益型 ETF 採用過去 5 年價格線性回歸中軸 (100.49)"
+      "fair_value": 100.32,
+      "undervalued_price": 85.27,
+      "overvalued_price": 115.37,
+      "premium_discount_pct": 0.0005661935517282668,
+      "valuation_model_name": "債券 ETF 利率適應雙錨估值（1年均線＋2年趨勢線）",
+      "valuation_basis_note": "債券／固定收益型 ETF 採用 50% 1 年移動平均 ＋ 50% 2 年對數趨勢線中軸 (100.32)"
     },
     {
       "symbol": "0050.TW",
@@ -242,12 +242,12 @@
       "is_high_dividend": true,
       "profile_reason": "持續高配息且具填息趨勢（近 1 年殖利率 11.05% >= 5.0%、近 3 年均殖利率 11.08% >= 4.5%，且歷年 t=1.84 > 0.5、R²=0.85 > 0.40）",
       "current_price": 44.66,
-      "fair_value": 43.9,
-      "undervalued_price": 37.31,
-      "overvalued_price": 50.48,
-      "premium_discount_pct": 0.01731206941713226,
-      "valuation_model_name": "高股息 5 年平均殖利率估值法",
-      "valuation_basis_note": "近 1 年現金股利 (4.94) ÷ 過去 5 年平均殖利率 (11.24%)"
+      "fair_value": 48.24,
+      "undervalued_price": 41.0,
+      "overvalued_price": 55.48,
+      "premium_discount_pct": -0.07421227513656492,
+      "valuation_model_name": "高股息雙錨估值（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 殖利率法 [平滑年股利 (4.94) ÷ 還原修正 3 年均殖利率 (9.90%) = 49.86] ＋ 50% 3 年對數趨勢線 (46.61)"
     },
     {
       "symbol": "00878.TW",
@@ -277,12 +277,12 @@
       "is_high_dividend": true,
       "profile_reason": "持續高配息且具填息趨勢（近 1 年殖利率 12.09% >= 5.0%、近 3 年均殖利率 9.92% >= 4.5%，且歷年 t=2.62 > 0.5、R²=0.88 > 0.40）",
       "current_price": 27.62,
-      "fair_value": 35.64,
-      "undervalued_price": 30.29,
-      "overvalued_price": 40.99,
-      "premium_discount_pct": -0.22502803481387768,
-      "valuation_model_name": "高股息 5 年平均殖利率估值法",
-      "valuation_basis_note": "近 1 年現金股利 (3.34) ÷ 過去 5 年平均殖利率 (9.37%)"
+      "fair_value": 34.28,
+      "undervalued_price": 29.14,
+      "overvalued_price": 39.42,
+      "premium_discount_pct": -0.19428235591501175,
+      "valuation_model_name": "高股息雙錨估值（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 殖利率法 [平滑年股利 (3.34) ÷ 還原修正 3 年均殖利率 (8.25%) = 40.50] ＋ 50% 3 年對數趨勢線 (28.06)"
     },
     {
       "symbol": "00919.TW",
@@ -312,12 +312,12 @@
       "is_high_dividend": true,
       "profile_reason": "持續高配息且具填息趨勢（近 1 年殖利率 17.98% >= 5.0%、近 3 年均殖利率 13.99% >= 4.5%，且歷年 t=2.68 > 0.5、R²=0.87 > 0.40）",
       "current_price": 25.97,
-      "fair_value": 36.63,
-      "undervalued_price": 31.14,
-      "overvalued_price": 42.12,
-      "premium_discount_pct": -0.2910183097637322,
-      "valuation_model_name": "高股息 5 年平均殖利率估值法",
-      "valuation_basis_note": "近 1 年現金股利 (4.67) ÷ 過去 5 年平均殖利率 (12.75%)"
+      "fair_value": 33.95,
+      "undervalued_price": 28.86,
+      "overvalued_price": 39.04,
+      "premium_discount_pct": -0.2350515666169517,
+      "valuation_model_name": "高股息雙錨估值（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 殖利率法 [平滑年股利 (4.67) ÷ 還原修正 3 年均殖利率 (11.14%) = 41.90] ＋ 50% 3 年對數趨勢線 (26.00)"
     },
     {
       "symbol": "00864B.TWO",
@@ -347,12 +347,12 @@
       "is_high_dividend": false,
       "profile_reason": "債券／固定收益型 ETF（台股 ETF），利率驅動且採 5 年均線回歸估值",
       "current_price": 47.91,
-      "fair_value": 46.82,
-      "undervalued_price": 39.8,
-      "overvalued_price": 53.84,
-      "premium_discount_pct": 0.023280646036140773,
-      "valuation_model_name": "債券 ETF 5 年均線回歸中軸",
-      "valuation_basis_note": "債券／固定收益型 ETF 採用過去 5 年價格線性回歸中軸 (46.82)"
+      "fair_value": 45.87,
+      "undervalued_price": 38.99,
+      "overvalued_price": 52.75,
+      "premium_discount_pct": 0.04447350877288225,
+      "valuation_model_name": "債券 ETF 利率適應雙錨估值（1年均線＋2年趨勢線）",
+      "valuation_basis_note": "債券／固定收益型 ETF 採用 50% 1 年移動平均 ＋ 50% 2 年對數趨勢線中軸 (45.87)"
     },
     {
       "symbol": "AAPL",
@@ -435,29 +435,29 @@
       "inception_days": 10202,
       "inception_years": 27.9315537303217,
       "inception_display": "1999-01-22 (27.9年)",
-      "cagr_all": 0.3428177074127652,
-      "return_1y": -0.2494238036407601,
-      "mdd_all": -0.8972243550326621,
+      "cagr_all": 0.34317429330271754,
+      "return_1y": -0.24383648427049243,
+      "mdd_all": -0.8972243145311863,
       "mdd_1y": -0.5008755054838393,
-      "volatility_1y": 0.5492287193476457,
-      "sharpe_1y": -0.3440701256637953,
-      "sortino_1y": -0.5514246410695002,
-      "t_obs_all": 2.6908142076212505,
-      "trend_r2_all": 0.8315141124694219,
-      "t_obs_1y": -0.6391993193156696,
-      "trend_r2_1y": -0.019900183859373217,
+      "volatility_1y": 0.5492080800114162,
+      "sharpe_1y": -0.3306072988099562,
+      "sortino_1y": -0.529908615849282,
+      "t_obs_all": 2.69310743713235,
+      "trend_r2_all": 0.8315140381271239,
+      "t_obs_1y": -0.6223504529644736,
+      "trend_r2_1y": -0.019818488401592244,
       "growth_profile": "高波動成長型",
       "growth_profile_display": "高波動成長型",
       "is_hybrid": false,
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=54.9% >= 40%，且歷年 CAGR=+34.3%、t_obs_all=2.69、R²=0.83）",
-      "current_price": 141.01,
-      "fair_value": 396.04,
-      "undervalued_price": 336.63,
-      "overvalued_price": 455.45,
-      "premium_discount_pct": -0.6439493493520423,
-      "valuation_model_name": "高波動成長 5 年 PE 中位數（上限 50x）",
-      "valuation_basis_note": "TTM EPS (9.31) × 過去 5 年 PE 中位數 (42.5x，上限鎖定 50x 防過熱)"
+      "current_price": 142.06,
+      "fair_value": 351.64,
+      "undervalued_price": 298.89,
+      "overvalued_price": 404.39,
+      "premium_discount_pct": -0.596007287115818,
+      "valuation_model_name": "高波動成長雙錨估值（50% 5 年 PE 上限 50x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (9.31) × 5 年 PE (50.0x) = 465.50] ＋ 50% 3 年對數趨勢線 (237.78)"
     },
     {
       "symbol": "AMZN",
@@ -505,29 +505,29 @@
       "inception_days": 8166,
       "inception_years": 22.357289527720738,
       "inception_display": "2004-08-19 (22.4年)",
-      "cagr_all": 0.2373972166273577,
-      "return_1y": -0.07150639392194291,
-      "mdd_all": -0.6529475987065767,
-      "mdd_1y": -0.34653390599663536,
-      "volatility_1y": 0.3486417138897855,
-      "sharpe_1y": -0.16750886054979316,
-      "sortino_1y": -0.23777892741583032,
-      "t_obs_all": 3.405373621897137,
-      "trend_r2_all": 0.9605085342960422,
-      "t_obs_1y": -0.20658637375742675,
-      "trend_r2_1y": -0.04158188429118154,
+      "cagr_all": 0.2373820160217861,
+      "return_1y": -0.07176136474347727,
+      "mdd_all": -0.6529476448073319,
+      "mdd_1y": -0.34653385636585565,
+      "volatility_1y": 0.3486472998913432,
+      "sharpe_1y": -0.16828827393873572,
+      "sortino_1y": -0.23888118392165467,
+      "t_obs_all": 3.405195474849585,
+      "trend_r2_all": 0.9605085397901066,
+      "t_obs_1y": -0.20735429437171488,
+      "trend_r2_1y": -0.04158850090558854,
       "growth_profile": "高爆發成長型",
       "growth_profile_display": "高爆發成長型",
       "is_hybrid": false,
       "is_high_dividend": false,
       "profile_reason": "波動受控且超高速複利（歷年 CAGR=+23.7% >= 20%、t_obs_all=3.41 >= 2.0、R²=0.96 >= 0.65、波動率=34.9% < 40%）",
-      "current_price": 290.84,
-      "fair_value": 389.34,
-      "undervalued_price": 330.94,
-      "overvalued_price": 447.74,
-      "premium_discount_pct": -0.25299225268944714,
+      "current_price": 290.76,
+      "fair_value": 385.76,
+      "undervalued_price": 327.9,
+      "overvalued_price": 443.62,
+      "premium_discount_pct": -0.24626684643726826,
       "valuation_model_name": "高爆發成長雙錨估值（50% 5 年 PE ＋ 50% 對數趨勢線）",
-      "valuation_basis_note": "50% 基本面 [TTM EPS (19.16) × 5 年 PE 中位數 (23.5x) = 451.15] ＋ 50% 5 年對數趨勢線中軸 (327.52)"
+      "valuation_basis_note": "50% 基本面 [TTM EPS (19.16) × 5 年 PE 中位數 (23.2x) = 444.01] ＋ 50% 5 年對數趨勢線中軸 (327.52)"
     },
     {
       "symbol": "META",
@@ -557,12 +557,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=43.5% >= 40%，且歷年 CAGR=+22.4%、t_obs_all=2.00、R²=0.87）",
       "current_price": 727.97,
-      "fair_value": 893.04,
-      "undervalued_price": 759.08,
-      "overvalued_price": 1027.0,
-      "premium_discount_pct": -0.18483497314125064,
-      "valuation_model_name": "高波動成長 5 年 PE 中位數（上限 50x）",
-      "valuation_basis_note": "TTM EPS (29.32) × 過去 5 年 PE 中位數 (30.5x，上限鎖定 50x 防過熱)"
+      "fair_value": 805.92,
+      "undervalued_price": 685.03,
+      "overvalued_price": 926.81,
+      "premium_discount_pct": -0.09671558518719281,
+      "valuation_model_name": "高波動成長雙錨估值（50% 5 年 PE 上限 50x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (29.32) × 5 年 PE (30.5x) = 893.04] ＋ 50% 3 年對數趨勢線 (718.80)"
     },
     {
       "symbol": "BRK-B",
@@ -592,12 +592,12 @@
       "is_high_dividend": false,
       "profile_reason": "金融／銀行／金控產業（金融），資產負債表驅動且受利率週期影響，採 5 年 PBR 估值",
       "current_price": 589.88,
-      "fair_value": 572.71,
-      "undervalued_price": 486.8,
-      "overvalued_price": 658.62,
-      "premium_discount_pct": 0.029985499826209905,
-      "valuation_model_name": "5 年對數趨勢線中軸（金融股降級替代）",
-      "valuation_basis_note": "缺少有效 BVPS / PE，降級採用 5 年對數趨勢線中軸"
+      "fair_value": 546.45,
+      "undervalued_price": 464.48,
+      "overvalued_price": 628.42,
+      "premium_discount_pct": 0.07948210377064457,
+      "valuation_model_name": "3 年對數趨勢線中軸（金融股降級替代）",
+      "valuation_basis_note": "缺少有效歷史 BVPS，降級採用 3 年對數趨勢線中軸"
     },
     {
       "symbol": "AVGO",
@@ -627,12 +627,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=49.6% >= 40%，且歷年 CAGR=+40.1%、t_obs_all=4.07、R²=0.98）",
       "current_price": 401.11,
-      "fair_value": 465.5,
-      "undervalued_price": 395.68,
-      "overvalued_price": 535.32,
-      "premium_discount_pct": -0.1383244138527121,
-      "valuation_model_name": "高波動成長 5 年 PE 中位數（上限 50x）",
-      "valuation_basis_note": "TTM EPS (9.31) × 過去 5 年 PE 中位數 (50.0x，上限鎖定 50x 防過熱)"
+      "fair_value": 467.72,
+      "undervalued_price": 397.56,
+      "overvalued_price": 537.88,
+      "premium_discount_pct": -0.14241429626365676,
+      "valuation_model_name": "高波動成長雙錨估值（50% 5 年 PE 上限 50x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (9.31) × 5 年 PE (50.0x) = 465.50] ＋ 50% 3 年對數趨勢線 (469.93)"
     },
     {
       "symbol": "TSLA",
@@ -662,12 +662,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=48.4% >= 40%，且歷年 CAGR=+39.4%、t_obs_all=2.37、R²=0.92）",
       "current_price": 384.13,
-      "fair_value": 45.5,
-      "undervalued_price": 38.67,
-      "overvalued_price": 52.32,
-      "premium_discount_pct": 7.442417689732142,
-      "valuation_model_name": "高波動成長 5 年 PE 中位數（上限 50x）",
-      "valuation_basis_note": "TTM EPS (0.91) × 過去 5 年 PE 中位數 (50.0x，上限鎖定 50x 防過熱)"
+      "fair_value": 258.56,
+      "undervalued_price": 219.78,
+      "overvalued_price": 297.34,
+      "premium_discount_pct": 0.4856513183895903,
+      "valuation_model_name": "高波動成長雙錨估值（50% 5 年 PE 上限 50x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (0.91) × 5 年 PE (50.0x) = 45.50] ＋ 50% 3 年對數趨勢線 (471.63)"
     },
     {
       "symbol": "LLY",
@@ -767,12 +767,12 @@
       "is_high_dividend": false,
       "profile_reason": "金融／銀行／金控產業（金融），資產負債表驅動且受利率週期影響，採 5 年 PBR 估值",
       "current_price": 311.07,
-      "fair_value": 253.09,
-      "undervalued_price": 215.13,
-      "overvalued_price": 291.05,
-      "premium_discount_pct": 0.2290884954925867,
-      "valuation_model_name": "金融股 5 年股價淨值比中位數 (PBR)",
-      "valuation_basis_note": "金融業以淨值為核心錨點：最新 BVPS (134.43) × 過去 5 年 PBR 中位數 (1.88x)"
+      "fair_value": 313.35,
+      "undervalued_price": 266.35,
+      "overvalued_price": 360.35,
+      "premium_discount_pct": -0.007276185338379704,
+      "valuation_model_name": "金融股雙錨估值（50% 5 年 PBR ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 淨值錨 [BVPS (134.43) × 5 年 PBR (1.88x) = 253.09] ＋ 50% 3 年對數趨勢線 (373.62)"
     },
     {
       "symbol": "V",
@@ -802,12 +802,12 @@
       "is_high_dividend": false,
       "profile_reason": "金融／銀行／金控產業（金融），資產負債表驅動且受利率週期影響，採 5 年 PBR 估值",
       "current_price": 447.48,
-      "fair_value": 384.16,
-      "undervalued_price": 326.54,
-      "overvalued_price": 441.78,
-      "premium_discount_pct": 0.1648271839502502,
-      "valuation_model_name": "金融股 5 年平均殖利率（PBR 降級替代）",
-      "valuation_basis_note": "缺少有效 BVPS，降級採用近 1 年現金股利 (2.79) ÷ 5 年平均殖利率 (0.73%)"
+      "fair_value": 391.45,
+      "undervalued_price": 332.73,
+      "overvalued_price": 450.17,
+      "premium_discount_pct": 0.1431345280018601,
+      "valuation_model_name": "金融股雙錨降級（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "缺少歷史 BVPS，降級採用 50% 修正殖利率 [2.79 ÷ 0.71% = 394.84] ＋ 50% 3 年對數趨勢線 (388.07)"
     },
     {
       "symbol": "UNH",
@@ -907,12 +907,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=61.8% >= 40%，且歷年 CAGR=+20.9%、t_obs_all=2.80、R²=0.88）",
       "current_price": 116.43,
-      "fair_value": 255.1,
-      "undervalued_price": 216.83,
-      "overvalued_price": 293.36,
-      "premium_discount_pct": -0.5436103369198046,
-      "valuation_model_name": "高波動成長 5 年 PE 中位數（上限 50x）",
-      "valuation_basis_note": "TTM EPS (5.86) × 過去 5 年 PE 中位數 (43.5x，上限鎖定 50x 防過熱)"
+      "fair_value": 215.6,
+      "undervalued_price": 183.26,
+      "overvalued_price": 247.94,
+      "premium_discount_pct": -0.4599953476263552,
+      "valuation_model_name": "高波動成長雙錨估值（50% 5 年 PE 上限 50x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (5.86) × 5 年 PE (43.5x) = 255.10] ＋ 50% 3 年對數趨勢線 (176.09)"
     },
     {
       "symbol": "MA",
@@ -942,12 +942,12 @@
       "is_high_dividend": false,
       "profile_reason": "金融／銀行／金控產業（金融），資產負債表驅動且受利率週期影響，採 5 年 PBR 估值",
       "current_price": 683.86,
-      "fair_value": 623.36,
-      "undervalued_price": 529.86,
-      "overvalued_price": 716.86,
-      "premium_discount_pct": 0.09705464795874374,
-      "valuation_model_name": "金融股 5 年平均殖利率（PBR 降級替代）",
-      "valuation_basis_note": "缺少有效 BVPS，降級採用近 1 年現金股利 (3.48) ÷ 5 年平均殖利率 (0.56%)"
+      "fair_value": 619.83,
+      "undervalued_price": 526.86,
+      "overvalued_price": 712.8,
+      "premium_discount_pct": 0.10330249479948117,
+      "valuation_model_name": "金融股雙錨降級（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "缺少歷史 BVPS，降級採用 50% 修正殖利率 [3.48 ÷ 0.55% = 638.33] ＋ 50% 3 年對數趨勢線 (601.34)"
     },
     {
       "symbol": "COST",
@@ -977,12 +977,12 @@
       "is_high_dividend": false,
       "profile_reason": "未完全命中純「穩定複利型」門檻（未符合：sortino_1y=1.47 未達 > 1.5）；改採 6 維標準化歐氏距離，最接近「穩定複利型」（D=1.08，次近為「高爆發成長型」D=1.19）",
       "current_price": 1055.91,
-      "fair_value": 1116.86,
-      "undervalued_price": 949.33,
-      "overvalued_price": 1284.39,
-      "premium_discount_pct": -0.054572610551288814,
-      "valuation_model_name": "5 年滾動本益比中位數 (PE)",
-      "valuation_basis_note": "TTM EPS (19.67) × 過去 5 年 PE 中位數 (56.78x)"
+      "fair_value": 1073.91,
+      "undervalued_price": 912.82,
+      "overvalued_price": 1235.0,
+      "premium_discount_pct": -0.01676114927723238,
+      "valuation_model_name": "穩定複利雙錨估值（50% 5 年 PE ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (19.67) × 5 年 PE (56.78x) = 1116.86] ＋ 50% 3 年對數趨勢線 (1030.97)"
     },
     {
       "symbol": "HD",
@@ -1047,12 +1047,12 @@
       "is_high_dividend": false,
       "profile_reason": "長期複利斜率穩健且波動受控（t_obs_all=4.15 >= 1.8、R²=0.98 > 0.75、Sortino=1.54 > 1.5、波動率=20.4% < 40%）",
       "current_price": 175.69,
-      "fair_value": 159.99,
-      "undervalued_price": 135.99,
-      "overvalued_price": 183.99,
-      "premium_discount_pct": 0.09813114845556736,
-      "valuation_model_name": "5 年滾動本益比中位數 (PE)",
-      "valuation_basis_note": "TTM EPS (6.64) × 過去 5 年 PE 中位數 (24.09x)"
+      "fair_value": 155.38,
+      "undervalued_price": 132.07,
+      "overvalued_price": 178.69,
+      "premium_discount_pct": 0.1307118190333778,
+      "valuation_model_name": "穩定複利雙錨估值（50% 5 年 PE ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (6.64) × 5 年 PE (24.09x) = 159.99] ＋ 50% 3 年對數趨勢線 (150.77)"
     },
     {
       "symbol": "JNJ",
@@ -1187,12 +1187,12 @@
       "is_high_dividend": false,
       "profile_reason": "金融／銀行／金控產業（金融），資產負債表驅動且受利率週期影響，採 5 年 PBR 估值",
       "current_price": 47.13,
-      "fair_value": 47.68,
-      "undervalued_price": 40.53,
-      "overvalued_price": 54.83,
-      "premium_discount_pct": -0.011430404330259991,
-      "valuation_model_name": "金融股 5 年股價淨值比中位數 (PBR)",
-      "valuation_basis_note": "金融業以淨值為核心錨點：最新 BVPS (42.87) × 過去 5 年 PBR 中位數 (1.11x)"
+      "fair_value": 53.25,
+      "undervalued_price": 45.26,
+      "overvalued_price": 61.24,
+      "premium_discount_pct": -0.11483571227167688,
+      "valuation_model_name": "金融股雙錨估值（50% 5 年 PBR ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 淨值錨 [BVPS (42.87) × 5 年 PBR (1.11x) = 47.68] ＋ 50% 3 年對數趨勢線 (58.82)"
     },
     {
       "symbol": "CRM",
@@ -1222,12 +1222,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=48.7% >= 40%，且歷年 CAGR=+17.4%、t_obs_all=1.92、R²=0.93）",
       "current_price": 154.85,
-      "fair_value": 562.5,
-      "undervalued_price": 478.12,
-      "overvalued_price": 646.88,
-      "premium_discount_pct": -0.7247199978298611,
-      "valuation_model_name": "高波動成長 5 年 PE 中位數（上限 50x）",
-      "valuation_basis_note": "TTM EPS (11.25) × 過去 5 年 PE 中位數 (50.0x，上限鎖定 50x 防過熱)"
+      "fair_value": 377.35,
+      "undervalued_price": 320.75,
+      "overvalued_price": 433.95,
+      "premium_discount_pct": -0.5896515139242,
+      "valuation_model_name": "高波動成長雙錨估值（50% 5 年 PE 上限 50x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (11.25) × 5 年 PE (50.0x) = 562.50] ＋ 50% 3 年對數趨勢線 (192.19)"
     },
     {
       "symbol": "CVX",
@@ -1292,12 +1292,12 @@
       "is_high_dividend": false,
       "profile_reason": "長期複利斜率穩健且波動受控（t_obs_all=4.50 >= 1.8、R²=0.95 > 0.75、Sortino=2.61 > 1.5、波動率=18.9% < 40%）",
       "current_price": 94.69,
-      "fair_value": 87.22,
-      "undervalued_price": 74.14,
-      "overvalued_price": 100.3,
-      "premium_discount_pct": 0.08566730291956581,
-      "valuation_model_name": "5 年滾動本益比中位數 (PE)",
-      "valuation_basis_note": "TTM EPS (3.40) × 過去 5 年 PE 中位數 (25.65x)"
+      "fair_value": 87.58,
+      "undervalued_price": 74.44,
+      "overvalued_price": 100.72,
+      "premium_discount_pct": 0.08120463759584995,
+      "valuation_model_name": "穩定複利雙錨估值（50% 5 年 PE ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (3.40) × 5 年 PE (25.65x) = 87.22] ＋ 50% 3 年對數趨勢線 (87.93)"
     },
     {
       "symbol": "AMD",
@@ -1397,12 +1397,12 @@
       "is_high_dividend": true,
       "profile_reason": "美股持續高配息且配息佔總報酬比高（近 1 年殖利率 4.12% >= 3.0%、近 3 年均殖利率 3.88% >= 3.0%、配息貢獻比 34% >= 25%，且歷年 t=3.73 > 0.5、R²=0.95 > 0.40）",
       "current_price": 142.29,
-      "fair_value": 168.06,
-      "undervalued_price": 142.85,
-      "overvalued_price": 193.27,
-      "premium_discount_pct": -0.15330835315396107,
-      "valuation_model_name": "高股息 5 年平均殖利率估值法",
-      "valuation_basis_note": "近 1 年現金股利 (5.86) ÷ 過去 5 年平均殖利率 (3.49%)"
+      "fair_value": 148.78,
+      "undervalued_price": 126.46,
+      "overvalued_price": 171.1,
+      "premium_discount_pct": -0.04358786013613847,
+      "valuation_model_name": "高股息雙錨估值（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 殖利率法 [平滑年股利 (5.86) ÷ 還原修正 3 年均殖利率 (3.59%) = 163.10] ＋ 50% 3 年對數趨勢線 (134.45)"
     },
     {
       "symbol": "MRK",
@@ -1432,12 +1432,12 @@
       "is_high_dividend": false,
       "profile_reason": "長期複利斜率穩健且波動受控（t_obs_all=3.99 >= 1.8、R²=0.95 > 0.75、Sortino=1.60 > 1.5、波動率=29.5% < 40%）",
       "current_price": 137.29,
-      "fair_value": 19.72,
-      "undervalued_price": 16.76,
-      "overvalued_price": 22.68,
-      "premium_discount_pct": 5.962221002482014,
-      "valuation_model_name": "5 年滾動本益比中位數 (PE)",
-      "valuation_basis_note": "TTM EPS (0.98) × 過去 5 年 PE 中位數 (20.12x)"
+      "fair_value": 67.68,
+      "undervalued_price": 57.53,
+      "overvalued_price": 77.83,
+      "premium_discount_pct": 1.0285903984773244,
+      "valuation_model_name": "穩定複利雙錨估值（50% 5 年 PE ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (0.98) × 5 年 PE (20.12x) = 19.72] ＋ 50% 3 年對數趨勢線 (115.64)"
     },
     {
       "symbol": "LIN",
@@ -1502,12 +1502,12 @@
       "is_high_dividend": false,
       "profile_reason": "金融／銀行／金控產業（金融），資產負債表驅動且受利率週期影響，採 5 年 PBR 估值",
       "current_price": 79.54,
-      "fair_value": 85.63,
-      "undervalued_price": 72.79,
-      "overvalued_price": 98.47,
-      "premium_discount_pct": -0.07112108217448976,
-      "valuation_model_name": "金融股 5 年股價淨值比中位數 (PBR)",
-      "valuation_basis_note": "金融業以淨值為核心錨點：最新 BVPS (58.56) × 過去 5 年 PBR 中位數 (1.46x)"
+      "fair_value": 90.15,
+      "undervalued_price": 76.63,
+      "overvalued_price": 103.67,
+      "premium_discount_pct": -0.117693824366074,
+      "valuation_model_name": "金融股雙錨估值（50% 5 年 PBR ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 淨值錨 [BVPS (58.56) × 5 年 PBR (1.46x) = 85.63] ＋ 50% 3 年對數趨勢線 (94.67)"
     },
     {
       "symbol": "CSCO",
@@ -1572,12 +1572,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=51.5% >= 40%，且歷年 CAGR=+13.0%、t_obs_all=2.19、R²=0.96）",
       "current_price": 229.04,
-      "fair_value": 408.65,
-      "undervalued_price": 347.35,
-      "overvalued_price": 469.95,
-      "premium_discount_pct": -0.4395105680957879,
-      "valuation_model_name": "高波動成長 5 年 PE 中位數（上限 50x）",
-      "valuation_basis_note": "TTM EPS (14.08) × 過去 5 年 PE 中位數 (29.0x，上限鎖定 50x 防過熱)"
+      "fair_value": 295.95,
+      "undervalued_price": 251.56,
+      "overvalued_price": 340.34,
+      "premium_discount_pct": -0.22607195016841952,
+      "valuation_model_name": "高波動成長雙錨估值（50% 5 年 PE 上限 50x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (14.08) × 5 年 PE (29.0x) = 408.65] ＋ 50% 3 年對數趨勢線 (183.25)"
     },
     {
       "symbol": "MCD",
@@ -1642,12 +1642,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=42.3% >= 40%，且歷年 CAGR=+18.8%、t_obs_all=2.39、R²=0.95）",
       "current_price": 207.61,
-      "fair_value": 714.12,
-      "undervalued_price": 607.0,
-      "overvalued_price": 821.24,
-      "premium_discount_pct": -0.7092785517695184,
-      "valuation_model_name": "高波動成長 5 年 PE 中位數（上限 50x）",
-      "valuation_basis_note": "TTM EPS (17.91) × 過去 5 年 PE 中位數 (39.9x，上限鎖定 50x 防過熱)"
+      "fair_value": 464.5,
+      "undervalued_price": 394.82,
+      "overvalued_price": 534.17,
+      "premium_discount_pct": -0.5530462850153895,
+      "valuation_model_name": "高波動成長雙錨估值（50% 5 年 PE 上限 50x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (17.91) × 5 年 PE (39.9x) = 714.12] ＋ 50% 3 年對數趨勢線 (214.89)"
     },
     {
       "symbol": "ABT",
@@ -1747,12 +1747,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=64.7% >= 40%，且歷年 CAGR=+21.2%、t_obs_all=1.85、R²=0.91）",
       "current_price": 79.6,
-      "fair_value": 69.5,
-      "undervalued_price": 59.07,
-      "overvalued_price": 79.92,
-      "premium_discount_pct": 0.14532371905210217,
-      "valuation_model_name": "高波動成長 5 年 PE 中位數（上限 50x）",
-      "valuation_basis_note": "TTM EPS (1.39) × 過去 5 年 PE 中位數 (50.0x，上限鎖定 50x 防過熱)"
+      "fair_value": 93.05,
+      "undervalued_price": 79.09,
+      "overvalued_price": 107.01,
+      "premium_discount_pct": -0.14454595943985926,
+      "valuation_model_name": "高波動成長雙錨估值（50% 5 年 PE 上限 50x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (1.39) × 5 年 PE (50.0x) = 69.50] ＋ 50% 3 年對數趨勢線 (116.60)"
     },
     {
       "symbol": "ISRG",
@@ -1817,12 +1817,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=49.6% >= 40%，且歷年 CAGR=+11.7%、t_obs_all=2.33、R²=0.93）",
       "current_price": 292.1,
-      "fair_value": 176.65,
-      "undervalued_price": 150.15,
-      "overvalued_price": 203.15,
-      "premium_discount_pct": 0.6535522564591882,
-      "valuation_model_name": "高波動成長 5 年 PE 中位數（上限 50x）",
-      "valuation_basis_note": "TTM EPS (7.71) × 過去 5 年 PE 中位數 (22.9x，上限鎖定 50x 防過熱)"
+      "fair_value": 220.6,
+      "undervalued_price": 187.51,
+      "overvalued_price": 253.69,
+      "premium_discount_pct": 0.3241160748119476,
+      "valuation_model_name": "高波動成長雙錨估值（50% 5 年 PE 上限 50x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (7.71) × 5 年 PE (22.9x) = 176.65] ＋ 50% 3 年對數趨勢線 (264.55)"
     },
     {
       "symbol": "QCOM",
@@ -1852,12 +1852,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=58.6% >= 40%，且歷年 CAGR=+19.3%、t_obs_all=2.32、R²=0.85）",
       "current_price": 163.31,
-      "fair_value": 201.19,
-      "undervalued_price": 171.01,
-      "overvalued_price": 231.37,
-      "premium_discount_pct": -0.1882797477081677,
-      "valuation_model_name": "高波動成長 5 年 PE 中位數（上限 50x）",
-      "valuation_basis_note": "TTM EPS (12.70) × 過去 5 年 PE 中位數 (15.8x，上限鎖定 50x 防過熱)"
+      "fair_value": 183.74,
+      "undervalued_price": 156.18,
+      "overvalued_price": 211.3,
+      "premium_discount_pct": -0.11118973789815101,
+      "valuation_model_name": "高波動成長雙錨估值（50% 5 年 PE 上限 50x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (12.70) × 5 年 PE (15.8x) = 201.19] ＋ 50% 3 年對數趨勢線 (166.29)"
     },
     {
       "symbol": "PM",
@@ -1887,12 +1887,12 @@
       "is_high_dividend": true,
       "profile_reason": "美股持續高配息且配息佔總報酬比高（近 1 年殖利率 4.09% >= 3.0%、近 3 年均殖利率 4.36% >= 3.0%、配息貢獻比 35% >= 25%，且歷年 t=2.19 > 0.5、R²=0.88 > 0.40）",
       "current_price": 185.88,
-      "fair_value": 152.31,
-      "undervalued_price": 129.46,
-      "overvalued_price": 175.16,
-      "premium_discount_pct": 0.2203729236425711,
-      "valuation_model_name": "高股息 5 年平均殖利率估值法",
-      "valuation_basis_note": "近 1 年現金股利 (7.61) ÷ 過去 5 年平均殖利率 (5.00%)"
+      "fair_value": 201.23,
+      "undervalued_price": 171.05,
+      "overvalued_price": 231.41,
+      "premium_discount_pct": -0.07630571982308798,
+      "valuation_model_name": "高股息雙錨估值（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 殖利率法 [平滑年股利 (7.61) ÷ 還原修正 3 年均殖利率 (4.06%) = 187.35] ＋ 50% 3 年對數趨勢線 (215.10)"
     },
     {
       "symbol": "INTU",
@@ -1922,12 +1922,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=52.7% >= 40%，且歷年 CAGR=+15.3%、t_obs_all=1.99、R²=0.95）",
       "current_price": 282.35,
-      "fair_value": 719.57,
-      "undervalued_price": 611.63,
-      "overvalued_price": 827.51,
-      "premium_discount_pct": -0.6076128714322226,
-      "valuation_model_name": "高波動成長 5 年 PE 中位數（上限 50x）",
-      "valuation_basis_note": "TTM EPS (17.57) × 過去 5 年 PE 中位數 (41.0x，上限鎖定 50x 防過熱)"
+      "fair_value": 534.97,
+      "undervalued_price": 454.72,
+      "overvalued_price": 615.22,
+      "premium_discount_pct": -0.4722133837345728,
+      "valuation_model_name": "高波動成長雙錨估值（50% 5 年 PE 上限 50x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (17.57) × 5 年 PE (41.0x) = 719.57] ＋ 50% 3 年對數趨勢線 (350.37)"
     },
     {
       "symbol": "CAT",
@@ -1957,12 +1957,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=43.5% >= 40%，且歷年 CAGR=+11.6%、t_obs_all=2.97、R²=0.94）",
       "current_price": 584.22,
-      "fair_value": 646.37,
-      "undervalued_price": 549.41,
-      "overvalued_price": 743.33,
-      "premium_discount_pct": -0.09615240388148427,
-      "valuation_model_name": "高波動成長 5 年 PE 中位數（上限 50x）",
-      "valuation_basis_note": "TTM EPS (25.49) × 過去 5 年 PE 中位數 (25.4x，上限鎖定 50x 防過熱)"
+      "fair_value": 737.38,
+      "undervalued_price": 626.77,
+      "overvalued_price": 847.99,
+      "premium_discount_pct": -0.20770841261883288,
+      "valuation_model_name": "高波動成長雙錨估值（50% 5 年 PE 上限 50x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (25.49) × 5 年 PE (25.4x) = 646.37] ＋ 50% 3 年對數趨勢線 (828.40)"
     },
     {
       "symbol": "DHR",
@@ -2027,12 +2027,12 @@
       "is_high_dividend": false,
       "profile_reason": "長期複利斜率穩健且波動受控（t_obs_all=3.26 >= 1.8、R²=0.87 > 0.75、Sortino=2.01 > 1.5、波動率=29.2% < 40%）",
       "current_price": 476.37,
-      "fair_value": 370.75,
-      "undervalued_price": 315.14,
-      "overvalued_price": 426.36,
-      "premium_discount_pct": 0.2848819827840525,
-      "valuation_model_name": "5 年滾動本益比中位數 (PE)",
-      "valuation_basis_note": "TTM EPS (17.25) × 過去 5 年 PE 中位數 (21.49x)"
+      "fair_value": 381.88,
+      "undervalued_price": 324.6,
+      "overvalued_price": 439.16,
+      "premium_discount_pct": 0.2474337360353711,
+      "valuation_model_name": "穩定複利雙錨估值（50% 5 年 PE ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (17.25) × 5 年 PE (21.49x) = 370.75] ＋ 50% 3 年對數趨勢線 (393.01)"
     },
     {
       "symbol": "IBM",
@@ -2062,12 +2062,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=50.0% >= 40%，且歷年 CAGR=+8.5%、t_obs_all=2.60、R²=0.95）",
       "current_price": 284.0,
-      "fair_value": 299.05,
-      "undervalued_price": 254.19,
-      "overvalued_price": 343.91,
-      "premium_discount_pct": -0.050326338581288654,
-      "valuation_model_name": "高波動成長 5 年 PE 中位數（上限 50x）",
-      "valuation_basis_note": "TTM EPS (11.75) × 過去 5 年 PE 中位數 (25.5x，上限鎖定 50x 防過熱)"
+      "fair_value": 293.17,
+      "undervalued_price": 249.19,
+      "overvalued_price": 337.15,
+      "premium_discount_pct": -0.031279092515381524,
+      "valuation_model_name": "高波動成長雙錨估值（50% 5 年 PE 上限 50x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (11.75) × 5 年 PE (25.5x) = 299.05] ＋ 50% 3 年對數趨勢線 (287.28)"
     },
     {
       "symbol": "VZ",
@@ -2097,12 +2097,12 @@
       "is_high_dividend": true,
       "profile_reason": "美股持續高配息且配息佔總報酬比高（近 1 年殖利率 5.46% >= 3.0%、近 3 年均殖利率 6.93% >= 3.0%、配息貢獻比 72% >= 25%，且歷年 t=2.87 > 0.5、R²=0.91 > 0.40）",
       "current_price": 51.54,
-      "fair_value": 37.81,
-      "undervalued_price": 32.14,
-      "overvalued_price": 43.48,
-      "premium_discount_pct": 0.36313147092111464,
-      "valuation_model_name": "高股息 5 年平均殖利率估值法",
-      "valuation_basis_note": "近 1 年現金股利 (2.81) ÷ 過去 5 年平均殖利率 (7.44%)"
+      "fair_value": 46.13,
+      "undervalued_price": 39.21,
+      "overvalued_price": 53.05,
+      "premium_discount_pct": 0.11727727976430402,
+      "valuation_model_name": "高股息雙錨估值（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 殖利率法 [平滑年股利 (2.81) ÷ 還原修正 3 年均殖利率 (6.29%) = 44.73] ＋ 50% 3 年對數趨勢線 (47.54)"
     },
     {
       "symbol": "RTX",
@@ -2167,12 +2167,12 @@
       "is_high_dividend": false,
       "profile_reason": "金融／銀行／金控產業（金融），資產負債表驅動且受利率週期影響，採 5 年 PBR 估值",
       "current_price": 471.25,
-      "fair_value": 283.03,
-      "undervalued_price": 240.58,
-      "overvalued_price": 325.48,
-      "premium_discount_pct": 0.6650178426315234,
-      "valuation_model_name": "金融股 5 年股價淨值比中位數 (PBR)",
-      "valuation_basis_note": "金融業以淨值為核心錨點：最新 BVPS (67.99) × 過去 5 年 PBR 中位數 (4.16x)"
+      "fair_value": 364.85,
+      "undervalued_price": 310.12,
+      "overvalued_price": 419.58,
+      "premium_discount_pct": 0.2916266959024256,
+      "valuation_model_name": "金融股雙錨估值（50% 5 年 PBR ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 淨值錨 [BVPS (67.99) × 5 年 PBR (4.16x) = 283.03] ＋ 50% 3 年對數趨勢線 (446.67)"
     },
     {
       "symbol": "GS",
@@ -2202,12 +2202,12 @@
       "is_high_dividend": false,
       "profile_reason": "金融／銀行／金控產業（金融），資產負債表驅動且受利率週期影響，採 5 年 PBR 估值",
       "current_price": 813.11,
-      "fair_value": 532.72,
-      "undervalued_price": 452.81,
-      "overvalued_price": 612.63,
-      "premium_discount_pct": 0.5263459044796046,
-      "valuation_model_name": "金融股 5 年股價淨值比中位數 (PBR)",
-      "valuation_basis_note": "金融業以淨值為核心錨點：最新 BVPS (432.87) × 過去 5 年 PBR 中位數 (1.23x)"
+      "fair_value": 822.77,
+      "undervalued_price": 699.35,
+      "overvalued_price": 946.19,
+      "premium_discount_pct": -0.011734761556236872,
+      "valuation_model_name": "金融股雙錨估值（50% 5 年 PBR ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 淨值錨 [BVPS (432.87) × 5 年 PBR (1.23x) = 532.72] ＋ 50% 3 年對數趨勢線 (1112.81)"
     },
     {
       "symbol": "AXP",
@@ -2237,12 +2237,12 @@
       "is_high_dividend": false,
       "profile_reason": "金融／銀行／金控產業（金融），資產負債表驅動且受利率週期影響，採 5 年 PBR 估值",
       "current_price": 305.79,
-      "fair_value": 355.51,
-      "undervalued_price": 302.18,
-      "overvalued_price": 408.84,
-      "premium_discount_pct": -0.13985539493988386,
-      "valuation_model_name": "金融股 5 年股價淨值比中位數 (PBR)",
-      "valuation_basis_note": "金融業以淨值為核心錨點：最新 BVPS (53.35) × 過去 5 年 PBR 中位數 (6.66x)"
+      "fair_value": 361.45,
+      "undervalued_price": 307.23,
+      "overvalued_price": 415.67,
+      "premium_discount_pct": -0.15399084646584071,
+      "valuation_model_name": "金融股雙錨估值（50% 5 年 PBR ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 淨值錨 [BVPS (53.35) × 5 年 PBR (6.66x) = 355.51] ＋ 50% 3 年對數趨勢線 (367.39)"
     },
     {
       "symbol": "BKNG",
@@ -2272,12 +2272,12 @@
       "is_high_dividend": false,
       "profile_reason": "未完全命中純「高波動成長型」門檻（未符合：volatility_1y=39.3% 未達 >= 40%、CAGR=+7.7% 且 t_obs_all=0.63 偏低）；改採 6 維標準化歐氏距離，最接近「高波動成長型」（D=2.16，次近為「景氣循環型」D=2.53）",
       "current_price": 151.74,
-      "fair_value": 6950.97,
-      "undervalued_price": 5908.32,
-      "overvalued_price": 7993.62,
-      "premium_discount_pct": -0.9781699524680492,
-      "valuation_model_name": "高波動成長 5 年 PE 中位數（上限 50x）",
-      "valuation_basis_note": "TTM EPS (168.21) × 過去 5 年 PE 中位數 (41.3x，上限鎖定 50x 防過熱)"
+      "fair_value": 3572.15,
+      "undervalued_price": 3036.33,
+      "overvalued_price": 4107.97,
+      "premium_discount_pct": -0.9575213791433271,
+      "valuation_model_name": "高波動成長雙錨估值（50% 5 年 PE 上限 50x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (168.21) × 5 年 PE (41.3x) = 6950.97] ＋ 50% 3 年對數趨勢線 (193.33)"
     },
     {
       "symbol": "PFE",
@@ -2307,12 +2307,12 @@
       "is_high_dividend": true,
       "profile_reason": "美股持續高配息且配息佔總報酬比高（近 1 年殖利率 6.44% >= 3.0%、近 3 年均殖利率 7.07% >= 3.0%、配息貢獻比 70% >= 25%，且歷年 t=2.82 > 0.5、R²=0.90 > 0.40）",
       "current_price": 26.7,
-      "fair_value": 27.82,
-      "undervalued_price": 23.65,
-      "overvalued_price": 31.99,
-      "premium_discount_pct": -0.04026241288778165,
-      "valuation_model_name": "高股息 5 年平均殖利率估值法",
-      "valuation_basis_note": "近 1 年現金股利 (1.72) ÷ 過去 5 年平均殖利率 (6.18%)"
+      "fair_value": 26.09,
+      "undervalued_price": 22.18,
+      "overvalued_price": 30.0,
+      "premium_discount_pct": 0.023376760194017354,
+      "valuation_model_name": "高股息雙錨估值（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 殖利率法 [平滑年股利 (1.72) ÷ 還原修正 3 年均殖利率 (6.57%) = 26.17] ＋ 50% 3 年對數趨勢線 (26.02)"
     },
     {
       "symbol": "MS",
@@ -2342,12 +2342,12 @@
       "is_high_dividend": false,
       "profile_reason": "金融／銀行／金控產業（金融），資產負債表驅動且受利率週期影響，採 5 年 PBR 估值",
       "current_price": 167.49,
-      "fair_value": 114.68,
-      "undervalued_price": 97.48,
-      "overvalued_price": 131.88,
-      "premium_discount_pct": 0.46049882711165036,
-      "valuation_model_name": "金融股 5 年股價淨值比中位數 (PBR)",
-      "valuation_basis_note": "金融業以淨值為核心錨點：最新 BVPS (74.82) × 過去 5 年 PBR 中位數 (1.53x)"
+      "fair_value": 168.64,
+      "undervalued_price": 143.34,
+      "overvalued_price": 193.94,
+      "premium_discount_pct": -0.0068192273887329735,
+      "valuation_model_name": "金融股雙錨估值（50% 5 年 PBR ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 淨值錨 [BVPS (74.82) × 5 年 PBR (1.53x) = 114.68] ＋ 50% 3 年對數趨勢線 (222.60)"
     },
     {
       "symbol": "T",
@@ -2377,12 +2377,12 @@
       "is_high_dividend": true,
       "profile_reason": "美股持續高配息且配息佔總報酬比高（近 1 年殖利率 4.53% >= 3.0%、近 3 年均殖利率 5.31% >= 3.0%、配息貢獻比 47% >= 25%，且歷年 t=3.10 > 0.5、R²=0.90 > 0.40）",
       "current_price": 24.56,
-      "fair_value": 15.38,
-      "undervalued_price": 13.07,
-      "overvalued_price": 17.69,
-      "premium_discount_pct": 0.5968790289949533,
-      "valuation_model_name": "高股息 5 年平均殖利率估值法",
-      "valuation_basis_note": "近 1 年現金股利 (1.11) ÷ 過去 5 年平均殖利率 (7.23%)"
+      "fair_value": 25.32,
+      "undervalued_price": 21.52,
+      "overvalued_price": 29.12,
+      "premium_discount_pct": -0.03001581888063265,
+      "valuation_model_name": "高股息雙錨估值（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 殖利率法 [平滑年股利 (1.11) ÷ 還原修正 3 年均殖利率 (4.90%) = 22.70] ＋ 50% 3 年對數趨勢線 (27.93)"
     },
     {
       "symbol": "HON",
@@ -2412,12 +2412,12 @@
       "is_high_dividend": false,
       "profile_reason": "未完全命中純「穩定複利型」門檻（未符合：sortino_1y=0.71 未達 > 1.5）；改採 6 維標準化歐氏距離，最接近「穩定複利型」（D=1.53，次近為「高爆發成長型」D=1.56）",
       "current_price": 234.74,
-      "fair_value": 521.43,
-      "undervalued_price": 443.22,
-      "overvalued_price": 599.64,
-      "premium_discount_pct": -0.5498149214790785,
-      "valuation_model_name": "5 年滾動本益比中位數 (PE)",
-      "valuation_basis_note": "TTM EPS (21.08) × 過去 5 年 PE 中位數 (24.73x)"
+      "fair_value": 376.84,
+      "undervalued_price": 320.31,
+      "overvalued_price": 433.37,
+      "premium_discount_pct": -0.3770830976192441,
+      "valuation_model_name": "穩定複利雙錨估值（50% 5 年 PE ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (21.08) × 5 年 PE (24.73x) = 521.43] ＋ 50% 3 年對數趨勢線 (232.25)"
     },
     {
       "symbol": "UNP",
@@ -2482,12 +2482,12 @@
       "is_high_dividend": false,
       "profile_reason": "金融／銀行／金控產業（金融），資產負債表驅動且受利率週期影響，採 5 年 PBR 估值",
       "current_price": 1138.52,
-      "fair_value": 1163.19,
-      "undervalued_price": 988.71,
-      "overvalued_price": 1337.67,
-      "premium_discount_pct": -0.021208900066842062,
-      "valuation_model_name": "金融股 5 年股價淨值比中位數 (PBR)",
-      "valuation_basis_note": "金融業以淨值為核心錨點：最新 BVPS (375.99) × 過去 5 年 PBR 中位數 (3.09x)"
+      "fair_value": 1172.34,
+      "undervalued_price": 996.49,
+      "overvalued_price": 1348.19,
+      "premium_discount_pct": -0.028848269673260263,
+      "valuation_model_name": "金融股雙錨估值（50% 5 年 PBR ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 淨值錨 [BVPS (375.99) × 5 年 PBR (3.09x) = 1163.19] ＋ 50% 3 年對數趨勢線 (1181.48)"
     },
     {
       "symbol": "LOW",
@@ -2622,12 +2622,12 @@
       "is_high_dividend": false,
       "profile_reason": "金融／銀行／金控產業（金融），資產負債表驅動且受利率週期影響，採 5 年 PBR 估值",
       "current_price": 111.58,
-      "fair_value": 63.74,
-      "undervalued_price": 54.18,
-      "overvalued_price": 73.3,
-      "premium_discount_pct": 0.7505491344690098,
-      "valuation_model_name": "金融股 5 年股價淨值比中位數 (PBR)",
-      "valuation_basis_note": "金融業以淨值為核心錨點：最新 BVPS (113.34) × 過去 5 年 PBR 中位數 (0.56x)"
+      "fair_value": 104.55,
+      "undervalued_price": 88.87,
+      "overvalued_price": 120.23,
+      "premium_discount_pct": 0.0672405722721634,
+      "valuation_model_name": "金融股雙錨估值（50% 5 年 PBR ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 淨值錨 [BVPS (113.34) × 5 年 PBR (0.56x) = 63.74] ＋ 50% 3 年對數趨勢線 (145.36)"
     },
     {
       "symbol": "LMT",
@@ -2692,12 +2692,12 @@
       "is_high_dividend": false,
       "profile_reason": "金融／銀行／金控產業（金融），資產負債表驅動且受利率週期影響，採 5 年 PBR 估值",
       "current_price": 95.11,
-      "fair_value": 99.46,
-      "undervalued_price": 84.54,
-      "overvalued_price": 114.38,
-      "premium_discount_pct": -0.04378641306119446,
-      "valuation_model_name": "金融股 5 年股價淨值比中位數 (PBR)",
-      "valuation_basis_note": "金融業以淨值為核心錨點：最新 BVPS (29.69) × 過去 5 年 PBR 中位數 (3.35x)"
+      "fair_value": 102.91,
+      "undervalued_price": 87.47,
+      "overvalued_price": 118.35,
+      "premium_discount_pct": -0.07584293696498301,
+      "valuation_model_name": "金融股雙錨估值（50% 5 年 PBR ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 淨值錨 [BVPS (29.69) × 5 年 PBR (3.35x) = 99.46] ＋ 50% 3 年對數趨勢線 (106.36)"
     },
     {
       "symbol": "DE",
@@ -2727,12 +2727,12 @@
       "is_high_dividend": false,
       "profile_reason": "長期複利斜率穩健且波動受控（t_obs_all=3.10 >= 1.8、R²=0.97 > 0.75、Sortino=1.62 > 1.5、波動率=34.0% < 40%）",
       "current_price": 637.81,
-      "fair_value": 339.0,
-      "undervalued_price": 288.15,
-      "overvalued_price": 389.85,
-      "premium_discount_pct": 0.8814454205268252,
-      "valuation_model_name": "5 年滾動本益比中位數 (PE)",
-      "valuation_basis_note": "TTM EPS (17.96) × 過去 5 年 PE 中位數 (18.88x)"
+      "fair_value": 498.97,
+      "undervalued_price": 424.12,
+      "overvalued_price": 573.82,
+      "premium_discount_pct": 0.27825319670239446,
+      "valuation_model_name": "穩定複利雙錨估值（50% 5 年 PE ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (17.96) × 5 年 PE (18.88x) = 339.00] ＋ 50% 3 年對數趨勢線 (658.95)"
     },
     {
       "symbol": "TJX",
@@ -2832,12 +2832,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=61.7% >= 40%，且歷年 CAGR=+63.8%、t_obs_all=1.81、R²=0.63）",
       "current_price": 206.54,
-      "fair_value": 71.0,
-      "undervalued_price": 60.35,
-      "overvalued_price": 81.65,
-      "premium_discount_pct": 1.9090139899455325,
-      "valuation_model_name": "高波動成長 5 年 PE 中位數（上限 50x）",
-      "valuation_basis_note": "TTM EPS (1.42) × 過去 5 年 PE 中位數 (50.0x，上限鎖定 50x 防過熱)"
+      "fair_value": 183.75,
+      "undervalued_price": 156.19,
+      "overvalued_price": 211.31,
+      "premium_discount_pct": 0.12402717434630106,
+      "valuation_model_name": "高波動成長雙錨估值（50% 5 年 PE 上限 50x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (1.42) × 5 年 PE (50.0x) = 71.00] ＋ 50% 3 年對數趨勢線 (296.50)"
     },
     {
       "symbol": "ANET",
@@ -2867,12 +2867,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=60.1% >= 40%，且歷年 CAGR=+40.0%、t_obs_all=2.74、R²=0.94）",
       "current_price": 234.85,
-      "fair_value": 186.0,
-      "undervalued_price": 158.1,
-      "overvalued_price": 213.9,
-      "premium_discount_pct": 0.26263444141675074,
-      "valuation_model_name": "高波動成長 5 年 PE 中位數（上限 50x）",
-      "valuation_basis_note": "TTM EPS (3.72) × 過去 5 年 PE 中位數 (50.0x，上限鎖定 50x 防過熱)"
+      "fair_value": 193.24,
+      "undervalued_price": 164.25,
+      "overvalued_price": 222.23,
+      "premium_discount_pct": 0.2153281210076361,
+      "valuation_model_name": "高波動成長雙錨估值（50% 5 年 PE 上限 50x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (3.72) × 5 年 PE (50.0x) = 186.00] ＋ 50% 3 年對數趨勢線 (200.49)"
     },
     {
       "symbol": "PANW",
@@ -2902,12 +2902,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=55.5% >= 40%，且歷年 CAGR=+32.2%、t_obs_all=2.65、R²=0.95）",
       "current_price": 499.6,
-      "fair_value": 28.5,
-      "undervalued_price": 24.22,
-      "overvalued_price": 32.77,
-      "premium_discount_pct": 16.529649165638705,
-      "valuation_model_name": "高波動成長 5 年 PE 中位數（上限 50x）",
-      "valuation_basis_note": "TTM EPS (0.57) × 過去 5 年 PE 中位數 (50.0x，上限鎖定 50x 防過熱)"
+      "fair_value": 167.23,
+      "undervalued_price": 142.15,
+      "overvalued_price": 192.31,
+      "premium_discount_pct": 1.9874723507785874,
+      "valuation_model_name": "高波動成長雙錨估值（50% 5 年 PE 上限 50x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (0.57) × 5 年 PE (50.0x) = 28.50] ＋ 50% 3 年對數趨勢線 (305.97)"
     },
     {
       "symbol": "CRWD",
@@ -2937,12 +2937,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=61.8% >= 40%，且歷年 CAGR=+46.3%、t_obs_all=1.81、R²=0.77）",
       "current_price": 256.61,
-      "fair_value": 316.73,
-      "undervalued_price": 269.22,
-      "overvalued_price": 364.24,
-      "premium_discount_pct": -0.18981471489419222,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (9.47) × 5 年 PSR 中位數 (33.46x)"
+      "fair_value": 259.59,
+      "undervalued_price": 220.65,
+      "overvalued_price": 298.53,
+      "premium_discount_pct": -0.011479697401430955,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (9.47) × 5 年 PSR (33.46x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "UBER",
@@ -3042,12 +3042,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=73.2% >= 40%，且歷年 CAGR=+17.5%、t_obs_all=2.02、R²=0.92）",
       "current_price": 183.06,
-      "fair_value": 174.62,
-      "undervalued_price": 148.43,
-      "overvalued_price": 200.81,
-      "premium_discount_pct": 0.0483335102427771,
-      "valuation_model_name": "高波動成長 5 年 PE 中位數（上限 50x）",
-      "valuation_basis_note": "TTM EPS (6.71) × 過去 5 年 PE 中位數 (26.0x，上限鎖定 50x 防過熱)"
+      "fair_value": 230.28,
+      "undervalued_price": 195.74,
+      "overvalued_price": 264.82,
+      "premium_discount_pct": -0.20505472659981872,
+      "valuation_model_name": "高波動成長雙錨估值（50% 5 年 PE 上限 50x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (6.71) × 5 年 PE (26.0x) = 174.62] ＋ 50% 3 年對數趨勢線 (285.94)"
     },
     {
       "symbol": "KLAC",
@@ -3077,12 +3077,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=68.9% >= 40%，且歷年 CAGR=+18.2%、t_obs_all=2.48、R²=0.91）",
       "current_price": 139.7,
-      "fair_value": 358.93,
-      "undervalued_price": 305.09,
-      "overvalued_price": 412.77,
-      "premium_discount_pct": -0.6107943016232709,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (26.03) × 5 年 PSR 中位數 (13.79x)"
+      "fair_value": 275.66,
+      "undervalued_price": 234.31,
+      "overvalued_price": 317.01,
+      "premium_discount_pct": -0.49322498252064373,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (26.03) × 5 年 PSR (13.79x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "ADI",
@@ -3112,12 +3112,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=47.1% >= 40%，且歷年 CAGR=+15.4%、t_obs_all=2.48、R²=0.92）",
       "current_price": 358.61,
-      "fair_value": 413.29,
-      "undervalued_price": 351.3,
-      "overvalued_price": 475.28,
-      "premium_discount_pct": -0.13230422862502722,
-      "valuation_model_name": "高波動成長 5 年 PE 中位數（上限 50x）",
-      "valuation_basis_note": "TTM EPS (10.21) × 過去 5 年 PE 中位數 (40.5x，上限鎖定 50x 防過熱)"
+      "fair_value": 399.92,
+      "undervalued_price": 339.93,
+      "overvalued_price": 459.91,
+      "premium_discount_pct": -0.10329569576024589,
+      "valuation_model_name": "高波動成長雙錨估值（50% 5 年 PE 上限 50x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (10.21) × 5 年 PE (40.5x) = 413.29] ＋ 50% 3 年對數趨勢線 (386.55)"
     },
     {
       "symbol": "AMAT",
@@ -3147,12 +3147,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=68.6% >= 40%，且歷年 CAGR=+19.6%、t_obs_all=2.66、R²=0.90）",
       "current_price": 300.1,
-      "fair_value": 305.31,
-      "undervalued_price": 259.51,
-      "overvalued_price": 351.11,
-      "premium_discount_pct": -0.017064602851149302,
-      "valuation_model_name": "高波動成長 5 年 PE 中位數（上限 50x）",
-      "valuation_basis_note": "TTM EPS (12.62) × 過去 5 年 PE 中位數 (24.2x，上限鎖定 50x 防過熱)"
+      "fair_value": 360.23,
+      "undervalued_price": 306.2,
+      "overvalued_price": 414.26,
+      "premium_discount_pct": -0.16692111677673815,
+      "valuation_model_name": "高波動成長雙錨估值（50% 5 年 PE 上限 50x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (12.62) × 5 年 PE (24.2x) = 305.31] ＋ 50% 3 年對數趨勢線 (415.14)"
     },
     {
       "symbol": "INTC",
@@ -3182,12 +3182,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=87.5% >= 40%，且歷年 CAGR=+13.1%、t_obs_all=2.08、R²=0.84）",
       "current_price": 57.06,
-      "fair_value": 22.35,
-      "undervalued_price": 19.0,
-      "overvalued_price": 25.7,
-      "premium_discount_pct": 1.5530246333521216,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (11.75) × 5 年 PSR 中位數 (1.90x)"
+      "fair_value": 46.65,
+      "undervalued_price": 39.65,
+      "overvalued_price": 53.65,
+      "premium_discount_pct": 0.22315328093075926,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (11.75) × 5 年 PSR (1.90x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "BA",
@@ -3217,12 +3217,12 @@
       "is_high_dividend": false,
       "profile_reason": "未完全命中純「高波動成長型」門檻（未符合：volatility_1y=34.5% 未達 >= 40%）；改採 6 維標準化歐氏距離，最接近「高波動成長型」（D=2.56，次近為「高爆發成長型」D=2.72）",
       "current_price": 160.94,
-      "fair_value": 167.14,
-      "undervalued_price": 142.07,
-      "overvalued_price": 192.21,
-      "premium_discount_pct": -0.03709463658366485,
-      "valuation_model_name": "高波動成長 5 年 PE 中位數（上限 50x）",
-      "valuation_basis_note": "TTM EPS (9.69) × 過去 5 年 PE 中位數 (17.2x，上限鎖定 50x 防過熱)"
+      "fair_value": 188.26,
+      "undervalued_price": 160.02,
+      "overvalued_price": 216.5,
+      "premium_discount_pct": -0.1451184402347484,
+      "valuation_model_name": "高波動成長雙錨估值（50% 5 年 PE 上限 50x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (9.69) × 5 年 PE (17.2x) = 167.14] ＋ 50% 3 年對數趨勢線 (209.38)"
     },
     {
       "symbol": "DIS",
@@ -3287,12 +3287,12 @@
       "is_high_dividend": false,
       "profile_reason": "未完全命中純「高波動成長型」門檻（未符合：volatility_1y=36.5% 未達 >= 40%）；改採 6 維標準化歐氏距離，最接近「高波動成長型」（D=2.93，次近為「高爆發成長型」D=3.21）",
       "current_price": 33.62,
-      "fair_value": 47.78,
-      "undervalued_price": 40.61,
-      "overvalued_price": 54.95,
-      "premium_discount_pct": -0.29625366262034325,
-      "valuation_model_name": "高波動成長 5 年 PE 中位數（上限 50x）",
-      "valuation_basis_note": "TTM EPS (2.08) × 過去 5 年 PE 中位數 (23.0x，上限鎖定 50x 防過熱)"
+      "fair_value": 42.88,
+      "undervalued_price": 36.45,
+      "overvalued_price": 49.31,
+      "premium_discount_pct": -0.21583488805970152,
+      "valuation_model_name": "高波動成長雙錨估值（50% 5 年 PE 上限 50x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (2.08) × 5 年 PE (23.0x) = 47.78] ＋ 50% 3 年對數趨勢線 (37.99)"
     },
     {
       "symbol": "SBUX",
@@ -3322,12 +3322,12 @@
       "is_high_dividend": false,
       "profile_reason": "長期複利斜率穩健且波動受控（t_obs_all=3.08 >= 1.8、R²=0.95 > 0.75、Sortino=1.51 > 1.5、波動率=27.2% < 40%）",
       "current_price": 108.2,
-      "fair_value": 71.18,
-      "undervalued_price": 60.5,
-      "overvalued_price": 81.86,
-      "premium_discount_pct": 0.5200898700230707,
-      "valuation_model_name": "5 年滾動本益比中位數 (PE)",
-      "valuation_basis_note": "TTM EPS (2.21) × 過去 5 年 PE 中位數 (32.21x)"
+      "fair_value": 85.94,
+      "undervalued_price": 73.05,
+      "overvalued_price": 98.83,
+      "premium_discount_pct": 0.25901788396837544,
+      "valuation_model_name": "穩定複利雙錨估值（50% 5 年 PE ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (2.21) × 5 年 PE (32.21x) = 71.18] ＋ 50% 3 年對數趨勢線 (100.70)"
     },
     {
       "symbol": "MDLZ",
@@ -3357,12 +3357,12 @@
       "is_high_dividend": true,
       "profile_reason": "美股持續高配息且配息佔總報酬比高（近 1 年殖利率 3.15% >= 3.0%、近 3 年均殖利率 3.06% >= 3.0%、配息貢獻比 43% >= 25%，且歷年 t=1.80 > 0.5、R²=0.93 > 0.40）",
       "current_price": 64.04,
-      "fair_value": 72.59,
-      "undervalued_price": 61.7,
-      "overvalued_price": 83.48,
-      "premium_discount_pct": -0.11785364840736501,
-      "valuation_model_name": "高股息 5 年平均殖利率估值法",
-      "valuation_basis_note": "近 1 年現金股利 (2.02) ÷ 過去 5 年平均殖利率 (2.78%)"
+      "fair_value": 64.36,
+      "undervalued_price": 54.71,
+      "overvalued_price": 74.01,
+      "premium_discount_pct": -0.005049663422787787,
+      "valuation_model_name": "高股息雙錨估值（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 殖利率法 [平滑年股利 (2.02) ÷ 還原修正 3 年均殖利率 (2.88%) = 70.10] ＋ 50% 3 年對數趨勢線 (58.61)"
     },
     {
       "symbol": "GILD",
@@ -3392,12 +3392,12 @@
       "is_high_dividend": false,
       "profile_reason": "長期複利斜率穩健且波動受控（t_obs_all=2.45 >= 1.8、R²=0.93 > 0.75、Sortino=1.66 > 1.5、波動率=27.9% < 40%）",
       "current_price": 164.57,
-      "fair_value": 46.0,
-      "undervalued_price": 39.1,
-      "overvalued_price": 52.9,
-      "premium_discount_pct": 2.577608854874321,
-      "valuation_model_name": "5 年股價淨值比中位數（PE 降級替代）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺少歷史 PE，降級改用 BVPS (10.51) × 5 年 PBR 中位數 (4.38x)"
+      "fair_value": 106.79,
+      "undervalued_price": 90.77,
+      "overvalued_price": 122.81,
+      "premium_discount_pct": 0.5410619657666331,
+      "valuation_model_name": "5 年 PBR ＋ 趨勢線（PE 降級替代）",
+      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，降級採 BVPS (10.51) × 5 年 PBR (4.38x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "BMY",
@@ -3427,12 +3427,12 @@
       "is_high_dividend": true,
       "profile_reason": "美股持續高配息且配息佔總報酬比高（近 1 年殖利率 4.45% >= 3.0%、近 3 年均殖利率 4.93% >= 3.0%、配息貢獻比 48% >= 25%，且歷年 t=2.90 > 0.5、R²=0.92 > 0.40）",
       "current_price": 56.58,
-      "fair_value": 56.11,
-      "undervalued_price": 47.69,
-      "overvalued_price": 64.53,
-      "premium_discount_pct": 0.008376436126442455,
-      "valuation_model_name": "高股息 5 年平均殖利率估值法",
-      "valuation_basis_note": "近 1 年現金股利 (2.52) ÷ 過去 5 年平均殖利率 (4.49%)"
+      "fair_value": 57.45,
+      "undervalued_price": 48.83,
+      "overvalued_price": 66.07,
+      "premium_discount_pct": -0.015143571261015065,
+      "valuation_model_name": "高股息雙錨估值（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 殖利率法 [平滑年股利 (2.52) ÷ 還原修正 3 年均殖利率 (4.62%) = 54.58] ＋ 50% 3 年對數趨勢線 (60.32)"
     },
     {
       "symbol": "UPS",
@@ -3462,12 +3462,12 @@
       "is_high_dividend": true,
       "profile_reason": "美股持續高配息且配息佔總報酬比高（近 1 年殖利率 5.68% >= 3.0%、近 3 年均殖利率 6.35% >= 3.0%、配息貢獻比 127% >= 25%，且歷年 t=1.09 > 0.5、R²=0.86 > 0.40）",
       "current_price": 115.41,
-      "fair_value": 121.42,
-      "undervalued_price": 103.21,
-      "overvalued_price": 139.63,
-      "premium_discount_pct": -0.04949758143543592,
-      "valuation_model_name": "高股息 5 年平均殖利率估值法",
-      "valuation_basis_note": "近 1 年現金股利 (6.56) ÷ 過去 5 年平均殖利率 (5.40%)"
+      "fair_value": 101.38,
+      "undervalued_price": 86.17,
+      "overvalued_price": 116.59,
+      "premium_discount_pct": 0.1383902511551527,
+      "valuation_model_name": "高股息雙錨估值（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 殖利率法 [平滑年股利 (6.56) ÷ 還原修正 3 年均殖利率 (5.88%) = 111.48] ＋ 50% 3 年對數趨勢線 (91.28)"
     },
     {
       "symbol": "PLD",
@@ -3497,12 +3497,12 @@
       "is_high_dividend": true,
       "profile_reason": "美股持續高配息且配息佔總報酬比高（近 1 年殖利率 3.22% >= 3.0%、近 3 年均殖利率 3.39% >= 3.0%、配息貢獻比 32% >= 25%，且歷年 t=1.75 > 0.5、R²=0.89 > 0.40）",
       "current_price": 133.05,
-      "fair_value": 136.47,
-      "undervalued_price": 116.0,
-      "overvalued_price": 156.94,
-      "premium_discount_pct": -0.025060430484664664,
-      "valuation_model_name": "高股息 5 年平均殖利率估值法",
-      "valuation_basis_note": "近 1 年現金股利 (4.28) ÷ 過去 5 年平均殖利率 (3.14%)"
+      "fair_value": 133.08,
+      "undervalued_price": 113.12,
+      "overvalued_price": 153.04,
+      "premium_discount_pct": -0.00022540538204240956,
+      "valuation_model_name": "高股息雙錨估值（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 殖利率法 [平滑年股利 (4.28) ÷ 還原修正 3 年均殖利率 (3.20%) = 133.74] ＋ 50% 3 年對數趨勢線 (132.41)"
     },
     {
       "symbol": "CB",
@@ -3532,12 +3532,12 @@
       "is_high_dividend": false,
       "profile_reason": "金融／銀行／金控產業（金融），資產負債表驅動且受利率週期影響，採 5 年 PBR 估值",
       "current_price": 364.27,
-      "fair_value": 341.44,
-      "undervalued_price": 290.22,
-      "overvalued_price": 392.66,
-      "premium_discount_pct": 0.06687849665090306,
-      "valuation_model_name": "金融股 5 年股價淨值比中位數 (PBR)",
-      "valuation_basis_note": "金融業以淨值為核心錨點：最新 BVPS (191.43) × 過去 5 年 PBR 中位數 (1.78x)"
+      "fair_value": 347.46,
+      "undervalued_price": 295.34,
+      "overvalued_price": 399.58,
+      "premium_discount_pct": 0.048394042181789,
+      "valuation_model_name": "金融股雙錨估值（50% 5 年 PBR ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 淨值錨 [BVPS (191.43) × 5 年 PBR (1.78x) = 341.44] ＋ 50% 3 年對數趨勢線 (353.48)"
     },
     {
       "symbol": "ADP",
@@ -3602,12 +3602,12 @@
       "is_high_dividend": true,
       "profile_reason": "美股持續高配息且配息佔總報酬比高（近 1 年殖利率 3.19% >= 3.0%、近 3 年均殖利率 3.57% >= 3.0%、配息貢獻比 26% >= 25%，且歷年 t=5.05 > 0.5、R²=0.98 > 0.40）",
       "current_price": 94.62,
-      "fair_value": 77.32,
-      "undervalued_price": 65.72,
-      "overvalued_price": 88.92,
-      "premium_discount_pct": 0.22381013967925512,
-      "valuation_model_name": "高股息 5 年平均殖利率估值法",
-      "valuation_basis_note": "近 1 年現金股利 (3.02) ÷ 過去 5 年平均殖利率 (3.91%)"
+      "fair_value": 93.16,
+      "undervalued_price": 79.19,
+      "overvalued_price": 107.13,
+      "premium_discount_pct": 0.015725633319020993,
+      "valuation_model_name": "高股息雙錨估值（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 殖利率法 [平滑年股利 (3.02) ÷ 還原修正 3 年均殖利率 (3.45%) = 87.64] ＋ 50% 3 年對數趨勢線 (98.69)"
     },
     {
       "symbol": "DUK",
@@ -3637,12 +3637,12 @@
       "is_high_dividend": true,
       "profile_reason": "美股持續高配息且配息佔總報酬比高（近 1 年殖利率 3.32% >= 3.0%、近 3 年均殖利率 3.88% >= 3.0%、配息貢獻比 33% >= 25%，且歷年 t=3.74 > 0.5、R²=0.96 > 0.40）",
       "current_price": 129.52,
-      "fair_value": 102.68,
-      "undervalued_price": 87.28,
-      "overvalued_price": 118.08,
-      "premium_discount_pct": 0.26144325960736614,
-      "valuation_model_name": "高股息 5 年平均殖利率估值法",
-      "valuation_basis_note": "近 1 年現金股利 (4.30) ÷ 過去 5 年平均殖利率 (4.19%)"
+      "fair_value": 124.74,
+      "undervalued_price": 106.03,
+      "overvalued_price": 143.45,
+      "premium_discount_pct": 0.03835973942988913,
+      "valuation_model_name": "高股息雙錨估值（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 殖利率法 [平滑年股利 (4.30) ÷ 還原修正 3 年均殖利率 (3.68%) = 116.70] ＋ 50% 3 年對數趨勢線 (132.79)"
     },
     {
       "symbol": "ICE",
@@ -3672,12 +3672,12 @@
       "is_high_dividend": false,
       "profile_reason": "金融／銀行／金控產業（金融），資產負債表驅動且受利率週期影響，採 5 年 PBR 估值",
       "current_price": 182.21,
-      "fair_value": 172.28,
-      "undervalued_price": 146.44,
-      "overvalued_price": 198.12,
-      "premium_discount_pct": 0.05763876662332934,
-      "valuation_model_name": "金融股 5 年股價淨值比中位數 (PBR)",
-      "valuation_basis_note": "金融業以淨值為核心錨點：最新 BVPS (53.58) × 過去 5 年 PBR 中位數 (3.22x)"
+      "fair_value": 170.4,
+      "undervalued_price": 144.84,
+      "overvalued_price": 195.96,
+      "premium_discount_pct": 0.06930755113771814,
+      "valuation_model_name": "金融股雙錨估值（50% 5 年 PBR ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 淨值錨 [BVPS (53.58) × 5 年 PBR (3.22x) = 172.28] ＋ 50% 3 年對數趨勢線 (168.52)"
     },
     {
       "symbol": "CME",
@@ -3707,12 +3707,12 @@
       "is_high_dividend": false,
       "profile_reason": "金融／銀行／金控產業（金融），資產負債表驅動且受利率週期影響，採 5 年 PBR 估值",
       "current_price": 322.43,
-      "fair_value": 187.07,
-      "undervalued_price": 159.01,
-      "overvalued_price": 215.13,
-      "premium_discount_pct": 0.7235793696251738,
-      "valuation_model_name": "金融股 5 年股價淨值比中位數 (PBR)",
-      "valuation_basis_note": "金融業以淨值為核心錨點：最新 BVPS (74.06) × 過去 5 年 PBR 中位數 (2.53x)"
+      "fair_value": 249.17,
+      "undervalued_price": 211.79,
+      "overvalued_price": 286.55,
+      "premium_discount_pct": 0.29401610416896595,
+      "valuation_model_name": "金融股雙錨估值（50% 5 年 PBR ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 淨值錨 [BVPS (74.06) × 5 年 PBR (2.53x) = 187.07] ＋ 50% 3 年對數趨勢線 (311.26)"
     },
     {
       "symbol": "ASML",
@@ -3742,12 +3742,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=50.8% >= 40%，且歷年 CAGR=+23.3%、t_obs_all=2.68、R²=0.91）",
       "current_price": 1379.0,
-      "fair_value": 1836.74,
-      "undervalued_price": 1561.23,
-      "overvalued_price": 2112.25,
-      "premium_discount_pct": -0.24921274836803253,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (102.50) × 5 年 PSR 中位數 (17.92x)"
+      "fair_value": 1684.26,
+      "undervalued_price": 1431.62,
+      "overvalued_price": 1936.9,
+      "premium_discount_pct": -0.1812422211757686,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (102.50) × 5 年 PSR (17.92x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "SHOP",
@@ -3777,12 +3777,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=61.3% >= 40%，且歷年 CAGR=+48.9%、t_obs_all=2.30、R²=0.77）",
       "current_price": 172.74,
-      "fair_value": 82.0,
-      "undervalued_price": 69.7,
-      "overvalued_price": 94.3,
-      "premium_discount_pct": 1.1065854328434641,
-      "valuation_model_name": "高波動成長 5 年 PE 中位數（上限 50x）",
-      "valuation_basis_note": "TTM EPS (1.64) × 過去 5 年 PE 中位數 (50.0x，上限鎖定 50x 防過熱)"
+      "fair_value": 123.87,
+      "undervalued_price": 105.29,
+      "overvalued_price": 142.45,
+      "premium_discount_pct": 0.3945265640846376,
+      "valuation_model_name": "高波動成長雙錨估值（50% 5 年 PE 上限 50x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (1.64) × 5 年 PE (50.0x) = 82.00] ＋ 50% 3 年對數趨勢線 (165.74)"
     },
     {
       "symbol": "MELI",
@@ -3812,12 +3812,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=41.5% >= 40%，且歷年 CAGR=+23.0%、t_obs_all=1.79、R²=0.94）",
       "current_price": 1518.82,
-      "fair_value": 1864.0,
-      "undervalued_price": 1584.4,
-      "overvalued_price": 2143.6,
-      "premium_discount_pct": -0.18518243224835707,
-      "valuation_model_name": "高波動成長 5 年 PE 中位數（上限 50x）",
-      "valuation_basis_note": "TTM EPS (37.28) × 過去 5 年 PE 中位數 (50.0x，上限鎖定 50x 防過熱)"
+      "fair_value": 1894.62,
+      "undervalued_price": 1610.43,
+      "overvalued_price": 2178.81,
+      "premium_discount_pct": -0.19835114889050964,
+      "valuation_model_name": "高波動成長雙錨估值（50% 5 年 PE 上限 50x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (37.28) × 5 年 PE (50.0x) = 1864.00] ＋ 50% 3 年對數趨勢線 (1925.24)"
     },
     {
       "symbol": "GWW",
@@ -3847,12 +3847,12 @@
       "is_high_dividend": false,
       "profile_reason": "長期複利斜率穩健且波動受控（t_obs_all=3.17 >= 1.8、R²=0.98 > 0.75、Sortino=1.99 > 1.5、波動率=24.6% < 40%）",
       "current_price": 1426.94,
-      "fair_value": 1361.98,
-      "undervalued_price": 1157.68,
-      "overvalued_price": 1566.28,
-      "premium_discount_pct": 0.047695224163534,
-      "valuation_model_name": "5 年滾動本益比中位數 (PE)",
-      "valuation_basis_note": "TTM EPS (45.51) × 過去 5 年 PE 中位數 (29.93x)"
+      "fair_value": 1329.44,
+      "undervalued_price": 1130.02,
+      "overvalued_price": 1528.86,
+      "premium_discount_pct": 0.07333910624492268,
+      "valuation_model_name": "穩定複利雙錨估值（50% 5 年 PE ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (45.51) × 5 年 PE (29.93x) = 1361.98] ＋ 50% 3 年對數趨勢線 (1296.89)"
     },
     {
       "symbol": "2330.TW",
@@ -3882,12 +3882,12 @@
       "is_high_dividend": false,
       "profile_reason": "長期複利斜率穩健且波動受控（t_obs_all=2.78 >= 1.8、R²=0.91 > 0.75、Sortino=1.90 > 1.5、波動率=36.1% < 40%）",
       "current_price": 2120.0,
-      "fair_value": 2610.9,
-      "undervalued_price": 2219.26,
-      "overvalued_price": 3002.53,
-      "premium_discount_pct": -0.1880194568922594,
-      "valuation_model_name": "5 年股價淨值比中位數（PE 降級替代）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺少歷史 PE，降級改用 BVPS (269.85) × 5 年 PBR 中位數 (9.68x)"
+      "fair_value": 2591.69,
+      "undervalued_price": 2202.94,
+      "overvalued_price": 2980.44,
+      "premium_discount_pct": -0.18200093375365112,
+      "valuation_model_name": "5 年 PBR ＋ 趨勢線（PE 降級替代）",
+      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，降級採 BVPS (269.85) × 5 年 PBR (9.68x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "2317.TW",
@@ -3917,12 +3917,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=40.8% >= 40%，且歷年 CAGR=+20.4%、t_obs_all=2.84、R²=0.82）",
       "current_price": 223.0,
-      "fair_value": 269.27,
-      "undervalued_price": 228.88,
-      "overvalued_price": 309.66,
-      "premium_discount_pct": -0.1718349611913692,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (732.38) × 5 年 PSR 中位數 (0.37x)"
+      "fair_value": 269.08,
+      "undervalued_price": 228.72,
+      "overvalued_price": 309.44,
+      "premium_discount_pct": -0.17125018581834395,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (732.38) × 5 年 PSR (0.37x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "2454.TW",
@@ -3952,12 +3952,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=70.0% >= 40%，且歷年 CAGR=+19.6%、t_obs_all=2.24、R²=0.76）",
       "current_price": 3475.0,
-      "fair_value": 3680.0,
-      "undervalued_price": 3128.0,
-      "overvalued_price": 4232.0,
-      "premium_discount_pct": -0.05570652173913049,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (388.11) × 5 年 PSR 中位數 (9.48x)"
+      "fair_value": 3571.15,
+      "undervalued_price": 3035.48,
+      "overvalued_price": 4106.82,
+      "premium_discount_pct": -0.02692410007980628,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (388.11) × 5 年 PSR (9.48x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "2382.TW",
@@ -3987,12 +3987,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=42.3% >= 40%，且歷年 CAGR=+10.7%、t_obs_all=1.58、R²=0.81）",
       "current_price": 295.5,
-      "fair_value": 408.08,
-      "undervalued_price": 346.87,
-      "overvalued_price": 469.29,
-      "premium_discount_pct": -0.27587727896490877,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (916.67) × 5 年 PSR 中位數 (0.45x)"
+      "fair_value": 364.62,
+      "undervalued_price": 309.93,
+      "overvalued_price": 419.31,
+      "premium_discount_pct": -0.18956722066809284,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (916.67) × 5 年 PSR (0.45x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "2308.TW",
@@ -4022,12 +4022,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=67.8% >= 40%，且歷年 CAGR=+14.9%、t_obs_all=2.13、R²=0.89）",
       "current_price": 1045.0,
-      "fair_value": 1892.77,
-      "undervalued_price": 1608.85,
-      "overvalued_price": 2176.69,
-      "premium_discount_pct": -0.44789911082698897,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (269.98) × 5 年 PSR 中位數 (7.01x)"
+      "fair_value": 1910.05,
+      "undervalued_price": 1623.54,
+      "overvalued_price": 2196.56,
+      "premium_discount_pct": -0.4528939033009607,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (269.98) × 5 年 PSR (7.01x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "2881.TW",
@@ -4057,12 +4057,12 @@
       "is_high_dividend": false,
       "profile_reason": "金融／銀行／金控產業（金融），資產負債表驅動且受利率週期影響，採 5 年 PBR 估值",
       "current_price": 122.5,
-      "fair_value": 106.39,
-      "undervalued_price": 90.43,
-      "overvalued_price": 122.35,
-      "premium_discount_pct": 0.1514240060156029,
-      "valuation_model_name": "金融股 5 年股價淨值比中位數 (PBR)",
-      "valuation_basis_note": "金融業以淨值為核心錨點：最新 BVPS (71.90) × 過去 5 年 PBR 中位數 (1.48x)"
+      "fair_value": 119.35,
+      "undervalued_price": 101.45,
+      "overvalued_price": 137.25,
+      "premium_discount_pct": 0.02639296187683282,
+      "valuation_model_name": "金融股雙錨估值（50% 5 年 PBR ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 淨值錨 [BVPS (71.90) × 5 年 PBR (1.48x) = 106.39] ＋ 50% 3 年對數趨勢線 (132.32)"
     },
     {
       "symbol": "2882.TW",
@@ -4092,12 +4092,12 @@
       "is_high_dividend": false,
       "profile_reason": "金融／銀行／金控產業（金融），資產負債表驅動且受利率週期影響，採 5 年 PBR 估值",
       "current_price": 92.9,
-      "fair_value": 76.86,
-      "undervalued_price": 65.33,
-      "overvalued_price": 88.39,
-      "premium_discount_pct": 0.20869114657661858,
-      "valuation_model_name": "金融股 5 年股價淨值比中位數 (PBR)",
-      "valuation_basis_note": "金融業以淨值為核心錨點：最新 BVPS (63.28) × 過去 5 年 PBR 中位數 (1.21x)"
+      "fair_value": 89.25,
+      "undervalued_price": 75.86,
+      "overvalued_price": 102.64,
+      "premium_discount_pct": 0.040896375640099736,
+      "valuation_model_name": "金融股雙錨估值（50% 5 年 PBR ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 淨值錨 [BVPS (63.28) × 5 年 PBR (1.21x) = 76.86] ＋ 50% 3 年對數趨勢線 (101.65)"
     },
     {
       "symbol": "2412.TW",
@@ -4127,12 +4127,12 @@
       "is_high_dividend": false,
       "profile_reason": "長期複利斜率穩健且波動受控（t_obs_all=2.48 >= 1.8、R²=0.96 > 0.75、Sortino=3.61 > 1.5、波動率=14.1% < 40%）",
       "current_price": 169.0,
-      "fair_value": 131.37,
-      "undervalued_price": 111.66,
-      "overvalued_price": 151.08,
-      "premium_discount_pct": 0.2864428712795919,
-      "valuation_model_name": "5 年股價淨值比中位數（PE 降級替代）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺少歷史 PE，降級改用 BVPS (48.75) × 5 年 PBR 中位數 (2.69x)"
+      "fair_value": 139.65,
+      "undervalued_price": 118.7,
+      "overvalued_price": 160.6,
+      "premium_discount_pct": 0.21016827783745073,
+      "valuation_model_name": "5 年 PBR ＋ 趨勢線（PE 降級替代）",
+      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，降級採 BVPS (48.75) × 5 年 PBR (2.69x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "2891.TW",
@@ -4162,12 +4162,12 @@
       "is_high_dividend": false,
       "profile_reason": "金融／銀行／金控產業（金融），資產負債表驅動且受利率週期影響，採 5 年 PBR 估值",
       "current_price": 55.7,
-      "fair_value": 50.91,
-      "undervalued_price": 43.27,
-      "overvalued_price": 58.55,
-      "premium_discount_pct": 0.09408762056451492,
-      "valuation_model_name": "金融股 5 年股價淨值比中位數 (PBR)",
-      "valuation_basis_note": "金融業以淨值為核心錨點：最新 BVPS (26.34) × 過去 5 年 PBR 中位數 (1.93x)"
+      "fair_value": 59.85,
+      "undervalued_price": 50.87,
+      "overvalued_price": 68.83,
+      "premium_discount_pct": -0.06934000396091144,
+      "valuation_model_name": "金融股雙錨估值（50% 5 年 PBR ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 淨值錨 [BVPS (26.34) × 5 年 PBR (1.93x) = 50.91] ＋ 50% 3 年對數趨勢線 (68.79)"
     },
     {
       "symbol": "3711.TW",
@@ -4197,12 +4197,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=68.9% >= 40%，且歷年 CAGR=+11.1%、t_obs_all=1.40、R²=0.84）",
       "current_price": 498.0,
-      "fair_value": 621.37,
-      "undervalued_price": 528.16,
-      "overvalued_price": 714.58,
-      "premium_discount_pct": -0.1985451502325507,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (179.15) × 5 年 PSR 中位數 (3.47x)"
+      "fair_value": 583.75,
+      "undervalued_price": 496.19,
+      "overvalued_price": 671.31,
+      "premium_discount_pct": -0.1468950749464668,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (179.15) × 5 年 PSR (3.47x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "2303.TW",
@@ -4232,12 +4232,12 @@
       "is_high_dividend": false,
       "profile_reason": "未完全命中純「高波動成長型」門檻（未符合：CAGR=+5.7% 且 t_obs_all=0.75 偏低）；改採 6 維標準化歐氏距離，最接近「高波動成長型」（D=2.25，次近為「題材脈衝型」D=2.41）",
       "current_price": 81.6,
-      "fair_value": 122.53,
-      "undervalued_price": 104.15,
-      "overvalued_price": 140.91,
-      "premium_discount_pct": -0.3340406555609149,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (20.51) × 5 年 PSR 中位數 (5.97x)"
+      "fair_value": 109.5,
+      "undervalued_price": 93.08,
+      "overvalued_price": 125.92,
+      "premium_discount_pct": -0.25479453448291234,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (20.51) × 5 年 PSR (5.97x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "2886.TW",
@@ -4267,12 +4267,12 @@
       "is_high_dividend": false,
       "profile_reason": "金融／銀行／金控產業（金融），資產負債表驅動且受利率週期影響，採 5 年 PBR 估值",
       "current_price": 42.3,
-      "fair_value": 42.3,
-      "undervalued_price": 35.95,
-      "overvalued_price": 48.64,
-      "premium_discount_pct": -1.803639360087317e-08,
-      "valuation_model_name": "金融股 5 年股價淨值比中位數 (PBR)",
-      "valuation_basis_note": "金融業以淨值為核心錨點：最新 BVPS (26.45) × 過去 5 年 PBR 中位數 (1.60x)"
+      "fair_value": 44.24,
+      "undervalued_price": 37.6,
+      "overvalued_price": 50.88,
+      "premium_discount_pct": -0.043851735147817705,
+      "valuation_model_name": "金融股雙錨估值（50% 5 年 PBR ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 淨值錨 [BVPS (26.45) × 5 年 PBR (1.60x) = 42.30] ＋ 50% 3 年對數趨勢線 (46.18)"
     },
     {
       "symbol": "2884.TW",
@@ -4302,12 +4302,12 @@
       "is_high_dividend": false,
       "profile_reason": "金融／銀行／金控產業（金融），資產負債表驅動且受利率週期影響，採 5 年 PBR 估值",
       "current_price": 36.2,
-      "fair_value": 33.31,
-      "undervalued_price": 28.31,
-      "overvalued_price": 38.31,
-      "premium_discount_pct": 0.08676075541697537,
-      "valuation_model_name": "金融股 5 年股價淨值比中位數 (PBR)",
-      "valuation_basis_note": "金融業以淨值為核心錨點：最新 BVPS (16.86) × 過去 5 年 PBR 中位數 (1.98x)"
+      "fair_value": 36.7,
+      "undervalued_price": 31.2,
+      "overvalued_price": 42.2,
+      "premium_discount_pct": -0.013623957413093968,
+      "valuation_model_name": "金融股雙錨估值（50% 5 年 PBR ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 淨值錨 [BVPS (16.86) × 5 年 PBR (1.98x) = 33.31] ＋ 50% 3 年對數趨勢線 (40.08)"
     },
     {
       "symbol": "1216.TW",
@@ -4337,12 +4337,12 @@
       "is_high_dividend": false,
       "profile_reason": "未完全命中純「穩定複利型」門檻（未符合：sortino_1y=0.53 未達 > 1.5）；改採 6 維標準化歐氏距離，最接近「穩定複利型」（D=0.88，次近為「防禦牛皮型」D=1.26）",
       "current_price": 76.9,
-      "fair_value": 78.47,
-      "undervalued_price": 66.7,
-      "overvalued_price": 90.24,
-      "premium_discount_pct": -0.020007626788850374,
-      "valuation_model_name": "5 年股價淨值比中位數（PE 降級替代）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺少歷史 PE，降級改用 BVPS (25.45) × 5 年 PBR 中位數 (3.08x)"
+      "fair_value": 77.21,
+      "undervalued_price": 65.63,
+      "overvalued_price": 88.79,
+      "premium_discount_pct": -0.004015004197915895,
+      "valuation_model_name": "5 年 PBR ＋ 趨勢線（PE 降級替代）",
+      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，降級採 BVPS (25.45) × 5 年 PBR (3.08x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "2357.TW",
@@ -4372,12 +4372,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=45.3% >= 40%，且歷年 CAGR=+12.5%、t_obs_all=1.57、R²=0.87）",
       "current_price": 779.0,
-      "fair_value": 779.0,
-      "undervalued_price": 662.15,
-      "overvalued_price": 895.85,
-      "premium_discount_pct": 0.0,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (1272.76) × 5 年 PSR 中位數 (0.61x)"
+      "fair_value": 801.93,
+      "undervalued_price": 681.64,
+      "overvalued_price": 922.22,
+      "premium_discount_pct": -0.028593518137493223,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (1272.76) × 5 年 PSR (0.61x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "2345.TW",
@@ -4407,12 +4407,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=74.0% >= 40%，且歷年 CAGR=+17.1%、t_obs_all=1.86、R²=0.69）",
       "current_price": 1635.0,
-      "fair_value": 2277.07,
-      "undervalued_price": 1935.51,
-      "overvalued_price": 2618.63,
-      "premium_discount_pct": -0.2819720078873289,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (641.29) × 5 年 PSR 中位數 (3.55x)"
+      "fair_value": 2229.62,
+      "undervalued_price": 1895.18,
+      "overvalued_price": 2564.06,
+      "premium_discount_pct": -0.26669118504498524,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (641.29) × 5 年 PSR (3.55x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "3231.TW",
@@ -4442,12 +4442,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=48.2% >= 40%，且歷年 CAGR=+15.8%、t_obs_all=1.89、R²=0.73）",
       "current_price": 146.5,
-      "fair_value": 187.26,
-      "undervalued_price": 159.17,
-      "overvalued_price": 215.35,
-      "premium_discount_pct": -0.2176652782227918,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (1135.70) × 5 年 PSR 中位數 (0.16x)"
+      "fair_value": 176.43,
+      "undervalued_price": 149.97,
+      "overvalued_price": 202.89,
+      "premium_discount_pct": -0.16964235107408043,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (1135.70) × 5 年 PSR (0.16x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "6669.TW",
@@ -4477,12 +4477,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=63.8% >= 40%，且歷年 CAGR=+55.6%、t_obs_all=2.58、R²=0.93）",
       "current_price": 1585.0,
-      "fair_value": 3033.85,
-      "undervalued_price": 2578.77,
-      "overvalued_price": 3488.93,
-      "premium_discount_pct": -0.4775615142475732,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (1288.15) × 5 年 PSR 中位數 (2.36x)"
+      "fair_value": 2454.98,
+      "undervalued_price": 2086.73,
+      "overvalued_price": 2823.23,
+      "premium_discount_pct": -0.35437355905139756,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (1288.15) × 5 年 PSR (2.36x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "3017.TW",
@@ -4512,12 +4512,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=76.5% >= 40%，且歷年 CAGR=+25.6%、t_obs_all=2.47、R²=0.71）",
       "current_price": 2435.0,
-      "fair_value": 2805.0,
-      "undervalued_price": 2384.25,
-      "overvalued_price": 3225.75,
-      "premium_discount_pct": -0.13190730837789666,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (522.93) × 5 年 PSR 中位數 (5.36x)"
+      "fair_value": 2924.95,
+      "undervalued_price": 2486.21,
+      "overvalued_price": 3363.69,
+      "premium_discount_pct": -0.16750713687413454,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (522.93) × 5 年 PSR (5.36x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "2301.TW",
@@ -4547,12 +4547,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=67.3% >= 40%，且歷年 CAGR=+16.2%、t_obs_all=2.06、R²=0.84）",
       "current_price": 215.5,
-      "fair_value": 222.58,
-      "undervalued_price": 189.19,
-      "overvalued_price": 255.97,
-      "premium_discount_pct": -0.03180878785155905,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (87.19) × 5 年 PSR 中位數 (2.55x)"
+      "fair_value": 226.14,
+      "undervalued_price": 192.22,
+      "overvalued_price": 260.06,
+      "premium_discount_pct": -0.04705049969045716,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (87.19) × 5 年 PSR (2.55x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "2327.TW",
@@ -4582,12 +4582,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=80.8% >= 40%，且歷年 CAGR=+15.5%、t_obs_all=1.52、R²=0.72）",
       "current_price": 327.0,
-      "fair_value": 595.02,
-      "undervalued_price": 505.77,
-      "overvalued_price": 684.27,
-      "premium_discount_pct": -0.450438640717959,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (81.67) × 5 年 PSR 中位數 (7.29x)"
+      "fair_value": 538.79,
+      "undervalued_price": 457.97,
+      "overvalued_price": 619.61,
+      "premium_discount_pct": -0.393084504166744,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (81.67) × 5 年 PSR (7.29x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "2379.TW",
@@ -4617,12 +4617,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=52.5% >= 40%，且歷年 CAGR=+14.7%、t_obs_all=1.75、R²=0.72）",
       "current_price": 890.0,
-      "fair_value": 755.0,
-      "undervalued_price": 641.75,
-      "overvalued_price": 868.25,
-      "premium_discount_pct": 0.17880794701986757,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (268.79) × 5 年 PSR 中位數 (2.81x)"
+      "fair_value": 706.94,
+      "undervalued_price": 600.9,
+      "overvalued_price": 812.98,
+      "premium_discount_pct": 0.2589470110617591,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (268.79) × 5 年 PSR (2.81x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "3034.TW",
@@ -4652,12 +4652,12 @@
       "is_high_dividend": true,
       "profile_reason": "持續高配息且具填息趨勢（近 1 年殖利率 5.31% >= 5.0%、近 3 年均殖利率 6.79% >= 4.5%，且歷年 t=2.21 > 0.5、R²=0.89 > 0.40）",
       "current_price": 433.0,
-      "fair_value": 281.69,
-      "undervalued_price": 239.44,
-      "overvalued_price": 323.94,
-      "premium_discount_pct": 0.5371507685753842,
-      "valuation_model_name": "高股息 5 年平均殖利率估值法",
-      "valuation_basis_note": "近 1 年現金股利 (23.00) ÷ 過去 5 年平均殖利率 (8.16%)"
+      "fair_value": 408.11,
+      "undervalued_price": 346.89,
+      "overvalued_price": 469.33,
+      "premium_discount_pct": 0.06098845899389871,
+      "valuation_model_name": "高股息雙錨估值（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 殖利率法 [平滑年股利 (23.00) ÷ 還原修正 3 年均殖利率 (6.14%) = 374.47] ＋ 50% 3 年對數趨勢線 (441.74)"
     },
     {
       "symbol": "3008.TW",
@@ -4687,12 +4687,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=73.0% >= 40%，且歷年 CAGR=+19.4%、t_obs_all=2.00、R²=0.83）",
       "current_price": 4060.0,
-      "fair_value": 4077.18,
-      "undervalued_price": 3465.6,
-      "overvalued_price": 4688.76,
-      "premium_discount_pct": -0.004213696721753757,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (472.77) × 5 年 PSR 中位數 (8.62x)"
+      "fair_value": 3960.49,
+      "undervalued_price": 3366.42,
+      "overvalued_price": 4554.56,
+      "premium_discount_pct": 0.025125678893268333,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (472.77) × 5 年 PSR (8.62x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "2885.TW",
@@ -4722,12 +4722,12 @@
       "is_high_dividend": false,
       "profile_reason": "金融／銀行／金控產業（金融），資產負債表驅動且受利率週期影響，採 5 年 PBR 估值",
       "current_price": 57.4,
-      "fair_value": 43.48,
-      "undervalued_price": 36.96,
-      "overvalued_price": 50.0,
-      "premium_discount_pct": 0.32014722920604677,
-      "valuation_model_name": "金融股 5 年股價淨值比中位數 (PBR)",
-      "valuation_basis_note": "金融業以淨值為核心錨點：最新 BVPS (24.55) × 過去 5 年 PBR 中位數 (1.77x)"
+      "fair_value": 52.42,
+      "undervalued_price": 44.56,
+      "overvalued_price": 60.28,
+      "premium_discount_pct": 0.09500193677754498,
+      "valuation_model_name": "金融股雙錨估值（50% 5 年 PBR ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 淨值錨 [BVPS (24.55) × 5 年 PBR (1.77x) = 43.48] ＋ 50% 3 年對數趨勢線 (61.36)"
     },
     {
       "symbol": "2892.TW",
@@ -4757,12 +4757,12 @@
       "is_high_dividend": false,
       "profile_reason": "金融／銀行／金控產業（金融），資產負債表驅動且受利率週期影響，採 5 年 PBR 估值",
       "current_price": 32.2,
-      "fair_value": 30.32,
-      "undervalued_price": 25.77,
-      "overvalued_price": 34.87,
-      "premium_discount_pct": 0.06200530220776557,
-      "valuation_model_name": "金融股 5 年股價淨值比中位數 (PBR)",
-      "valuation_basis_note": "金融業以淨值為核心錨點：最新 BVPS (20.33) × 過去 5 年 PBR 中位數 (1.49x)"
+      "fair_value": 32.27,
+      "undervalued_price": 27.43,
+      "overvalued_price": 37.11,
+      "premium_discount_pct": -0.0021691737545878054,
+      "valuation_model_name": "金融股雙錨估值（50% 5 年 PBR ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 淨值錨 [BVPS (20.33) × 5 年 PBR (1.49x) = 30.32] ＋ 50% 3 年對數趨勢線 (34.21)"
     },
     {
       "symbol": "5880.TW",
@@ -4796,8 +4796,8 @@
       "undervalued_price": 20.84,
       "overvalued_price": 28.2,
       "premium_discount_pct": -0.011011419249592147,
-      "valuation_model_name": "金融股 5 年股價淨值比中位數 (PBR)",
-      "valuation_basis_note": "金融業以淨值為核心錨點：最新 BVPS (17.37) × 過去 5 年 PBR 中位數 (1.41x)"
+      "valuation_model_name": "金融股雙錨估值（50% 5 年 PBR ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 淨值錨 [BVPS (17.37) × 5 年 PBR (1.41x) = 24.52] ＋ 50% 3 年對數趨勢線 (24.52)"
     },
     {
       "symbol": "2880.TW",
@@ -4827,12 +4827,12 @@
       "is_high_dividend": false,
       "profile_reason": "金融／銀行／金控產業（金融），資產負債表驅動且受利率週期影響，採 5 年 PBR 估值",
       "current_price": 35.9,
-      "fair_value": 32.74,
-      "undervalued_price": 27.83,
-      "overvalued_price": 37.65,
-      "premium_discount_pct": 0.09651806737565383,
-      "valuation_model_name": "金融股 5 年股價淨值比中位數 (PBR)",
-      "valuation_basis_note": "金融業以淨值為核心錨點：最新 BVPS (16.82) × 過去 5 年 PBR 中位數 (1.95x)"
+      "fair_value": 37.35,
+      "undervalued_price": 31.75,
+      "overvalued_price": 42.95,
+      "premium_discount_pct": -0.03882191363108689,
+      "valuation_model_name": "金融股雙錨估值（50% 5 年 PBR ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 淨值錨 [BVPS (16.82) × 5 年 PBR (1.95x) = 32.74] ＋ 50% 3 年對數趨勢線 (41.96)"
     },
     {
       "symbol": "2883.TW",
@@ -4862,12 +4862,12 @@
       "is_high_dividend": false,
       "profile_reason": "金融／銀行／金控產業（金融），資產負債表驅動且受利率週期影響，採 5 年 PBR 估值",
       "current_price": 28.4,
-      "fair_value": 19.81,
-      "undervalued_price": 16.84,
-      "overvalued_price": 22.78,
-      "premium_discount_pct": 0.43361936489299713,
-      "valuation_model_name": "金融股 5 年股價淨值比中位數 (PBR)",
-      "valuation_basis_note": "金融業以淨值為核心錨點：最新 BVPS (19.29) × 過去 5 年 PBR 中位數 (1.03x)"
+      "fair_value": 24.46,
+      "undervalued_price": 20.79,
+      "overvalued_price": 28.13,
+      "premium_discount_pct": 0.16107929756869477,
+      "valuation_model_name": "金融股雙錨估值（50% 5 年 PBR ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 淨值錨 [BVPS (19.29) × 5 年 PBR (1.03x) = 19.81] ＋ 50% 3 年對數趨勢線 (29.10)"
     },
     {
       "symbol": "2890.TW",
@@ -4897,12 +4897,12 @@
       "is_high_dividend": false,
       "profile_reason": "金融／銀行／金控產業（金融），資產負債表驅動且受利率週期影響，採 5 年 PBR 估值",
       "current_price": 32.2,
-      "fair_value": 32.09,
-      "undervalued_price": 27.28,
-      "overvalued_price": 36.9,
-      "premium_discount_pct": 0.0034278829211420447,
-      "valuation_model_name": "金融股 5 年股價淨值比中位數 (PBR)",
-      "valuation_basis_note": "金融業以淨值為核心錨點：最新 BVPS (16.94) × 過去 5 年 PBR 中位數 (1.89x)"
+      "fair_value": 35.31,
+      "undervalued_price": 30.01,
+      "overvalued_price": 40.61,
+      "premium_discount_pct": -0.08807701039537097,
+      "valuation_model_name": "金融股雙錨估值（50% 5 年 PBR ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 淨值錨 [BVPS (16.94) × 5 年 PBR (1.89x) = 32.09] ＋ 50% 3 年對數趨勢線 (38.53)"
     },
     {
       "symbol": "2887.TW",
@@ -4932,12 +4932,12 @@
       "is_high_dividend": false,
       "profile_reason": "金融／銀行／金控產業（金融），資產負債表驅動且受利率週期影響，採 5 年 PBR 估值",
       "current_price": 31.35,
-      "fair_value": 22.89,
-      "undervalued_price": 19.46,
-      "overvalued_price": 26.32,
-      "premium_discount_pct": 0.3695937257085944,
-      "valuation_model_name": "金融股 5 年股價淨值比中位數 (PBR)",
-      "valuation_basis_note": "金融業以淨值為核心錨點：最新 BVPS (19.07) × 過去 5 年 PBR 中位數 (1.20x)"
+      "fair_value": 27.04,
+      "undervalued_price": 22.98,
+      "overvalued_price": 31.1,
+      "premium_discount_pct": 0.15939350523186868,
+      "valuation_model_name": "金融股雙錨估值（50% 5 年 PBR ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 淨值錨 [BVPS (19.07) × 5 年 PBR (1.20x) = 22.89] ＋ 50% 3 年對數趨勢線 (31.19)"
     },
     {
       "symbol": "5871.TW",
@@ -4967,12 +4967,12 @@
       "is_high_dividend": true,
       "profile_reason": "持續高配息且具填息趨勢（近 1 年殖利率 6.20% >= 5.0%、近 3 年均殖利率 5.46% >= 4.5%，且歷年 t=2.16 > 0.5、R²=0.80 > 0.40）",
       "current_price": 93.5,
-      "fair_value": 122.0,
-      "undervalued_price": 103.7,
-      "overvalued_price": 140.3,
-      "premium_discount_pct": -0.23360655737704916,
-      "valuation_model_name": "高股息 5 年平均殖利率估值法",
-      "valuation_basis_note": "近 1 年現金股利 (5.80) ÷ 過去 5 年平均殖利率 (4.75%)"
+      "fair_value": 104.86,
+      "undervalued_price": 89.13,
+      "overvalued_price": 120.59,
+      "premium_discount_pct": -0.10833492275414836,
+      "valuation_model_name": "高股息雙錨估值（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 殖利率法 [平滑年股利 (5.80) ÷ 還原修正 3 年均殖利率 (5.02%) = 115.57] ＋ 50% 3 年對數趨勢線 (94.15)"
     },
     {
       "symbol": "5876.TW",
@@ -5002,12 +5002,12 @@
       "is_high_dividend": false,
       "profile_reason": "金融／銀行／金控產業（金融），資產負債表驅動且受利率週期影響，採 5 年 PBR 估值",
       "current_price": 49.25,
-      "fair_value": 43.3,
-      "undervalued_price": 36.8,
-      "overvalued_price": 49.79,
-      "premium_discount_pct": 0.1374133949191687,
-      "valuation_model_name": "金融股 5 年股價淨值比中位數 (PBR)",
-      "valuation_basis_note": "金融業以淨值為核心錨點：最新 BVPS (42.13) × 過去 5 年 PBR 中位數 (1.03x)"
+      "fair_value": 43.51,
+      "undervalued_price": 36.98,
+      "overvalued_price": 50.04,
+      "premium_discount_pct": 0.13192369570213747,
+      "valuation_model_name": "金融股雙錨估值（50% 5 年 PBR ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 淨值錨 [BVPS (42.13) × 5 年 PBR (1.03x) = 43.30] ＋ 50% 3 年對數趨勢線 (43.73)"
     },
     {
       "symbol": "2002.TW",
@@ -5282,12 +5282,12 @@
       "is_high_dividend": false,
       "profile_reason": "未完全命中純「防禦牛皮型」門檻（未符合：t_obs_all=1.84 未落於 0.5~1.5、volatility_1y=21.3% 未低於 < 15%）；改採 6 維標準化歐氏距離，最接近「防禦牛皮型」（D=1.66，次近為「穩定複利型」D=1.73）",
       "current_price": 200.5,
-      "fair_value": 223.93,
-      "undervalued_price": 190.34,
-      "overvalued_price": 257.52,
-      "premium_discount_pct": -0.10463091144554104,
-      "valuation_model_name": "5 年平均現金殖利率估值法",
-      "valuation_basis_note": "近 1 年現金股利 (9.00) ÷ 過去 5 年平均殖利率 (4.02%)"
+      "fair_value": 230.5,
+      "undervalued_price": 195.92,
+      "overvalued_price": 265.07,
+      "premium_discount_pct": -0.13015184381778744,
+      "valuation_model_name": "防禦牛皮雙錨估值（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 殖利率法 [平滑年股利 (9.00) ÷ 還原修正 3 年均殖利率 (3.63%) = 247.60] ＋ 50% 3 年對數趨勢線 (213.39)"
     },
     {
       "symbol": "3045.TW",
@@ -5317,12 +5317,12 @@
       "is_high_dividend": false,
       "profile_reason": "長期複利斜率穩健且波動受控（t_obs_all=3.18 >= 1.8、R²=0.92 > 0.75、Sortino=1.89 > 1.5、波動率=16.6% < 40%）",
       "current_price": 124.0,
-      "fair_value": 110.03,
-      "undervalued_price": 93.53,
-      "overvalued_price": 126.53,
-      "premium_discount_pct": 0.12696537308006905,
-      "valuation_model_name": "5 年股價淨值比中位數（PE 降級替代）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺少歷史 PE，降級改用 BVPS (29.05) × 5 年 PBR 中位數 (3.79x)"
+      "fair_value": 114.91,
+      "undervalued_price": 97.67,
+      "overvalued_price": 132.15,
+      "premium_discount_pct": 0.07910538682447132,
+      "valuation_model_name": "5 年 PBR ＋ 趨勢線（PE 降級替代）",
+      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，降級採 BVPS (29.05) × 5 年 PBR (3.79x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "4904.TW",
@@ -5352,12 +5352,12 @@
       "is_high_dividend": false,
       "profile_reason": "未完全命中純「穩定複利型」門檻（未符合：sortino_1y=1.27 未達 > 1.5）；改採 6 維標準化歐氏距離，最接近「穩定複利型」（D=0.57，次近為「高爆發成長型」D=0.99）",
       "current_price": 101.0,
-      "fair_value": 89.51,
-      "undervalued_price": 76.08,
-      "overvalued_price": 102.94,
-      "premium_discount_pct": 0.1283655457490782,
-      "valuation_model_name": "5 年股價淨值比中位數（PE 降級替代）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺少歷史 PE，降級改用 BVPS (23.88) × 5 年 PBR 中位數 (3.75x)"
+      "fair_value": 96.45,
+      "undervalued_price": 81.98,
+      "overvalued_price": 110.92,
+      "premium_discount_pct": 0.04717470191809214,
+      "valuation_model_name": "5 年 PBR ＋ 趨勢線（PE 降級替代）",
+      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，降級採 BVPS (23.88) × 5 年 PBR (3.75x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "2603.TW",
@@ -5562,12 +5562,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=50.9% >= 40%，且歷年 CAGR=+15.2%、t_obs_all=2.52、R²=0.94）",
       "current_price": 806.0,
-      "fair_value": 643.23,
-      "undervalued_price": 546.75,
-      "overvalued_price": 739.71,
-      "premium_discount_pct": 0.25305100819302573,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (111.55) × 5 年 PSR 中位數 (5.77x)"
+      "fair_value": 567.0,
+      "undervalued_price": 481.95,
+      "overvalued_price": 652.05,
+      "premium_discount_pct": 0.4215167548500882,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (111.55) × 5 年 PSR (5.77x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "2376.TW",
@@ -5597,12 +5597,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=48.3% >= 40%，且歷年 CAGR=+11.1%、t_obs_all=1.37、R²=0.71）",
       "current_price": 250.5,
-      "fair_value": 404.62,
-      "undervalued_price": 343.93,
-      "overvalued_price": 465.31,
-      "premium_discount_pct": -0.380900598092037,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (736.44) × 5 年 PSR 中位數 (0.55x)"
+      "fair_value": 347.08,
+      "undervalued_price": 295.02,
+      "overvalued_price": 399.14,
+      "premium_discount_pct": -0.27826437708885554,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (736.44) × 5 年 PSR (0.55x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "2377.TW",
@@ -5632,12 +5632,12 @@
       "is_high_dividend": false,
       "profile_reason": "未完全命中純「高波動成長型」門檻（未符合：CAGR=+8.2% 且 t_obs_all=1.00 偏低）；改採 6 維標準化歐氏距離，最接近「高波動成長型」（D=0.93，次近為「題材脈衝型」D=2.16）",
       "current_price": 124.5,
-      "fair_value": 124.5,
-      "undervalued_price": 105.83,
-      "overvalued_price": 143.17,
-      "premium_discount_pct": 0.0,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (261.26) × 5 年 PSR 中位數 (0.48x)"
+      "fair_value": 118.53,
+      "undervalued_price": 100.75,
+      "overvalued_price": 136.31,
+      "premium_discount_pct": 0.05036699569729186,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (261.26) × 5 年 PSR (0.48x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "2356.TW",
@@ -5667,12 +5667,12 @@
       "is_high_dividend": false,
       "profile_reason": "未完全命中純「高波動成長型」門檻（未符合：CAGR=+5.2% 且 t_obs_all=0.73 偏低）；改採 6 維標準化歐氏距離，最接近「高波動成長型」（D=1.40，次近為「景氣循環型」D=2.69）",
       "current_price": 40.65,
-      "fair_value": 66.92,
-      "undervalued_price": 56.88,
-      "overvalued_price": 76.96,
-      "premium_discount_pct": -0.39255825574000436,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (254.65) × 5 年 PSR 中位數 (0.26x)"
+      "fair_value": 58.47,
+      "undervalued_price": 49.7,
+      "overvalued_price": 67.24,
+      "premium_discount_pct": -0.3047716516866956,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (254.65) × 5 年 PSR (0.26x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "2324.TW",
@@ -5702,12 +5702,12 @@
       "is_high_dividend": false,
       "profile_reason": "未完全命中純「高波動成長型」門檻（未符合：CAGR=+3.4% 且 t_obs_all=0.53 偏低）；改採 6 維標準化歐氏距離，最接近「高波動成長型」（D=1.54，次近為「景氣循環型」D=2.24）",
       "current_price": 25.9,
-      "fair_value": 38.01,
-      "undervalued_price": 32.31,
-      "overvalued_price": 43.71,
-      "premium_discount_pct": -0.3186003783601612,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (201.72) × 5 年 PSR 中位數 (0.19x)"
+      "fair_value": 34.79,
+      "undervalued_price": 29.57,
+      "overvalued_price": 40.01,
+      "premium_discount_pct": -0.25553321016009556,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (201.72) × 5 年 PSR (0.19x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "2353.TW",
@@ -5947,12 +5947,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=88.0% >= 40%，且歷年 CAGR=+19.3%、t_obs_all=1.96、R²=0.64）",
       "current_price": 553.0,
-      "fair_value": 1115.72,
-      "undervalued_price": 948.36,
-      "overvalued_price": 1283.08,
-      "premium_discount_pct": -0.5043559315957409,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (105.11) × 5 年 PSR 中位數 (10.62x)"
+      "fair_value": 891.36,
+      "undervalued_price": 757.66,
+      "overvalued_price": 1025.06,
+      "premium_discount_pct": -0.3795997127984204,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (105.11) × 5 年 PSR (10.62x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "8046.TW",
@@ -6052,12 +6052,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=81.8% >= 40%，且歷年 CAGR=+14.7%、t_obs_all=1.45、R²=0.51）",
       "current_price": 603.0,
-      "fair_value": 1178.22,
-      "undervalued_price": 1001.49,
-      "overvalued_price": 1354.95,
-      "premium_discount_pct": -0.4882110301980954,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (175.36) × 5 年 PSR 中位數 (6.72x)"
+      "fair_value": 1171.64,
+      "undervalued_price": 995.89,
+      "overvalued_price": 1347.39,
+      "premium_discount_pct": -0.48533679287153053,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (175.36) × 5 年 PSR (6.72x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "2383.TW",
@@ -6087,12 +6087,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=77.0% >= 40%，且歷年 CAGR=+26.9%、t_obs_all=2.41、R²=0.87）",
       "current_price": 3185.0,
-      "fair_value": 6547.59,
-      "undervalued_price": 5565.45,
-      "overvalued_price": 7529.73,
-      "premium_discount_pct": -0.5135614783454676,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (463.70) × 5 年 PSR 中位數 (14.12x)"
+      "fair_value": 5914.48,
+      "undervalued_price": 5027.31,
+      "overvalued_price": 6801.65,
+      "premium_discount_pct": -0.46149112009847015,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (463.70) × 5 年 PSR (14.12x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "3661.TW",
@@ -6122,12 +6122,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=76.1% >= 40%，且歷年 CAGR=+39.8%、t_obs_all=2.06、R²=0.89）",
       "current_price": 3810.0,
-      "fair_value": 6587.28,
-      "undervalued_price": 5599.19,
-      "overvalued_price": 7575.37,
-      "premium_discount_pct": -0.4216125623929755,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (499.82) × 5 年 PSR 中位數 (13.18x)"
+      "fair_value": 5188.41,
+      "undervalued_price": 4410.15,
+      "overvalued_price": 5966.67,
+      "premium_discount_pct": -0.26567098590897786,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (499.82) × 5 年 PSR (13.18x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "3443.TW",
@@ -6157,12 +6157,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=83.0% >= 40%，且歷年 CAGR=+29.5%、t_obs_all=2.09、R²=0.65）",
       "current_price": 6025.0,
-      "fair_value": 6025.0,
-      "undervalued_price": 5121.25,
-      "overvalued_price": 6928.75,
-      "premium_discount_pct": 0.0,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (421.60) × 5 年 PSR 中位數 (14.29x)"
+      "fair_value": 5281.54,
+      "undervalued_price": 4489.31,
+      "overvalued_price": 6073.77,
+      "premium_discount_pct": 0.1407657615013802,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (421.60) × 5 年 PSR (14.29x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "6415.TW",
@@ -6192,12 +6192,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=78.2% >= 40%，且歷年 CAGR=+16.6%、t_obs_all=1.11、R²=0.64）",
       "current_price": 308.0,
-      "fair_value": 475.59,
-      "undervalued_price": 404.25,
-      "overvalued_price": 546.93,
-      "premium_discount_pct": -0.3523833554111735,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (60.50) × 5 年 PSR 中位數 (7.86x)"
+      "fair_value": 408.72,
+      "undervalued_price": 347.41,
+      "overvalued_price": 470.03,
+      "premium_discount_pct": -0.24642787238207087,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (60.50) × 5 年 PSR (7.86x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "6409.TW",
@@ -6227,12 +6227,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=56.2% >= 40%，且歷年 CAGR=+21.2%、t_obs_all=2.03、R²=0.82）",
       "current_price": 777.0,
-      "fair_value": 863.9,
-      "undervalued_price": 734.31,
-      "overvalued_price": 993.48,
-      "premium_discount_pct": -0.10059034610487327,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (227.96) × 5 年 PSR 中位數 (3.79x)"
+      "fair_value": 821.85,
+      "undervalued_price": 698.57,
+      "overvalued_price": 945.13,
+      "premium_discount_pct": -0.05457200219018077,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (227.96) × 5 年 PSR (3.79x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "5269.TW",
@@ -6262,12 +6262,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=59.3% >= 40%，且歷年 CAGR=+23.2%、t_obs_all=1.46、R²=0.85）",
       "current_price": 1215.0,
-      "fair_value": 1215.0,
-      "undervalued_price": 1032.75,
-      "overvalued_price": 1397.25,
-      "premium_discount_pct": 0.0,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (166.73) × 5 年 PSR 中位數 (7.29x)"
+      "fair_value": 1236.19,
+      "undervalued_price": 1050.76,
+      "overvalued_price": 1421.62,
+      "premium_discount_pct": -0.017141377943519998,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (166.73) × 5 年 PSR (7.29x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "3653.TW",
@@ -6297,12 +6297,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=82.6% >= 40%，且歷年 CAGR=+29.6%、t_obs_all=2.10、R²=0.73）",
       "current_price": 5120.0,
-      "fair_value": 5090.56,
-      "undervalued_price": 4326.98,
-      "overvalued_price": 5854.14,
-      "premium_discount_pct": 0.0057832537088255975,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (186.62) × 5 年 PSR 中位數 (27.28x)"
+      "fair_value": 5276.82,
+      "undervalued_price": 4485.3,
+      "overvalued_price": 6068.34,
+      "premium_discount_pct": -0.02971865631194537,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (186.62) × 5 年 PSR (27.28x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "3533.TW",
@@ -6332,12 +6332,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=67.4% >= 40%，且歷年 CAGR=+26.7%、t_obs_all=2.37、R²=0.91）",
       "current_price": 1725.0,
-      "fair_value": 1898.73,
-      "undervalued_price": 1613.92,
-      "overvalued_price": 2183.54,
-      "premium_discount_pct": -0.09149800129560282,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (338.50) × 5 年 PSR 中位數 (5.61x)"
+      "fair_value": 1913.93,
+      "undervalued_price": 1626.84,
+      "overvalued_price": 2201.02,
+      "premium_discount_pct": -0.09871311907959024,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (338.50) × 5 年 PSR (5.61x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "2059.TW",
@@ -6367,12 +6367,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=74.5% >= 40%，且歷年 CAGR=+24.4%、t_obs_all=2.34、R²=0.77）",
       "current_price": 5870.0,
-      "fair_value": 9695.97,
-      "undervalued_price": 8241.57,
-      "overvalued_price": 11150.37,
-      "premium_discount_pct": -0.39459383640832213,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (404.75) × 5 年 PSR 中位數 (23.96x)"
+      "fair_value": 9258.09,
+      "undervalued_price": 7869.38,
+      "overvalued_price": 10646.8,
+      "premium_discount_pct": -0.36595993342039235,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (404.75) × 5 年 PSR (23.96x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "6446.TW",
@@ -6402,12 +6402,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=60.2% >= 40%，且歷年 CAGR=+18.5%、t_obs_all=1.12、R²=0.59）",
       "current_price": 1445.0,
-      "fair_value": 1370.76,
-      "undervalued_price": 1165.15,
-      "overvalued_price": 1576.37,
-      "premium_discount_pct": 0.054159736204733244,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (57.14) × 5 年 PSR 中位數 (23.99x)"
+      "fair_value": 1213.91,
+      "undervalued_price": 1031.82,
+      "overvalued_price": 1396.0,
+      "premium_discount_pct": 0.19036831396067244,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (57.14) × 5 年 PSR (23.99x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "1519.TW",
@@ -6437,12 +6437,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=58.0% >= 40%，且歷年 CAGR=+19.4%、t_obs_all=2.18、R²=0.66）",
       "current_price": 610.0,
-      "fair_value": 720.59,
-      "undervalued_price": 612.5,
-      "overvalued_price": 828.68,
-      "premium_discount_pct": -0.15347146088621832,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (66.58) × 5 年 PSR 中位數 (10.82x)"
+      "fair_value": 731.6,
+      "undervalued_price": 621.86,
+      "overvalued_price": 841.34,
+      "premium_discount_pct": -0.16621104428649536,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (66.58) × 5 年 PSR (10.82x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "1513.TW",
@@ -6472,12 +6472,12 @@
       "is_high_dividend": false,
       "profile_reason": "未完全命中純「高波動成長型」門檻（未符合：volatility_1y=38.9% 未達 >= 40%）；改採 6 維標準化歐氏距離，最接近「高波動成長型」（D=1.40，次近為「高爆發成長型」D=1.87）",
       "current_price": 141.0,
-      "fair_value": 160.03,
-      "undervalued_price": 136.03,
-      "overvalued_price": 184.03,
-      "premium_discount_pct": -0.11891520339936268,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (57.60) × 5 年 PSR 中位數 (2.78x)"
+      "fair_value": 158.88,
+      "undervalued_price": 135.05,
+      "overvalued_price": 182.71,
+      "premium_discount_pct": -0.11253776435045315,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (57.60) × 5 年 PSR (2.78x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "1504.TW",
@@ -6507,12 +6507,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=49.7% >= 40%，且歷年 CAGR=+7.8%、t_obs_all=1.23、R²=0.84）",
       "current_price": 59.7,
-      "fair_value": 71.21,
-      "undervalued_price": 60.53,
-      "overvalued_price": 81.89,
-      "premium_discount_pct": -0.16163459116782108,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (26.91) × 5 年 PSR 中位數 (2.65x)"
+      "fair_value": 74.47,
+      "undervalued_price": 63.3,
+      "overvalued_price": 85.64,
+      "premium_discount_pct": -0.19833488971479185,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (26.91) × 5 年 PSR (2.65x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "1590.TW",
@@ -6542,12 +6542,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=45.4% >= 40%，且歷年 CAGR=+16.4%、t_obs_all=1.47、R²=0.90）",
       "current_price": 1015.0,
-      "fair_value": 1422.05,
-      "undervalued_price": 1208.74,
-      "overvalued_price": 1635.36,
-      "premium_discount_pct": -0.28624169333005167,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (213.63) × 5 年 PSR 中位數 (6.66x)"
+      "fair_value": 1272.69,
+      "undervalued_price": 1081.79,
+      "overvalued_price": 1463.59,
+      "premium_discount_pct": -0.20247664395885878,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (213.63) × 5 年 PSR (6.66x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "2049.TW",
@@ -6577,12 +6577,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=61.5% >= 40%，且歷年 CAGR=+13.3%、t_obs_all=1.27、R²=0.58）",
       "current_price": 384.5,
-      "fair_value": 345.6,
-      "undervalued_price": 293.76,
-      "overvalued_price": 397.44,
-      "premium_discount_pct": 0.11255787037037024,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (80.56) × 5 年 PSR 中位數 (4.29x)"
+      "fair_value": 321.35,
+      "undervalued_price": 273.15,
+      "overvalued_price": 369.55,
+      "premium_discount_pct": 0.19651470359421186,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (80.56) × 5 年 PSR (4.29x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "9910.TW",
@@ -6612,12 +6612,12 @@
       "is_high_dividend": true,
       "profile_reason": "持續高配息且具填息趨勢（近 1 年殖利率 7.55% >= 5.0%、近 3 年均殖利率 5.54% >= 4.5%，且歷年 t=2.11 > 0.5、R²=0.91 > 0.40）",
       "current_price": 54.3,
-      "fair_value": 92.94,
-      "undervalued_price": 79.0,
-      "overvalued_price": 106.88,
-      "premium_discount_pct": -0.4157521063367705,
-      "valuation_model_name": "高股息 5 年平均殖利率估值法",
-      "valuation_basis_note": "近 1 年現金股利 (4.10) ÷ 過去 5 年平均殖利率 (4.41%)"
+      "fair_value": 77.22,
+      "undervalued_price": 65.64,
+      "overvalued_price": 88.8,
+      "premium_discount_pct": -0.2968143066943726,
+      "valuation_model_name": "高股息雙錨估值（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 殖利率法 [平滑年股利 (4.10) ÷ 還原修正 3 年均殖利率 (4.64%) = 88.36] ＋ 50% 3 年對數趨勢線 (66.08)"
     },
     {
       "symbol": "9904.TW",
@@ -6647,12 +6647,12 @@
       "is_high_dividend": true,
       "profile_reason": "持續高配息且具填息趨勢（近 1 年殖利率 5.44% >= 5.0%、近 3 年均殖利率 4.88% >= 4.5%，且歷年 t=0.81 > 0.5、R²=0.84 > 0.40）",
       "current_price": 23.9,
-      "fair_value": 27.08,
-      "undervalued_price": 23.02,
-      "overvalued_price": 31.14,
-      "premium_discount_pct": -0.11742985160523356,
-      "valuation_model_name": "高股息 5 年平均殖利率估值法",
-      "valuation_basis_note": "近 1 年現金股利 (1.30) ÷ 過去 5 年平均殖利率 (4.80%)"
+      "fair_value": 26.94,
+      "undervalued_price": 22.9,
+      "overvalued_price": 30.98,
+      "premium_discount_pct": -0.1128433697650233,
+      "valuation_model_name": "高股息雙錨估值（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 殖利率法 [平滑年股利 (1.30) ÷ 還原修正 3 年均殖利率 (4.56%) = 28.52] ＋ 50% 3 年對數趨勢線 (25.36)"
     },
     {
       "symbol": "1402.TW",
@@ -6752,12 +6752,12 @@
       "is_high_dividend": true,
       "profile_reason": "持續高配息且具填息趨勢（近 1 年殖利率 5.19% >= 5.0%、近 3 年均殖利率 6.36% >= 4.5%，且歷年 t=2.57 > 0.5、R²=0.93 > 0.40）",
       "current_price": 289.0,
-      "fair_value": 232.4,
-      "undervalued_price": 197.54,
-      "overvalued_price": 267.26,
-      "premium_discount_pct": 0.24354561101549055,
-      "valuation_model_name": "高股息 5 年平均殖利率估值法",
-      "valuation_basis_note": "近 1 年現金股利 (15.00) ÷ 過去 5 年平均殖利率 (6.45%)"
+      "fair_value": 230.87,
+      "undervalued_price": 196.24,
+      "overvalued_price": 265.5,
+      "premium_discount_pct": 0.2517867197990211,
+      "valuation_model_name": "高股息雙錨估值（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 殖利率法 [平滑年股利 (15.00) ÷ 還原修正 3 年均殖利率 (6.09%) = 246.34] ＋ 50% 3 年對數趨勢線 (215.40)"
     },
     {
       "symbol": "2105.TW",
@@ -6822,12 +6822,12 @@
       "is_high_dividend": false,
       "profile_reason": "未完全命中純「高波動成長型」門檻（未符合：CAGR=+5.0% 且 t_obs_all=0.63 偏低）；改採 6 維標準化歐氏距離，最接近「高波動成長型」（D=1.52，次近為「景氣循環型」D=2.27）",
       "current_price": 28.35,
-      "fair_value": 37.33,
-      "undervalued_price": 31.73,
-      "overvalued_price": 42.93,
-      "premium_discount_pct": -0.24055718238763113,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (40.35) × 5 年 PSR 中位數 (0.93x)"
+      "fair_value": 33.9,
+      "undervalued_price": 28.81,
+      "overvalued_price": 38.98,
+      "premium_discount_pct": -0.1637168029064977,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (40.35) × 5 年 PSR (0.93x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "2313.TW",
@@ -6857,12 +6857,12 @@
       "is_high_dividend": false,
       "profile_reason": "未完全命中純「高波動成長型」門檻（未符合：CAGR=+4.6% 且 t_obs_all=0.50 偏低）；改採 6 維標準化歐氏距離，最接近「高波動成長型」（D=3.13，次近為「景氣循環型」D=3.31）",
       "current_price": 175.5,
-      "fair_value": 227.13,
-      "undervalued_price": 193.06,
-      "overvalued_price": 261.2,
-      "premium_discount_pct": -0.22731475366530174,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (68.82) × 5 年 PSR 中位數 (3.30x)"
+      "fair_value": 217.47,
+      "undervalued_price": 184.85,
+      "overvalued_price": 250.09,
+      "premium_discount_pct": -0.19299213684646155,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (68.82) × 5 年 PSR (3.30x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "2347.TW",
@@ -6892,12 +6892,12 @@
       "is_high_dividend": true,
       "profile_reason": "持續高配息且具填息趨勢（近 1 年殖利率 5.73% >= 5.0%、近 3 年均殖利率 5.26% >= 4.5%，且歷年 t=1.10 > 0.5、R²=0.83 > 0.40）",
       "current_price": 73.3,
-      "fair_value": 62.66,
-      "undervalued_price": 53.26,
-      "overvalued_price": 72.06,
-      "premium_discount_pct": 0.16980534713944806,
-      "valuation_model_name": "高股息 5 年平均殖利率估值法",
-      "valuation_basis_note": "近 1 年現金股利 (4.20) ÷ 過去 5 年平均殖利率 (6.70%)"
+      "fair_value": 81.43,
+      "undervalued_price": 69.22,
+      "overvalued_price": 93.64,
+      "premium_discount_pct": -0.0998403162009357,
+      "valuation_model_name": "高股息雙錨估值（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 殖利率法 [平滑年股利 (4.20) ÷ 還原修正 3 年均殖利率 (4.94%) = 85.03] ＋ 50% 3 年對數趨勢線 (77.83)"
     },
     {
       "symbol": "2360.TW",
@@ -6927,12 +6927,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=79.4% >= 40%，且歷年 CAGR=+15.8%、t_obs_all=1.82、R²=0.89）",
       "current_price": 887.0,
-      "fair_value": 2789.3,
-      "undervalued_price": 2370.91,
-      "overvalued_price": 3207.7,
-      "premium_discount_pct": -0.6819990678664898,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (122.51) × 5 年 PSR 中位數 (22.77x)"
+      "fair_value": 2439.48,
+      "undervalued_price": 2073.56,
+      "overvalued_price": 2805.4,
+      "premium_discount_pct": -0.6363979208683819,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (122.51) × 5 年 PSR (22.77x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "2371.TW",
@@ -6997,12 +6997,12 @@
       "is_high_dividend": true,
       "profile_reason": "持續高配息且具填息趨勢（近 1 年殖利率 7.29% >= 5.0%、近 3 年均殖利率 7.18% >= 4.5%，且歷年 t=2.13 > 0.5、R²=0.93 > 0.40）",
       "current_price": 98.7,
-      "fair_value": 95.01,
-      "undervalued_price": 80.76,
-      "overvalued_price": 109.26,
-      "premium_discount_pct": 0.03883798493045143,
-      "valuation_model_name": "高股息 5 年平均殖利率估值法",
-      "valuation_basis_note": "近 1 年現金股利 (7.20) ÷ 過去 5 年平均殖利率 (7.58%)"
+      "fair_value": 110.39,
+      "undervalued_price": 93.83,
+      "overvalued_price": 126.95,
+      "premium_discount_pct": -0.1058973009489792,
+      "valuation_model_name": "高股息雙錨估值（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 殖利率法 [平滑年股利 (7.20) ÷ 還原修正 3 年均殖利率 (5.99%) = 120.17] ＋ 50% 3 年對數趨勢線 (100.61)"
     },
     {
       "symbol": "2449.TW",
@@ -7032,12 +7032,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=72.9% >= 40%，且歷年 CAGR=+13.1%、t_obs_all=1.43、R²=0.83）",
       "current_price": 160.5,
-      "fair_value": 311.53,
-      "undervalued_price": 264.8,
-      "overvalued_price": 358.26,
-      "premium_discount_pct": -0.48480082175071415,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (33.09) × 5 年 PSR 中位數 (9.42x)"
+      "fair_value": 301.71,
+      "undervalued_price": 256.45,
+      "overvalued_price": 346.97,
+      "premium_discount_pct": -0.46803221636670966,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (33.09) × 5 年 PSR (9.42x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "2474.TW",
@@ -7067,12 +7067,12 @@
       "is_high_dividend": true,
       "profile_reason": "持續高配息且具填息趨勢（近 1 年殖利率 6.78% >= 5.0%、近 3 年均殖利率 6.90% >= 4.5%，且歷年 t=1.30 > 0.5、R²=0.75 > 0.40）",
       "current_price": 200.5,
-      "fair_value": 171.49,
-      "undervalued_price": 145.77,
-      "overvalued_price": 197.21,
-      "premium_discount_pct": 0.1691643827628433,
-      "valuation_model_name": "高股息 5 年平均殖利率估值法",
-      "valuation_basis_note": "近 1 年現金股利 (13.59) ÷ 過去 5 年平均殖利率 (7.93%)"
+      "fair_value": 206.45,
+      "undervalued_price": 175.48,
+      "overvalued_price": 237.42,
+      "premium_discount_pct": -0.02882053766045045,
+      "valuation_model_name": "高股息雙錨估值（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 殖利率法 [平滑年股利 (13.59) ÷ 還原修正 3 年均殖利率 (6.28%) = 216.46] ＋ 50% 3 年對數趨勢線 (196.44)"
     },
     {
       "symbol": "3036.TW",
@@ -7102,12 +7102,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=51.0% >= 40%，且歷年 CAGR=+18.3%、t_obs_all=2.39、R²=0.94）",
       "current_price": 224.0,
-      "fair_value": 236.74,
-      "undervalued_price": 201.23,
-      "overvalued_price": 272.25,
-      "premium_discount_pct": -0.05381431105854528,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (1568.24) × 5 年 PSR 中位數 (0.15x)"
+      "fair_value": 218.72,
+      "undervalued_price": 185.91,
+      "overvalued_price": 251.53,
+      "premium_discount_pct": 0.024140453547915053,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (1568.24) × 5 年 PSR (0.15x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "3702.TW",
@@ -7137,12 +7137,12 @@
       "is_high_dividend": false,
       "profile_reason": "未完全命中純「高波動成長型」門檻（未符合：CAGR=+6.5% 且 t_obs_all=0.83 偏低）；改採 6 維標準化歐氏距離，最接近「高波動成長型」（D=1.20，次近為「題材脈衝型」D=1.98）",
       "current_price": 95.3,
-      "fair_value": 139.05,
-      "undervalued_price": 118.19,
-      "overvalued_price": 159.91,
-      "premium_discount_pct": -0.31463500142569,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (895.71) × 5 年 PSR 中位數 (0.16x)"
+      "fair_value": 113.1,
+      "undervalued_price": 96.13,
+      "overvalued_price": 130.06,
+      "premium_discount_pct": -0.15738282005519166,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (895.71) × 5 年 PSR (0.16x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "4938.TW",
@@ -7172,12 +7172,12 @@
       "is_high_dividend": false,
       "profile_reason": "未完全命中純「高波動成長型」門檻（未符合：volatility_1y=37.9% 未達 >= 40%）；改採 6 維標準化歐氏距離，最接近「高波動成長型」（D=1.30，次近為「穩定複利型」D=1.47）",
       "current_price": 89.2,
-      "fair_value": 89.2,
-      "undervalued_price": 75.82,
-      "overvalued_price": 102.58,
-      "premium_discount_pct": -3.421253158553128e-08,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (458.13) × 5 年 PSR 中位數 (0.19x)"
+      "fair_value": 84.36,
+      "undervalued_price": 71.71,
+      "overvalued_price": 97.01,
+      "premium_discount_pct": 0.057373126460907864,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (458.13) × 5 年 PSR (0.19x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "6176.TW",
@@ -7207,12 +7207,12 @@
       "is_high_dividend": true,
       "profile_reason": "持續高配息且具填息趨勢（近 1 年殖利率 9.11% >= 5.0%、近 3 年均殖利率 8.64% >= 4.5%，且歷年 t=1.05 > 0.5、R²=0.79 > 0.40）",
       "current_price": 78.7,
-      "fair_value": 75.7,
-      "undervalued_price": 64.34,
-      "overvalued_price": 87.05,
-      "premium_discount_pct": 0.039630078576514904,
-      "valuation_model_name": "高股息 5 年平均殖利率估值法",
-      "valuation_basis_note": "近 1 年現金股利 (7.17) ÷ 過去 5 年平均殖利率 (9.47%)"
+      "fair_value": 103.78,
+      "undervalued_price": 88.21,
+      "overvalued_price": 119.35,
+      "premium_discount_pct": -0.24166509011136839,
+      "valuation_model_name": "高股息雙錨估值（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 殖利率法 [平滑年股利 (7.17) ÷ 還原修正 3 年均殖利率 (7.01%) = 102.22] ＋ 50% 3 年對數趨勢線 (105.34)"
     },
     {
       "symbol": "6239.TW",
@@ -7242,12 +7242,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=72.3% >= 40%，且歷年 CAGR=+12.3%、t_obs_all=1.50、R²=0.76）",
       "current_price": 185.5,
-      "fair_value": 283.12,
-      "undervalued_price": 240.65,
-      "overvalued_price": 325.59,
-      "premium_discount_pct": -0.34480079118395024,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (123.88) × 5 年 PSR 中位數 (2.29x)"
+      "fair_value": 262.6,
+      "undervalued_price": 223.21,
+      "overvalued_price": 301.99,
+      "premium_discount_pct": -0.2936024371667937,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (123.88) × 5 年 PSR (2.29x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "6285.TW",
@@ -7277,12 +7277,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=75.9% >= 40%，且歷年 CAGR=+12.5%、t_obs_all=1.32、R²=0.87）",
       "current_price": 262.0,
-      "fair_value": 275.6,
-      "undervalued_price": 234.26,
-      "overvalued_price": 316.94,
-      "premium_discount_pct": -0.04934687953555883,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (298.40) × 5 年 PSR 中位數 (0.92x)"
+      "fair_value": 238.59,
+      "undervalued_price": 202.8,
+      "overvalued_price": 274.38,
+      "premium_discount_pct": 0.09811811056624342,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (298.40) × 5 年 PSR (0.92x) 與 3 年趨勢線折衷"
     },
     {
       "symbol": "8454.TW",
@@ -7347,12 +7347,12 @@
       "is_high_dividend": false,
       "profile_reason": "高波動伴隨長期正向成長（近 1 年波動率=43.6% >= 40%，且歷年 CAGR=+11.1%、t_obs_all=1.71、R²=0.79）",
       "current_price": 92.2,
-      "fair_value": 87.38,
-      "undervalued_price": 74.27,
-      "overvalued_price": 100.49,
-      "premium_discount_pct": 0.055161329231428136,
-      "valuation_model_name": "高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-      "valuation_basis_note": "TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 (148.27) × 5 年 PSR 中位數 (0.59x)"
+      "fair_value": 77.84,
+      "undervalued_price": 66.16,
+      "overvalued_price": 89.52,
+      "premium_discount_pct": 0.18448094743373833,
+      "valuation_model_name": "高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+      "valuation_basis_note": "TTM EPS <= 0，切換至 TTM SPS (148.27) × 5 年 PSR (0.59x) 與 3 年趨勢線折衷"
     }
   ]
 }

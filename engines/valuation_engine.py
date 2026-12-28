@@ -848,9 +848,45 @@ def _pit_ttm_metrics_as_of(
     }
 
 
-def _compute_log_trend_midpoint(closes_5y: np.ndarray) -> Optional[float]:
-    """Compute exp(a + b * (n - 1)) on up to 5 years of daily closes."""
-    valid = closes_5y[np.isfinite(closes_5y) & (closes_5y > 0)]
+def _compute_smooth_ttm_dividend(bars: Sequence[DailyBar], end_idx: Optional[int] = None) -> float:
+    """Compute trailing 1-year cash dividend immune to annual ex-dividend date shifts (O(1) slice-free).
+
+    Taiwan stocks pay once per year; if ex-date shifts 1 week earlier from one year to
+    the next, a naive 252-day sum double-counts 2 annual dividends (or drops to 0 the
+    next year). Scans at most ~275 trading bars backwards with zero list allocations.
+    """
+    last_i = (len(bars) - 1) if end_idx is None else end_idx
+    if last_i < 119:
+        return 0.0
+
+    # Fast integer-index scan (~252 trading days ~= 365 calendar days; 275 ~= 400 calendar days)
+    start_365 = max(0, last_i - 255)
+    start_400 = max(0, last_i - 280)
+
+    div_365: List[Tuple[int, float]] = []
+    div_400: List[Tuple[int, float]] = []
+    for i in range(last_i, start_400 - 1, -1):
+        d_val = bars[i].dividend
+        if d_val > 0.0:
+            div_400.append((i, d_val))
+            if i >= start_365:
+                div_365.append((i, d_val))
+
+    if not div_365:
+        if len(div_400) == 1:
+            return float(div_400[0][1])
+        return 0.0
+
+    # Annual payer whose ex-date shifted slightly earlier (2 payouts >= 200 trading days apart inside 255d):
+    if len(div_365) == 2 and (div_365[0][0] - div_365[1][0]) >= 200:
+        return float(div_365[0][1])
+
+    return float(sum(v for _, v in div_365))
+
+
+def _compute_log_trend_midpoint(closes_window: np.ndarray) -> Optional[float]:
+    """Compute exp(a + b * (n - 1)) on a window of daily closes."""
+    valid = closes_window[np.isfinite(closes_window) & (closes_window > 0)]
     if len(valid) < 30:
         return None
     _, a, b = compute_log_price_trend_r2(valid)
@@ -860,8 +896,35 @@ def _compute_log_trend_midpoint(closes_5y: np.ndarray) -> Optional[float]:
     return float(val) if math.isfinite(val) and val > 0 else None
 
 
+def _compute_bond_regime_midpoint(closes_up_to_t: np.ndarray) -> Optional[float]:
+    """Compute rate-regime-adaptive midpoint for Bond ETFs.
+
+    - Ultra-short T-bill ETFs (annualized vol < 3%, e.g. SGOV / 00864B): accrue interest
+      monotonically every day, so a 1Y log-price trendline tracks the current yield curve
+      without lagging behind like a trailing SMA.
+    - Duration bond ETFs (e.g. TLT): 50% 1Y SMA + 50% 2Y log-price trendline.
+    """
+    valid = closes_up_to_t[np.isfinite(closes_up_to_t) & (closes_up_to_t > 0)]
+    if len(valid) < 30:
+        return None
+    recent_1y = valid[-min(len(valid), TRADING_DAYS_PER_YEAR) :]
+    if len(recent_1y) >= 30:
+        rets = np.diff(recent_1y) / recent_1y[:-1]
+        vol_1y = float(np.std(rets, ddof=1) * math.sqrt(TRADING_DAYS_PER_YEAR))
+        if vol_1y < 0.03:
+            tr_1y = _compute_log_trend_midpoint(recent_1y)
+            if tr_1y is not None and math.isfinite(tr_1y) and tr_1y > 0:
+                return tr_1y
+
+    sma_1y = float(np.mean(recent_1y))
+    tr_2y = _compute_log_trend_midpoint(valid[-min(len(valid), 2 * TRADING_DAYS_PER_YEAR) :])
+    if tr_2y is not None and math.isfinite(tr_2y) and tr_2y > 0:
+        return 0.5 * sma_1y + 0.5 * tr_2y
+    return sma_1y
+
+
 def _compute_linear_ma_midpoint(closes_5y: np.ndarray) -> Optional[float]:
-    """Compute 5-year price linear regression / moving-average midpoint for bond ETFs."""
+    """Compute 5-year price linear regression / moving-average midpoint."""
     valid = closes_5y[np.isfinite(closes_5y) & (closes_5y > 0)]
     if len(valid) < 30:
         return None
@@ -878,11 +941,7 @@ def _compute_historical_multiples_pit(
     records: Sequence[QuarterlyFinancialRecord],
     as_of_date: str,
 ) -> Dict[str, List[float]]:
-    """Compute rolling 5-year historical PE, PBR, PSR, and trailing dividend yield strictly <= as_of_date.
-
-    Samples monthly (~21 trading days) over the past 5 years ending at `as_of_date`
-    to build clean, zero-lookahead historical multiple distributions.
-    """
+    """Compute rolling historical PE, PBR, PSR (5Y) and de-biased dividend yield (3Y) strictly <= as_of_date."""
     window = bars_up_to_t[-min(len(bars_up_to_t), 5 * TRADING_DAYS_PER_YEAR) :]
     if len(window) < 20:
         return {"pe": [], "pbr": [], "psr": [], "div_yield": []}
@@ -892,14 +951,21 @@ def _compute_historical_multiples_pit(
     psr_list: List[float] = []
     dy_list: List[float] = []
 
-    # Pre-extract arrays for fast trailing 12M dividend lookup
-    bar_dates = [b.date for b in bars_up_to_t]
-    bar_divs = np.array([b.dividend for b in bars_up_to_t], dtype=np.float64)
-    cum_divs = np.concatenate(([0.0], np.cumsum(bar_divs)))
     total_len = len(bars_up_to_t)
     start_offset = total_len - len(window)
+    dy_start_abs = max(120, total_len - 3 * TRADING_DAYS_PER_YEAR)
 
-    # Sample every 21 trading days (monthly) plus the final bar
+    # Precompute cumulative reverse dividend factor ONLY over the last 3 years (<= 760 bars, O(760))
+    # to undo yfinance auto_adjust=True dividend shrinkage when computing historical cash yields.
+    rev_div_map: Dict[int, float] = {}
+    acc = 1.0
+    for k in range(total_len - 1, dy_start_abs - 1, -1):
+        rev_div_map[k] = acc
+        d_k = bars_up_to_t[k].dividend
+        c_k = bars_up_to_t[k].close
+        if d_k > 0.0 and c_k > 0.0:
+            acc *= 1.0 + min(0.25, d_k / (c_k * acc))
+
     sample_indices = list(range(0, len(window), 21))
     if sample_indices[-1] != len(window) - 1:
         sample_indices.append(len(window) - 1)
@@ -910,12 +976,12 @@ def _compute_historical_multiples_pit(
         if bar.close <= 0:
             continue
 
-        # Trailing 252-day dividend yield (strictly <= bar.date)
-        if abs_idx >= 120:
-            div_start = max(0, abs_idx - TRADING_DAYS_PER_YEAR + 1)
-            ttm_div = float(cum_divs[abs_idx + 1] - cum_divs[div_start])
-            if ttm_div > 0:
-                dy = ttm_div / bar.close
+        # De-biased trailing 1Y cash dividend yield over past 3 years (strictly <= bar.date)
+        if abs_idx >= dy_start_abs:
+            ttm_div = _compute_smooth_ttm_dividend(bars_up_to_t, end_idx=abs_idx)
+            unadj_px = bar.close * rev_div_map.get(abs_idx, 1.0)
+            if ttm_div > 0 and unadj_px > 0:
+                dy = ttm_div / unadj_px
                 if 0.002 <= dy <= 0.25:
                     dy_list.append(dy)
 
@@ -968,6 +1034,9 @@ def compute_dynamic_fair_value(
         [b.close for b in bars_up_to_t[-min(len(bars_up_to_t), 5 * TRADING_DAYS_PER_YEAR) :]],
         dtype=np.float64,
     )
+    closes_3y = closes_5y[-min(len(closes_5y), 3 * TRADING_DAYS_PER_YEAR) :]
+    trend_3y = _compute_log_trend_midpoint(closes_3y)
+    trend_5y = _compute_log_trend_midpoint(closes_5y)
     snap = _pit_ttm_metrics_as_of(records, as_of_date) if records else {
         "ttm_eps": None,
         "ttm_sps": None,
@@ -976,9 +1045,8 @@ def compute_dynamic_fair_value(
     }
     multiples = _compute_historical_multiples_pit(bars_up_to_t, records, as_of_date)
 
-    # Trailing 12M cash dividend strictly <= as_of_date
-    div_window = bars_up_to_t[-min(len(bars_up_to_t), TRADING_DAYS_PER_YEAR) :]
-    ttm_div = float(sum(b.dividend for b in div_window)) if len(div_window) >= 120 else 0.0
+    # Smooth calendar-based trailing 1Y cash dividend strictly <= as_of_date (immune to ex-date shifts)
+    ttm_div = _compute_smooth_ttm_dividend(bars_up_to_t)
 
     def _finalize(
         fv: Optional[float],
@@ -1011,122 +1079,136 @@ def compute_dynamic_fair_value(
             is_fallback=is_fallback,
         )
 
-    # 0A. 債券／固定收益型
+    # 0A. 債券／固定收益型 (Rate-regime-adaptive 50% 1Y SMA + 50% 2Y Log-Trendline)
     if profile == "債券／固定收益型":
-        fv = _compute_linear_ma_midpoint(closes_5y)
+        fv = _compute_bond_regime_midpoint(closes_5y)
         return _finalize(
             fv,
-            model_name="債券 ETF 5 年均線回歸中軸",
-            basis_note=f"債券／固定收益型 ETF 採用過去 5 年價格線性回歸中軸 ({fv:.2f})" if fv else "",
+            model_name="債券 ETF 利率適應雙錨估值（1年均線＋2年趨勢線）",
+            basis_note=f"債券／固定收益型 ETF 採用 50% 1 年移動平均 ＋ 50% 2 年對數趨勢線中軸 ({fv:.2f})" if fv else "",
         )
 
-    # 0B. 金融／利率敏感型 (5Y PBR median primary; fallback to dividend yield / PE)
+    # 0B. 金融／利率敏感型 (50% 5Y PBR Median + 50% 3Y Log-Trendline; avoids TW missing-BVPS sawtooth)
     if profile == "金融／利率敏感型":
         if snap["bvps"] is not None and snap["bvps"] > 0 and multiples["pbr"]:
             med_pbr = float(np.median(multiples["pbr"]))
-            fv = snap["bvps"] * med_pbr
+            pbr_fv = snap["bvps"] * med_pbr
+            fv = (0.5 * pbr_fv + 0.5 * trend_3y) if trend_3y is not None else pbr_fv
             return _finalize(
                 fv,
-                model_name="金融股 5 年股價淨值比中位數 (PBR)",
-                basis_note=f"金融業以淨值為核心錨點：最新 BVPS ({snap['bvps']:.2f}) × 過去 5 年 PBR 中位數 ({med_pbr:.2f}x)",
+                model_name="金融股雙錨估值（50% 5 年 PBR ＋ 50% 3 年趨勢線）",
+                basis_note=(
+                    f"50% 淨值錨 [BVPS ({snap['bvps']:.2f}) × 5 年 PBR ({med_pbr:.2f}x) = {pbr_fv:.2f}] "
+                    f"＋ 50% 3 年對數趨勢線 ({trend_3y:.2f})"
+                    if trend_3y is not None
+                    else f"最新 BVPS ({snap['bvps']:.2f}) × 5 年 PBR 中位數 ({med_pbr:.2f}x)"
+                ),
                 multiple_used=med_pbr,
                 metric_used=snap["bvps"],
             )
         if ttm_div > 0 and multiples["div_yield"]:
             mean_dy = float(np.mean(multiples["div_yield"]))
             if mean_dy > 0.005:
-                fv = ttm_div / mean_dy
+                dy_fv = ttm_div / mean_dy
+                fv = (0.5 * dy_fv + 0.5 * trend_3y) if trend_3y is not None else dy_fv
                 return _finalize(
                     fv,
-                    model_name="金融股 5 年平均殖利率（PBR 降級替代）",
-                    basis_note=f"缺少有效 BVPS，降級採用近 1 年現金股利 ({ttm_div:.2f}) ÷ 5 年平均殖利率 ({mean_dy*100:.2f}%)",
+                    model_name="金融股雙錨降級（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
+                    basis_note=(
+                        f"缺少歷史 BVPS，降級採用 50% 修正殖利率 [{ttm_div:.2f} ÷ {mean_dy*100:.2f}% = {dy_fv:.2f}] "
+                        f"＋ 50% 3 年對數趨勢線 ({trend_3y:.2f})"
+                        if trend_3y is not None
+                        else f"近 1 年股利 ({ttm_div:.2f}) ÷ 3 年平均殖利率 ({mean_dy*100:.2f}%)"
+                    ),
                     multiple_used=mean_dy * 100.0,
                     metric_used=ttm_div,
                     is_fallback=True,
                 )
-        if snap["ttm_eps"] is not None and snap["ttm_eps"] > 0 and multiples["pe"]:
-            med_pe = float(np.median(multiples["pe"]))
-            fv = snap["ttm_eps"] * med_pe
-            return _finalize(
-                fv,
-                model_name="金融股 5 年 PE 中位數（PBR 降級替代）",
-                basis_note=f"缺少有效 BVPS / 殖利率，降級採用 TTM EPS ({snap['ttm_eps']:.2f}) × 5 年 PE 中位數 ({med_pe:.2f}x)",
-                multiple_used=med_pe,
-                metric_used=snap["ttm_eps"],
-                is_fallback=True,
-            )
-        fv = _compute_log_trend_midpoint(closes_5y)
+        fv = trend_3y or trend_5y
         return _finalize(
             fv,
-            model_name="5 年對數趨勢線中軸（金融股降級替代）",
-            basis_note="缺少有效 BVPS / PE，降級採用 5 年對數趨勢線中軸",
+            model_name="3 年對數趨勢線中軸（金融股降級替代）",
+            basis_note="缺少有效歷史 BVPS，降級採用 3 年對數趨勢線中軸",
             is_fallback=True,
         )
 
-    # 0C. 高波動成長型 (5Y PE median capped at 50x; fallback to 5Y PSR median when EPS <= 0)
+    # 0C. 高波動成長型 (50% 5Y PE median capped 50x + 50% 3Y Log-Trendline)
     if profile == "高波動成長型":
         if asset_type in ("ETF", "HIGH_DIV_ETF", "BOND_ETF"):
-            fv = _compute_log_trend_midpoint(closes_5y)
+            fv = trend_3y or trend_5y
             return _finalize(
                 fv,
-                model_name="ETF 5 年對數趨勢線中軸",
-                basis_note="ETF 採用過去 5 年對數價格線性回歸中軸",
+                model_name="ETF 3 年對數趨勢線中軸",
+                basis_note="ETF 採用過去 3 年對數價格線性回歸中軸",
                 is_fallback=True,
             )
         if snap["ttm_eps"] is not None and snap["ttm_eps"] > 0 and multiples["pe"]:
             med_pe = min(50.0, float(np.median(multiples["pe"])))
-            fv = snap["ttm_eps"] * med_pe
+            pe_fv = snap["ttm_eps"] * med_pe
+            fv = (0.5 * pe_fv + 0.5 * trend_3y) if trend_3y is not None else pe_fv
             return _finalize(
                 fv,
-                model_name="高波動成長 5 年 PE 中位數（上限 50x）",
-                basis_note=f"TTM EPS ({snap['ttm_eps']:.2f}) × 過去 5 年 PE 中位數 ({med_pe:.1f}x，上限鎖定 50x 防過熱)",
+                model_name="高波動成長雙錨估值（50% 5 年 PE 上限 50x ＋ 50% 3 年趨勢線）",
+                basis_note=(
+                    f"50% 基本面 [TTM EPS ({snap['ttm_eps']:.2f}) × 5 年 PE ({med_pe:.1f}x) = {pe_fv:.2f}] "
+                    f"＋ 50% 3 年對數趨勢線 ({trend_3y:.2f})"
+                    if trend_3y is not None
+                    else f"TTM EPS ({snap['ttm_eps']:.2f}) × 5 年 PE 中位數 ({med_pe:.1f}x，上限 50x)"
+                ),
                 multiple_used=med_pe,
                 metric_used=snap["ttm_eps"],
             )
         if snap["ttm_sps"] is not None and snap["ttm_sps"] > 0 and multiples["psr"]:
             med_psr = float(np.median(multiples["psr"]))
-            fv = snap["ttm_sps"] * med_psr
+            psr_fv = snap["ttm_sps"] * med_psr
+            fv = (0.5 * psr_fv + 0.5 * trend_3y) if trend_3y is not None else psr_fv
             return _finalize(
                 fv,
-                model_name="高波動成長 5 年 PSR 中位數（EPS<=0 降級）",
-                basis_note=f"TTM EPS <= 0 或缺歷史 PE，切換至 TTM 每股營收 ({snap['ttm_sps']:.2f}) × 5 年 PSR 中位數 ({med_psr:.2f}x)",
+                model_name="高波動成長 5 年 PSR ＋ 趨勢線（EPS<=0 降級）",
+                basis_note=f"TTM EPS <= 0，切換至 TTM SPS ({snap['ttm_sps']:.2f}) × 5 年 PSR ({med_psr:.2f}x) 與 3 年趨勢線折衷",
                 multiple_used=med_psr,
                 metric_used=snap["ttm_sps"],
                 is_fallback=True,
             )
-        fv = _compute_log_trend_midpoint(closes_5y)
+        fv = trend_3y or trend_5y
         return _finalize(
             fv,
-            model_name="5 年對數趨勢線中軸（降級替代）",
-            basis_note="缺少有效 EPS 與 SPS 財報，降級採用 5 年對數趨勢線中軸",
+            model_name="3 年對數趨勢線中軸（降級替代）",
+            basis_note="缺少有效 EPS 與 SPS 財報，降級採用 3 年對數趨勢線中軸",
             is_fallback=True,
         )
 
-    # 0. 高股息型 (現金殖利率估值法)
+    # 0. 高股息型 (50% 修正後 3 年平均殖利率法 ＋ 50% 3 年對數趨勢線)
     if profile == "高股息型":
         if ttm_div > 0 and multiples["div_yield"]:
             mean_dy = float(np.mean(multiples["div_yield"]))
             if mean_dy > 0.005:
-                fv = ttm_div / mean_dy
+                dy_fv = ttm_div / mean_dy
+                fv = (0.5 * dy_fv + 0.5 * trend_3y) if trend_3y is not None else dy_fv
                 return _finalize(
                     fv,
-                    model_name="高股息 5 年平均殖利率估值法",
-                    basis_note=f"近 1 年現金股利 ({ttm_div:.2f}) ÷ 過去 5 年平均殖利率 ({mean_dy*100:.2f}%)",
+                    model_name="高股息雙錨估值（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
+                    basis_note=(
+                        f"50% 殖利率法 [平滑年股利 ({ttm_div:.2f}) ÷ 還原修正 3 年均殖利率 ({mean_dy*100:.2f}%) = {dy_fv:.2f}] "
+                        f"＋ 50% 3 年對數趨勢線 ({trend_3y:.2f})"
+                        if trend_3y is not None
+                        else f"平滑年股利 ({ttm_div:.2f}) ÷ 還原修正 3 年平均殖利率 ({mean_dy*100:.2f}%)"
+                    ),
                     multiple_used=mean_dy * 100.0,
                     metric_used=ttm_div,
                 )
-        fv = _compute_log_trend_midpoint(closes_5y)
+        fv = trend_3y or trend_5y
         return _finalize(
             fv,
-            model_name="5 年對數趨勢線中軸（配息歷史不足降級）",
-            basis_note="歷史配息資料不足以計算 5 年平均殖利率，降級採用 5 年對數價格趨勢線中軸",
+            model_name="3 年對數趨勢線中軸（配息歷史不足降級）",
+            basis_note="歷史配息資料不足，降級採用 3 年對數價格趨勢線中軸",
             is_fallback=True,
         )
 
     # 1. 穩健複利型
     if profile == "穩定複利型":
         if asset_type in ("ETF", "HIGH_DIV_ETF", "BOND_ETF"):
-            fv = _compute_log_trend_midpoint(closes_5y)
+            fv = trend_5y
             return _finalize(
                 fv,
                 model_name="ETF 5 年對數趨勢線中軸",
@@ -1134,31 +1216,38 @@ def compute_dynamic_fair_value(
             )
         if snap["ttm_eps"] is not None and snap["ttm_eps"] > 0 and multiples["pe"]:
             med_pe = float(np.median(multiples["pe"]))
-            fv = snap["ttm_eps"] * med_pe
+            pe_fv = snap["ttm_eps"] * med_pe
+            fv = (0.5 * pe_fv + 0.5 * trend_3y) if trend_3y is not None else pe_fv
             return _finalize(
                 fv,
-                model_name="5 年滾動本益比中位數 (PE)",
-                basis_note=f"TTM EPS ({snap['ttm_eps']:.2f}) × 過去 5 年 PE 中位數 ({med_pe:.2f}x)",
+                model_name="穩定複利雙錨估值（50% 5 年 PE ＋ 50% 3 年趨勢線）",
+                basis_note=(
+                    f"50% 基本面 [TTM EPS ({snap['ttm_eps']:.2f}) × 5 年 PE ({med_pe:.2f}x) = {pe_fv:.2f}] "
+                    f"＋ 50% 3 年對數趨勢線 ({trend_3y:.2f})"
+                    if trend_3y is not None
+                    else f"TTM EPS ({snap['ttm_eps']:.2f}) × 過去 5 年 PE 中位數 ({med_pe:.2f}x)"
+                ),
                 multiple_used=med_pe,
                 metric_used=snap["ttm_eps"],
             )
-        # Fallback: PBR -> Log Trendline
+        # Fallback: PBR + Trendline -> Log Trendline
         if snap["bvps"] is not None and snap["bvps"] > 0 and multiples["pbr"]:
             med_pbr = float(np.median(multiples["pbr"]))
-            fv = snap["bvps"] * med_pbr
+            pbr_fv = snap["bvps"] * med_pbr
+            fv = (0.5 * pbr_fv + 0.5 * trend_3y) if trend_3y is not None else pbr_fv
             return _finalize(
                 fv,
-                model_name="5 年股價淨值比中位數（PE 降級替代）",
-                basis_note=f"TTM EPS <= 0 或缺少歷史 PE，降級改用 BVPS ({snap['bvps']:.2f}) × 5 年 PBR 中位數 ({med_pbr:.2f}x)",
+                model_name="5 年 PBR ＋ 趨勢線（PE 降級替代）",
+                basis_note=f"TTM EPS <= 0 或缺歷史 PE，降級採 BVPS ({snap['bvps']:.2f}) × 5 年 PBR ({med_pbr:.2f}x) 與 3 年趨勢線折衷",
                 multiple_used=med_pbr,
                 metric_used=snap["bvps"],
                 is_fallback=True,
             )
-        fv = _compute_log_trend_midpoint(closes_5y)
+        fv = trend_3y or trend_5y
         return _finalize(
             fv,
-            model_name="5 年對數趨勢線中軸（降級替代）",
-            basis_note="缺少有效 TTM EPS / PE 歷史，降級採用 5 年對數價格線性回歸中軸",
+            model_name="3 年對數趨勢線中軸（降級替代）",
+            basis_note="缺少有效 TTM EPS / PE 歷史，降級採用 3 年對數價格線性回歸中軸",
             is_fallback=True,
         )
 
@@ -1260,43 +1349,50 @@ def compute_dynamic_fair_value(
             is_fallback=True,
         )
 
-    # 4. 防禦牛皮型
+    # 4. 防禦牛皮型 (50% 修正殖利率 ＋ 50% 3 年對數趨勢線)
     if profile == "防禦牛皮型":
         if asset_type == "BOND_ETF":
-            fv = _compute_linear_ma_midpoint(closes_5y)
+            fv = _compute_bond_regime_midpoint(closes_5y)
             return _finalize(
                 fv,
-                model_name="債券 ETF 5 年均線回歸中軸",
-                basis_note=f"債券型 ETF 採用過去 5 年價格線性回歸中軸 ({fv:.2f})" if fv else "",
+                model_name="債券 ETF 利率適應雙錨估值",
+                basis_note=f"債券型 ETF 採用 50% 1 年均線 ＋ 50% 2 年對數趨勢線中軸 ({fv:.2f})" if fv else "",
             )
         if ttm_div > 0 and multiples["div_yield"]:
             mean_dy = float(np.mean(multiples["div_yield"]))
             if mean_dy > 0.002:
-                fv = ttm_div / mean_dy
+                dy_fv = ttm_div / mean_dy
+                fv = (0.5 * dy_fv + 0.5 * trend_3y) if trend_3y is not None else dy_fv
                 return _finalize(
                     fv,
-                    model_name="5 年平均現金殖利率估值法",
-                    basis_note=f"近 1 年現金股利 ({ttm_div:.2f}) ÷ 過去 5 年平均殖利率 ({mean_dy*100:.2f}%)",
+                    model_name="防禦牛皮雙錨估值（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
+                    basis_note=(
+                        f"50% 殖利率法 [平滑年股利 ({ttm_div:.2f}) ÷ 還原修正 3 年均殖利率 ({mean_dy*100:.2f}%) = {dy_fv:.2f}] "
+                        f"＋ 50% 3 年對數趨勢線 ({trend_3y:.2f})"
+                        if trend_3y is not None
+                        else f"平滑年股利 ({ttm_div:.2f}) ÷ 3 年平均殖利率 ({mean_dy*100:.2f}%)"
+                    ),
                     multiple_used=mean_dy * 100.0,
                     metric_used=ttm_div,
                 )
         # Fallback if non-dividend-paying defensive asset
         if snap["ttm_eps"] is not None and snap["ttm_eps"] > 0 and multiples["pe"]:
             med_pe = float(np.median(multiples["pe"]))
-            fv = snap["ttm_eps"] * med_pe
+            pe_fv = snap["ttm_eps"] * med_pe
+            fv = (0.5 * pe_fv + 0.5 * trend_3y) if trend_3y is not None else pe_fv
             return _finalize(
                 fv,
-                model_name="5 年 PE 中位數（無配息降級替代）",
-                basis_note=f"無現金配息紀錄，降級採用 TTM EPS ({snap['ttm_eps']:.2f}) × 5 年 PE 中位數 ({med_pe:.2f}x)",
+                model_name="5 年 PE ＋ 趨勢線（無配息降級替代）",
+                basis_note=f"無現金配息紀錄，降級採用 TTM EPS ({snap['ttm_eps']:.2f}) × 5 年 PE ({med_pe:.2f}x) 與 3 年趨勢線折衷",
                 multiple_used=med_pe,
                 metric_used=snap["ttm_eps"],
                 is_fallback=True,
             )
-        fv = _compute_linear_ma_midpoint(closes_5y)
+        fv = trend_3y or _compute_linear_ma_midpoint(closes_5y)
         return _finalize(
             fv,
-            model_name="5 年價格回歸中軸（降級替代）",
-            basis_note="無配息與 PE 歷史，降級採用過去 5 年價格線性回歸中軸",
+            model_name="3 年對數趨勢線中軸（降級替代）",
+            basis_note="無配息與 PE 歷史，降級採用過去 3 年對數趨勢線中軸",
             is_fallback=True,
         )
 
