@@ -298,7 +298,7 @@ def _render_ticker_deep_dive(market: MarketType, symbol: str) -> None:
     badge_color = PROFILE_BADGE_COLORS.get(row.growth_profile, "#334155")
     high_div_html = (
         ' <span style="background:#0ea5e9;color:#fff;padding:3px 10px;border-radius:999px;font-size:0.82rem;font-weight:600;">💰 高股息特徵</span>'
-        if row.is_high_dividend
+        if (row.is_high_dividend and row.growth_profile != "高股息型")
         else ""
     )
 
@@ -323,16 +323,18 @@ def _render_ticker_deep_dive(market: MarketType, symbol: str) -> None:
     st.markdown("### 💎 動態合理估值區間")
     prem_disc = row.premium_discount_pct
     if prem_disc is not None:
+        prem_val_str = f"{prem_disc * 100:+.1f}%"
         if prem_disc <= -0.15:
-            status_tag = f"🟢 明顯低估 ({prem_disc*100:+.1f}%)"
+            status_delta = "🟢 明顯低估"
         elif prem_disc < 0:
-            status_tag = f"🟢 折價區間 ({prem_disc*100:+.1f}%)"
+            status_delta = "🟢 折價區間"
         elif prem_disc <= 0.15:
-            status_tag = f"🟡 合理偏高 ({prem_disc*100:+.1f}%)"
+            status_delta = "🟡 合理偏高"
         else:
-            status_tag = f"🔴 明顯高估 ({prem_disc*100:+.1f}%)"
+            status_delta = "🔴 明顯高估"
     else:
-        status_tag = "—"
+        prem_val_str = "—"
+        status_delta = None
 
     k1, k2, k3, k4 = st.columns(4)
     k1.metric("目前收盤價", _fmt_num(row.current_price))
@@ -341,7 +343,7 @@ def _render_ticker_deep_dive(market: MarketType, symbol: str) -> None:
         "合理區間 (低估 0.85x ~ 高估 1.15x)",
         f"{_fmt_num(row.undervalued_price)} ~ {_fmt_num(row.overvalued_price)}",
     )
-    k4.metric("目前溢折價狀態", status_tag)
+    k4.metric("目前溢折價狀態", prem_val_str, delta=status_delta, delta_color="off")
 
     st.info(
         f"**採用模型**：{row.valuation_model_name}  \n"
