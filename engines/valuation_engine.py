@@ -1,0 +1,1605 @@
+"""Dynamic Stock Ranking, Growth Profile Classification & Fair Value Engine (SPEC 07).
+
+Strictly zero-mock & zero-lookahead:
+- All metrics (CAGR, MDD, Volatility, Sharpe, Sortino, HAC t_obs, directional R^2) are
+  computed dynamically from real daily OHLCV history.
+- US historical financials are extracted from official SEC EDGAR Company Facts XBRL API
+  with hard `filing_date <= eval_date` filtering; TW / ETF / supplementary data use
+  yfinance statements with conservative `quarter_end + 45d <= eval_date` filing lag.
+- Every valuation model includes explicit fallback logic and a human-readable
+  `basis_note` (計算基準說明), never returning NaN or hardcoded placeholders.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import math
+import time
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple
+
+import numpy as np
+import pandas as pd
+import yfinance as yf
+from pydantic import BaseModel, Field
+
+from config import settings
+from engines.portfolio_diagnostics import resolve_ticker_sector
+from models.schemas import MarketType
+from services.fundamental_fetcher import (
+    DEFAULT_FILING_LAG_DAYS,
+    DILUTED_EPS_XBRL_TAGS,
+    REVENUE_XBRL_TAGS,
+    VALID_SEC_FORMS,
+    _fetch_sec_company_facts,
+    _to_date,
+    extract_sec_quarterly_series,
+)
+
+logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# Constants & Profile Definitions
+# ---------------------------------------------------------------------------
+
+GrowthProfileType = Literal[
+    "穩定複利型",
+    "高爆發成長型",
+    "題材脈衝型",
+    "防禦牛皮型",
+    "景氣循環型",
+    "價值陷阱／結構性衰退型",
+]
+
+ALL_GROWTH_PROFILES: Tuple[str, ...] = (
+    "全部",
+    "穩定複利型",
+    "高爆發成長型",
+    "題材脈衝型",
+    "防禦牛皮型",
+    "景氣循環型",
+    "價值陷阱／結構性衰退型",
+    "高股息型",
+)
+
+CYCLICAL_SECTOR_KEYWORDS: Tuple[str, ...] = (
+    "航運",
+    "鋼鐵",
+    "塑化",
+    "面板",
+    "記憶體",
+    "原物料",
+    "能源",
+    "shipping",
+    "steel",
+    "petrochemical",
+    "materials",
+    "basic materials",
+    "energy",
+    "memory",
+    "oil",
+    "gas",
+    "marine",
+)
+
+CYCLICAL_TICKERS = {
+    "MU",
+    "WDC",
+    "STX",
+    "SNDK",
+    "XOM",
+    "CVX",
+    "COP",
+    "SLB",
+    "FCX",
+    "NUE",
+    "CLF",
+    "ZIM",
+    "2603.TW",
+    "2609.TW",
+    "2615.TW",
+    "2002.TW",
+    "1301.TW",
+    "1303.TW",
+    "1326.TW",
+    "6505.TW",
+    "2408.TW",
+    "2344.TW",
+    "2409.TW",
+    "3481.TW",
+}
+
+BOND_ETF_TICKERS = {
+    "TLT",
+    "IEF",
+    "SHY",
+    "SGOV",
+    "BIL",
+    "AGG",
+    "BND",
+    "VGLT",
+    "VGSH",
+    "LQD",
+    "HYG",
+    "00679B.TWO",
+    "00687B.TWO",
+    "00719B.TWO",
+    "00864B.TWO",
+    "00937B.TWO",
+    "00720B.TWO",
+    "00751B.TWO",
+}
+
+HIGH_DIV_ETF_TICKERS = {
+    "SCHD",
+    "VYM",
+    "HDV",
+    "SPYD",
+    "JEPI",
+    "JEPQ",
+    "0056.TW",
+    "00878.TW",
+    "00919.TW",
+    "00713.TW",
+    "00929.TW",
+    "00940.TW",
+}
+
+EQUITY_XBRL_TAGS: Tuple[str, ...] = (
+    "StockholdersEquity",
+    "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+)
+
+SHARES_XBRL_TAGS: Tuple[str, ...] = (
+    "CommonStockSharesOutstanding",
+    "WeightedAverageNumberOfDilutedSharesOutstanding",
+    "WeightedAverageNumberOfSharesOutstandingBasic",
+)
+
+RANKING_CACHE_TTL_HOURS = 12
+TRADING_DAYS_PER_YEAR = 252
+
+# Canonical feature centroids for Euclidean distance fallback:
+# (t_obs_all, trend_r2_all, t_obs_1y, trend_r2_1y, volatility_1y, sortino_1y)
+_PROFILE_CENTROIDS: Dict[GrowthProfileType, Tuple[float, float, float, float, float, float]] = {
+    "穩定複利型": (2.4, 0.85, 1.8, 0.70, 0.20, 2.0),
+    "高爆發成長型": (3.2, 0.55, 2.2, 0.55, 0.45, 1.8),
+    "題材脈衝型": (0.4, 0.25, 3.0, 0.80, 0.40, 2.2),
+    "防禦牛皮型": (1.0, 0.85, 0.8, 0.65, 0.12, 1.0),
+    "景氣循環型": (0.6, 0.20, 0.2, 0.15, 0.38, 0.4),
+    "價值陷阱／結構性衰退型": (-2.2, -0.80, -1.5, -0.60, 0.35, -0.8),
+}
+# Feature scales for Euclidean distance fallback: emphasize long-term structural trend
+# (t_obs_all, trend_r2_all, volatility_1y) over noisy 1-year short-term fluctuations.
+_FEATURE_SCALES: Tuple[float, float, float, float, float, float] = (1.0, 0.25, 2.5, 0.7, 0.15, 2.2)
+
+
+# ---------------------------------------------------------------------------
+# Pydantic Data Models
+# ---------------------------------------------------------------------------
+
+
+class DailyBar(BaseModel):
+    """Single daily adjusted OHLCV + cash dividend bar."""
+
+    date: str
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: int = 0
+    dividend: float = 0.0
+
+
+class QuarterlyFinancialRecord(BaseModel):
+    """Point-in-time quarterly financial snapshot with explicit public filing date."""
+
+    period_end: str  # YYYY-MM-DD
+    filing_date: str  # YYYY-MM-DD (strictly used for filing_date <= t filtering)
+    eps: Optional[float] = None  # Standalone quarter diluted EPS
+    revenue: Optional[float] = None  # Standalone quarter revenue
+    shares: Optional[float] = None  # Common / diluted shares outstanding
+    sps: Optional[float] = None  # Standalone quarter revenue per share
+    equity: Optional[float] = None  # Stockholders' equity at period_end
+    bvps: Optional[float] = None  # Book value per share at period_end
+
+
+class TickerFundamentalsBundle(BaseModel):
+    """Full historical prices, dividends, metadata, and PIT quarterly records for one ticker."""
+
+    symbol: str
+    name: str
+    market: MarketType
+    sector: str
+    asset_type: Literal["EQUITY", "ETF", "BOND_ETF", "HIGH_DIV_ETF"] = "EQUITY"
+    business_summary: str = ""
+    forward_eps: Optional[float] = None
+    forward_eps_growth_pct: Optional[float] = None  # e.g. 25.0 means +25%
+    trailing_dividend_yield: Optional[float] = None  # decimal, e.g. 0.052
+    bars: List[DailyBar] = Field(default_factory=list)
+    quarterly_records: List[QuarterlyFinancialRecord] = Field(default_factory=list)
+    fetched_at: str = ""
+
+
+class ClassificationResult(BaseModel):
+    """Result of the 6-tier Growth Profile Classification Engine."""
+
+    profile: GrowthProfileType
+    is_hybrid: bool = False
+    is_high_dividend: bool = False
+    display_label: str
+    reason: str
+
+
+class ValuationResult(BaseModel):
+    """Dynamic fair value output with explicit fallback tracking and formula explanation."""
+
+    fair_value: Optional[float] = None
+    undervalued_price: Optional[float] = None
+    overvalued_price: Optional[float] = None
+    current_price: Optional[float] = None
+    premium_discount_pct: Optional[float] = None
+    model_name: str = ""
+    basis_note: str = ""
+    multiple_used: Optional[float] = None
+    metric_used: Optional[float] = None
+    is_fallback: bool = False
+
+
+class StockRankingRow(BaseModel):
+    """Single row of the Stock Ranking Leaderboard (all 15 SPEC 2.2 fields + valuation)."""
+
+    symbol: str
+    name: str
+    market: MarketType
+    sector: str
+    asset_type: str = "EQUITY"
+    business_summary: str = ""
+    inception_date: Optional[str] = None
+    inception_days: Optional[int] = None
+    inception_years: Optional[float] = None
+    inception_display: str = "—"
+    cagr_all: Optional[float] = None
+    return_1y: Optional[float] = None
+    mdd_all: Optional[float] = None
+    mdd_1y: Optional[float] = None
+    volatility_1y: Optional[float] = None
+    sharpe_1y: Optional[float] = None
+    sortino_1y: Optional[float] = None
+    t_obs_all: Optional[float] = None
+    trend_r2_all: Optional[float] = None
+    t_obs_1y: Optional[float] = None
+    trend_r2_1y: Optional[float] = None
+    growth_profile: GrowthProfileType = "穩定複利型"
+    growth_profile_display: str = "穩定複利型"
+    is_hybrid: bool = False
+    is_high_dividend: bool = False
+    profile_reason: str = ""
+    current_price: Optional[float] = None
+    fair_value: Optional[float] = None
+    undervalued_price: Optional[float] = None
+    overvalued_price: Optional[float] = None
+    premium_discount_pct: Optional[float] = None
+    valuation_model_name: str = ""
+    valuation_basis_note: str = ""
+
+
+# ---------------------------------------------------------------------------
+# Low-Level Math & Statistical Helpers
+# ---------------------------------------------------------------------------
+
+
+def _safe_float(val: Any) -> Optional[float]:
+    if val is None:
+        return None
+    try:
+        f = float(val)
+        return f if math.isfinite(f) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def compute_max_drawdown(closes: np.ndarray) -> Optional[float]:
+    """Compute maximum drawdown as a negative decimal (e.g. -0.345 for -34.5%)."""
+    if len(closes) < 2:
+        return None
+    valid = closes[np.isfinite(closes) & (closes > 0)]
+    if len(valid) < 2:
+        return None
+    running_max = np.maximum.accumulate(valid)
+    drawdowns = valid / running_max - 1.0
+    mdd = float(np.min(drawdowns))
+    return mdd if math.isfinite(mdd) else None
+
+
+def compute_hac_t_obs(closes: np.ndarray) -> Optional[float]:
+    """Compute Newey-West HAC t-statistic of daily log-return drift (trend signal-to-noise).
+
+    In log-price space ln(P_t) = a + b*t + e_t, first-differencing yields
+    r_t = Delta ln(P_t) = b + eps_t. The Newey-West HAC t-stat on r_t corrects
+    for serial correlation & heteroskedasticity, keeping t_obs calibrated to
+    standard critical values (e.g. -1.65, +1.8, +2.5).
+    """
+    if len(closes) < 30:
+        return None
+    valid = closes[np.isfinite(closes) & (closes > 0)]
+    if len(valid) < 30:
+        return None
+    log_rets = np.diff(np.log(valid))
+    n = len(log_rets)
+    if n < 20:
+        return None
+    mean_r = float(np.mean(log_rets))
+    u = log_rets - mean_r
+    gamma_0 = float(np.dot(u, u) / n)
+    if gamma_0 <= 1e-18:
+        return 0.0
+
+    # Newey-West (1994) automatic bandwidth L = floor(4 * (n / 100)^(2/9))
+    max_lag = max(1, min(int(math.floor(4.0 * ((n / 100.0) ** (2.0 / 9.0)))), n // 4))
+    lrv = gamma_0
+    for lag in range(1, max_lag + 1):
+        weight = 1.0 - lag / (max_lag + 1.0)
+        gamma_l = float(np.dot(u[lag:], u[:-lag]) / n)
+        lrv += 2.0 * weight * gamma_l
+
+    if lrv <= 1e-18:
+        lrv = gamma_0
+    se = math.sqrt(lrv / n)
+    if se <= 1e-18:
+        return 0.0
+    t_stat = mean_r / se
+    return float(t_stat) if math.isfinite(t_stat) else None
+
+
+def compute_log_price_trend_r2(closes: np.ndarray) -> Tuple[Optional[float], Optional[float], Optional[float]]:
+    """OLS linear regression of ln(Close) on t = 0..n-1.
+
+    Returns (signed_r2, intercept_a, slope_b) where signed_r2 = sign(b) * R^2.
+    """
+    if len(closes) < 20:
+        return None, None, None
+    valid = closes[np.isfinite(closes) & (closes > 0)]
+    n = len(valid)
+    if n < 20:
+        return None, None, None
+
+    x = np.arange(n, dtype=np.float64)
+    y = np.log(valid)
+    x_mean = float(np.mean(x))
+    y_mean = float(np.mean(y))
+    dx = x - x_mean
+    dy = y - y_mean
+    sxx = float(np.dot(dx, dx))
+    syy = float(np.dot(dy, dy))
+    if sxx <= 1e-18 or syy <= 1e-18:
+        return 0.0, y_mean, 0.0
+    sxy = float(np.dot(dx, dy))
+    slope = sxy / sxx
+    intercept = y_mean - slope * x_mean
+    r2 = (sxy * sxy) / (sxx * syy)
+    r2 = max(0.0, min(1.0, r2))
+    signed_r2 = r2 if slope >= 0 else -r2
+    return float(signed_r2), float(intercept), float(slope)
+
+
+def compute_sharpe_sortino_vol(
+    closes: np.ndarray,
+    market: MarketType,
+) -> Tuple[Optional[float], Optional[float], Optional[float]]:
+    """Compute annualized volatility, Sharpe ratio, and Sortino ratio on daily simple returns."""
+    if len(closes) < 30:
+        return None, None, None
+    valid = closes[np.isfinite(closes) & (closes > 0)]
+    if len(valid) < 30:
+        return None, None, None
+
+    rets = np.diff(valid) / valid[:-1]
+    if len(rets) < 20:
+        return None, None, None
+
+    rf_annual = 0.015 if market == "TW" else 0.045
+    rf_daily = rf_annual / TRADING_DAYS_PER_YEAR
+    excess = rets - rf_daily
+
+    std_daily = float(np.std(rets, ddof=1))
+    vol_annual = std_daily * math.sqrt(TRADING_DAYS_PER_YEAR) if std_daily > 0 else 0.0
+
+    sharpe: Optional[float] = None
+    if std_daily > 1e-12:
+        sharpe = float(np.mean(excess) / std_daily * math.sqrt(TRADING_DAYS_PER_YEAR))
+
+    downside = np.minimum(0.0, excess)
+    downside_dev = math.sqrt(float(np.mean(downside * downside)))
+    sortino: Optional[float] = None
+    if downside_dev > 1e-12:
+        sortino = float(np.mean(excess) / downside_dev * math.sqrt(TRADING_DAYS_PER_YEAR))
+
+    return (
+        vol_annual if math.isfinite(vol_annual) else None,
+        sharpe if (sharpe is not None and math.isfinite(sharpe)) else None,
+        sortino if (sortino is not None and math.isfinite(sortino)) else None,
+    )
+
+
+def _count_cyclical_drawdowns_5y(closes: np.ndarray) -> Tuple[int, bool]:
+    """Check 5-year history for >= 2 distinct drawdowns < -35% and sharp t_obs_1y sign reversal."""
+    window = closes[-min(len(closes), 5 * TRADING_DAYS_PER_YEAR) :]
+    if len(window) < 260:
+        return 0, False
+
+    # Count distinct deep drawdown episodes (< -35%) separated by >= 20% recovery
+    peak = window[0]
+    in_deep_dd = False
+    dd_count = 0
+    trough = window[0]
+    for p in window[1:]:
+        if p > peak:
+            peak = p
+            if in_deep_dd:
+                in_deep_dd = False
+                trough = p
+        dd = p / peak - 1.0
+        if not in_deep_dd and dd < -0.35:
+            in_deep_dd = True
+            dd_count += 1
+            trough = p
+        elif in_deep_dd:
+            if p < trough:
+                trough = p
+            elif p >= trough * 1.35:
+                # Recovered 35% off trough: reset peak so a second cycle can be detected
+                in_deep_dd = False
+                peak = p
+
+    # Check sharp 1-year t_obs sign reversal across quarterly checkpoints in past 5Y
+    t_vals: List[float] = []
+    for end_idx in range(TRADING_DAYS_PER_YEAR, len(window) + 1, 63):
+        t_val = compute_hac_t_obs(window[end_idx - TRADING_DAYS_PER_YEAR : end_idx])
+        if t_val is not None:
+            t_vals.append(t_val)
+    has_reversal = bool(t_vals and (max(t_vals) >= 1.2 and min(t_vals) <= -1.2))
+    return dd_count, has_reversal
+
+
+# ---------------------------------------------------------------------------
+# Growth Profile Classification Engine (SPEC 3.2)
+# ---------------------------------------------------------------------------
+
+
+def classify_growth_profile(
+    sector: str,
+    t_obs_all: Optional[float],
+    trend_r2_all: Optional[float],
+    t_obs_1y: Optional[float],
+    trend_r2_1y: Optional[float],
+    volatility_1y: Optional[float],
+    sortino_1y: Optional[float],
+    closes_all: np.ndarray,
+    asset_type: str = "EQUITY",
+    trailing_dividend_yield: Optional[float] = None,
+    symbol: str = "",
+) -> ClassificationResult:
+    """Strictly follow SPEC 3.2 priority order (1..6), with Euclidean distance fallback."""
+    is_high_div = (asset_type == "HIGH_DIV_ETF") or (
+        trailing_dividend_yield is not None and trailing_dividend_yield >= 0.045
+    )
+
+    t_all = t_obs_all if t_obs_all is not None else 0.0
+    r2_all = trend_r2_all if trend_r2_all is not None else 0.0
+    t_1y = t_obs_1y if t_obs_1y is not None else 0.0
+    r2_1y = trend_r2_1y if trend_r2_1y is not None else 0.0
+    vol_1y = volatility_1y if volatility_1y is not None else 0.25
+    sort_1y = sortino_1y if sortino_1y is not None else 0.0
+
+    # Rule 1: 價值陷阱／結構性衰退型
+    if t_all < -1.65 and r2_all < -0.70:
+        return ClassificationResult(
+            profile="價值陷阱／結構性衰退型",
+            is_hybrid=False,
+            is_high_dividend=is_high_div,
+            display_label="價值陷阱／結構性衰退型",
+            reason=f"歷年趨勢顯著向下（t_obs_all={t_all:.2f} < -1.65 且 R²={r2_all:.2f} < -0.70）",
+        )
+
+    # Rule 2: 景氣循環型
+    sec_lower = (sector or "").lower()
+    sym_upper = (symbol or "").strip().upper()
+    is_cyclical_sector = (sym_upper in CYCLICAL_TICKERS) or any(kw in sec_lower for kw in CYCLICAL_SECTOR_KEYWORDS)
+    dd_count, has_reversal = _count_cyclical_drawdowns_5y(closes_all)
+    if is_cyclical_sector or (dd_count >= 2 and has_reversal):
+        why = (
+            f"標的／產業屬於景氣循環領域（{sector}）"
+            if is_cyclical_sector
+            else f"近 5 年經歷 {dd_count} 次深度回撤（<-35%）且年趨勢 t 值正負劇烈反轉"
+        )
+        return ClassificationResult(
+            profile="景氣循環型",
+            is_hybrid=False,
+            is_high_dividend=is_high_div,
+            display_label="景氣循環型",
+            reason=why,
+        )
+
+    # Rule 3: 題材脈衝型
+    if t_1y > 2.5 and r2_1y > 0.70 and t_all < 1.0:
+        return ClassificationResult(
+            profile="題材脈衝型",
+            is_hybrid=False,
+            is_high_dividend=is_high_div,
+            display_label="題材脈衝型",
+            reason=f"短強長弱（近 1 年 t={t_1y:.2f} > 2.5、R²={r2_1y:.2f} > 0.70，但歷年 t={t_all:.2f} < 1.0）",
+        )
+
+    # Rule 4: 穩健複利型
+    if t_all >= 1.8 and r2_all > 0.75 and sort_1y > 1.5:
+        return ClassificationResult(
+            profile="穩定複利型",
+            is_hybrid=False,
+            is_high_dividend=is_high_div,
+            display_label="穩定複利型",
+            reason=f"長期複利斜率穩健（t_obs_all={t_all:.2f} >= 1.8、R²={r2_all:.2f} > 0.75、Sortino={sort_1y:.2f} > 1.5）",
+        )
+
+    # Rule 5: 高爆發成長型
+    if t_all > 2.5 and 0.40 <= r2_all <= 0.65:
+        return ClassificationResult(
+            profile="高爆發成長型",
+            is_hybrid=False,
+            is_high_dividend=is_high_div,
+            display_label="高爆發成長型",
+            reason=f"高斜率伴隨高震盪（t_obs_all={t_all:.2f} > 2.5 且 R²={r2_all:.2f} 介於 0.40~0.65）",
+        )
+
+    # Rule 6: 防禦牛皮型
+    if 0.5 <= t_all <= 1.5 and r2_all > 0.80 and vol_1y < 0.15:
+        return ClassificationResult(
+            profile="防禦牛皮型",
+            is_hybrid=False,
+            is_high_dividend=is_high_div,
+            display_label="防禦牛皮型",
+            reason=f"低波動穩步緩升（t_obs_all={t_all:.2f} 介於 0.5~1.5、R²={r2_all:.2f} > 0.80、波動率={vol_1y*100:.1f}% < 15%）",
+        )
+
+    # Fallback: Nearest Euclidean distance among the 6 canonical centroids -> mark 混合特徵
+    vec = (t_all, r2_all, t_1y, r2_1y, vol_1y, sort_1y)
+    best_profile: GrowthProfileType = "穩定複利型"
+    best_dist = float("inf")
+    for prof, centroid in _PROFILE_CENTROIDS.items():
+        # Bond ETFs naturally lean defensive unless deeply declining
+        dist = math.sqrt(
+            sum(((v - c) / s) ** 2 for v, c, s in zip(vec, centroid, _FEATURE_SCALES))
+        )
+        if asset_type == "BOND_ETF" and prof == "防禦牛皮型":
+            dist *= 0.65
+        if dist < best_dist:
+            best_dist = dist
+            best_profile = prof
+
+    return ClassificationResult(
+        profile=best_profile,
+        is_hybrid=True,
+        is_high_dividend=is_high_div,
+        display_label=f"{best_profile}（混合特徵）",
+        reason=(
+            f"未完全命中單一嚴格門檻，依 6 維指標歐氏距離最接近「{best_profile}」"
+            f"（t_all={t_all:.2f}, R²_all={r2_all:.2f}, Vol={vol_1y*100:.1f}%, Sortino={sort_1y:.2f}）"
+        ),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Point-in-Time Financial Snapshot & Rolling 5Y Multiples Helpers
+# ---------------------------------------------------------------------------
+
+
+def _pit_ttm_metrics_as_of(
+    records: Sequence[QuarterlyFinancialRecord],
+    as_of_date: str,
+) -> Dict[str, Optional[float]]:
+    """Strictly filter records by `filing_date <= as_of_date` and compute TTM EPS, TTM SPS, Rev YoY%, latest BVPS."""
+    eligible = [r for r in records if r.filing_date <= as_of_date and r.period_end <= as_of_date]
+    if not eligible:
+        return {"ttm_eps": None, "ttm_sps": None, "rev_yoy_pct": None, "bvps": None}
+
+    eligible.sort(key=lambda r: r.period_end)
+
+    # Deduplicate by period_end keeping latest filed amendment <= as_of_date
+    by_pe: Dict[str, QuarterlyFinancialRecord] = {}
+    for rec in eligible:
+        prev = by_pe.get(rec.period_end)
+        if prev is None or rec.filing_date >= prev.filing_date:
+            by_pe[rec.period_end] = rec
+    ordered = [by_pe[k] for k in sorted(by_pe.keys())]
+
+    # Latest BVPS
+    bvps: Optional[float] = None
+    for rec in reversed(ordered):
+        if rec.bvps is not None and rec.bvps > 0:
+            bvps = rec.bvps
+            break
+
+    # TTM EPS (sum of latest 4 standalone quarters)
+    eps_qs = [r.eps for r in ordered if r.eps is not None]
+    ttm_eps = float(sum(eps_qs[-4:])) if len(eps_qs) >= 4 else (
+        float(sum(eps_qs) * (4.0 / len(eps_qs))) if len(eps_qs) >= 2 else None
+    )
+
+    # TTM SPS (sum of latest 4 standalone quarters)
+    sps_qs = [r.sps for r in ordered if r.sps is not None and r.sps > 0]
+    ttm_sps = float(sum(sps_qs[-4:])) if len(sps_qs) >= 4 else (
+        float(sum(sps_qs) * (4.0 / len(sps_qs))) if len(sps_qs) >= 2 else None
+    )
+
+    # TTM Revenue YoY % (latest 4Q vs prior 4Q)
+    rev_qs = [r.revenue for r in ordered if r.revenue is not None and r.revenue > 0]
+    rev_yoy_pct: Optional[float] = None
+    if len(rev_qs) >= 8:
+        curr_4q = sum(rev_qs[-4:])
+        prev_4q = sum(rev_qs[-8:-4])
+        if prev_4q > 0:
+            rev_yoy_pct = ((curr_4q / prev_4q) - 1.0) * 100.0
+    elif len(rev_qs) >= 5:
+        # Fallback: latest quarter vs same quarter last year
+        if rev_qs[-5] > 0:
+            rev_yoy_pct = ((rev_qs[-1] / rev_qs[-5]) - 1.0) * 100.0
+
+    return {
+        "ttm_eps": ttm_eps,
+        "ttm_sps": ttm_sps,
+        "rev_yoy_pct": rev_yoy_pct,
+        "bvps": bvps,
+    }
+
+
+def _compute_log_trend_midpoint(closes_5y: np.ndarray) -> Optional[float]:
+    """Compute exp(a + b * (n - 1)) on up to 5 years of daily closes."""
+    valid = closes_5y[np.isfinite(closes_5y) & (closes_5y > 0)]
+    if len(valid) < 30:
+        return None
+    _, a, b = compute_log_price_trend_r2(valid)
+    if a is None or b is None:
+        return None
+    val = math.exp(a + b * (len(valid) - 1))
+    return float(val) if math.isfinite(val) and val > 0 else None
+
+
+def _compute_linear_ma_midpoint(closes_5y: np.ndarray) -> Optional[float]:
+    """Compute 5-year price linear regression / moving-average midpoint for bond ETFs."""
+    valid = closes_5y[np.isfinite(closes_5y) & (closes_5y > 0)]
+    if len(valid) < 30:
+        return None
+    x = np.arange(len(valid), dtype=np.float64)
+    slope, intercept = np.polyfit(x, valid, 1)
+    pred = float(intercept + slope * (len(valid) - 1))
+    if not math.isfinite(pred) or pred <= 0:
+        return float(np.mean(valid))
+    return pred
+
+
+def _compute_historical_multiples_pit(
+    bars_up_to_t: Sequence[DailyBar],
+    records: Sequence[QuarterlyFinancialRecord],
+    as_of_date: str,
+) -> Dict[str, List[float]]:
+    """Compute rolling 5-year historical PE, PBR, PSR, and trailing dividend yield strictly <= as_of_date.
+
+    Samples monthly (~21 trading days) over the past 5 years ending at `as_of_date`
+    to build clean, zero-lookahead historical multiple distributions.
+    """
+    window = bars_up_to_t[-min(len(bars_up_to_t), 5 * TRADING_DAYS_PER_YEAR) :]
+    if len(window) < 20:
+        return {"pe": [], "pbr": [], "psr": [], "div_yield": []}
+
+    pe_list: List[float] = []
+    pbr_list: List[float] = []
+    psr_list: List[float] = []
+    dy_list: List[float] = []
+
+    # Pre-extract arrays for fast trailing 12M dividend lookup
+    bar_dates = [b.date for b in bars_up_to_t]
+    bar_divs = np.array([b.dividend for b in bars_up_to_t], dtype=np.float64)
+    cum_divs = np.concatenate(([0.0], np.cumsum(bar_divs)))
+    total_len = len(bars_up_to_t)
+    start_offset = total_len - len(window)
+
+    # Sample every 21 trading days (monthly) plus the final bar
+    sample_indices = list(range(0, len(window), 21))
+    if sample_indices[-1] != len(window) - 1:
+        sample_indices.append(len(window) - 1)
+
+    for rel_idx in sample_indices:
+        abs_idx = start_offset + rel_idx
+        bar = bars_up_to_t[abs_idx]
+        if bar.close <= 0:
+            continue
+
+        # Trailing 252-day dividend yield (strictly <= bar.date)
+        if abs_idx >= 120:
+            div_start = max(0, abs_idx - TRADING_DAYS_PER_YEAR + 1)
+            ttm_div = float(cum_divs[abs_idx + 1] - cum_divs[div_start])
+            if ttm_div > 0:
+                dy = ttm_div / bar.close
+                if 0.002 <= dy <= 0.25:
+                    dy_list.append(dy)
+
+        if records:
+            snap = _pit_ttm_metrics_as_of(records, bar.date)
+            if snap["ttm_eps"] is not None and snap["ttm_eps"] > 0:
+                pe = bar.close / snap["ttm_eps"]
+                if 2.0 <= pe <= 150.0:
+                    pe_list.append(pe)
+            if snap["bvps"] is not None and snap["bvps"] > 0:
+                pbr = bar.close / snap["bvps"]
+                if 0.2 <= pbr <= 40.0:
+                    pbr_list.append(pbr)
+            if snap["ttm_sps"] is not None and snap["ttm_sps"] > 0:
+                psr = bar.close / snap["ttm_sps"]
+                if 0.1 <= psr <= 60.0:
+                    psr_list.append(psr)
+
+    return {"pe": pe_list, "pbr": pbr_list, "psr": psr_list, "div_yield": dy_list}
+
+
+# ---------------------------------------------------------------------------
+# Dynamic Fair Value Engine (SPEC 3.3)
+# ---------------------------------------------------------------------------
+
+
+def compute_dynamic_fair_value(
+    profile: GrowthProfileType,
+    asset_type: str,
+    bars_up_to_t: Sequence[DailyBar],
+    records: Sequence[QuarterlyFinancialRecord],
+    as_of_date: str,
+    forward_eps: Optional[float] = None,
+    forward_eps_growth_pct: Optional[float] = None,
+    allow_forward_estimates: bool = False,
+) -> ValuationResult:
+    """Compute dynamic fair value strictly using data <= as_of_date, with full fallback logic.
+
+    Parameters
+    ----------
+    allow_forward_estimates:
+        Must be False during historical backtests to prevent look-ahead bias!
+        Only True when evaluating today's live fair value.
+    """
+    if not bars_up_to_t:
+        return ValuationResult(model_name="無資料", basis_note="缺少歷史價格資料")
+
+    current_price = float(bars_up_to_t[-1].close)
+    closes_5y = np.array(
+        [b.close for b in bars_up_to_t[-min(len(bars_up_to_t), 5 * TRADING_DAYS_PER_YEAR) :]],
+        dtype=np.float64,
+    )
+    snap = _pit_ttm_metrics_as_of(records, as_of_date) if records else {
+        "ttm_eps": None,
+        "ttm_sps": None,
+        "rev_yoy_pct": None,
+        "bvps": None,
+    }
+    multiples = _compute_historical_multiples_pit(bars_up_to_t, records, as_of_date)
+
+    # Trailing 12M cash dividend strictly <= as_of_date
+    div_window = bars_up_to_t[-min(len(bars_up_to_t), TRADING_DAYS_PER_YEAR) :]
+    ttm_div = float(sum(b.dividend for b in div_window)) if len(div_window) >= 120 else 0.0
+
+    def _finalize(
+        fv: Optional[float],
+        model_name: str,
+        basis_note: str,
+        multiple_used: Optional[float] = None,
+        metric_used: Optional[float] = None,
+        is_fallback: bool = False,
+    ) -> ValuationResult:
+        if fv is None or not math.isfinite(fv) or fv <= 0:
+            # Ultimate deterministic fallback: 5-year log-price trendline midpoint
+            trend_fv = _compute_log_trend_midpoint(closes_5y) or current_price
+            fv = trend_fv
+            is_fallback = True
+            model_name = "5 年對數趨勢線中軸（最終降級）"
+            basis_note = f"財報欄位不足，降級採用 5 年對數價格線性回歸中軸 ({trend_fv:.2f})"
+
+        fv_r = round(fv, 2)
+        prem_disc = (current_price / fv_r - 1.0) if fv_r > 0 else None
+        return ValuationResult(
+            fair_value=fv_r,
+            undervalued_price=round(fv_r * 0.85, 2),
+            overvalued_price=round(fv_r * 1.15, 2),
+            current_price=round(current_price, 2),
+            premium_discount_pct=prem_disc,
+            model_name=model_name,
+            basis_note=basis_note,
+            multiple_used=round(multiple_used, 2) if multiple_used is not None else None,
+            metric_used=round(metric_used, 2) if metric_used is not None else None,
+            is_fallback=is_fallback,
+        )
+
+    # 1. 穩健複利型
+    if profile == "穩定複利型":
+        if asset_type in ("ETF", "HIGH_DIV_ETF", "BOND_ETF"):
+            fv = _compute_log_trend_midpoint(closes_5y)
+            return _finalize(
+                fv,
+                model_name="ETF 5 年對數趨勢線中軸",
+                basis_note=f"ETF 採用過去 5 年對數價格線性回歸中軸 exp(a + b·t) = {fv:.2f}" if fv else "",
+            )
+        if snap["ttm_eps"] is not None and snap["ttm_eps"] > 0 and multiples["pe"]:
+            med_pe = float(np.median(multiples["pe"]))
+            fv = snap["ttm_eps"] * med_pe
+            return _finalize(
+                fv,
+                model_name="5 年滾動本益比中位數 (PE)",
+                basis_note=f"TTM EPS ({snap['ttm_eps']:.2f}) × 過去 5 年 PE 中位數 ({med_pe:.2f}x)",
+                multiple_used=med_pe,
+                metric_used=snap["ttm_eps"],
+            )
+        # Fallback: PBR -> Log Trendline
+        if snap["bvps"] is not None and snap["bvps"] > 0 and multiples["pbr"]:
+            med_pbr = float(np.median(multiples["pbr"]))
+            fv = snap["bvps"] * med_pbr
+            return _finalize(
+                fv,
+                model_name="5 年股價淨值比中位數（PE 降級替代）",
+                basis_note=f"TTM EPS <= 0 或缺少歷史 PE，降級改用 BVPS ({snap['bvps']:.2f}) × 5 年 PBR 中位數 ({med_pbr:.2f}x)",
+                multiple_used=med_pbr,
+                metric_used=snap["bvps"],
+                is_fallback=True,
+            )
+        fv = _compute_log_trend_midpoint(closes_5y)
+        return _finalize(
+            fv,
+            model_name="5 年對數趨勢線中軸（降級替代）",
+            basis_note="缺少有效 TTM EPS / PE 歷史，降級採用 5 年對數價格線性回歸中軸",
+            is_fallback=True,
+        )
+
+    # 2. 高爆發成長型
+    if profile == "高爆發成長型":
+        if asset_type in ("ETF", "HIGH_DIV_ETF", "BOND_ETF"):
+            fv = _compute_log_trend_midpoint(closes_5y)
+            return _finalize(
+                fv,
+                model_name="ETF 5 年對數趨勢線中軸（ETF 替代）",
+                basis_note="ETF 無個股 EPS 成長率，改採過去 5 年對數價格線性回歸中軸",
+                is_fallback=True,
+            )
+        if (
+            allow_forward_estimates
+            and forward_eps is not None
+            and forward_eps > 0
+            and forward_eps_growth_pct is not None
+            and forward_eps_growth_pct > 0
+        ):
+            target_pe = max(8.0, min(60.0, float(forward_eps_growth_pct)))
+            fv = forward_eps * target_pe
+            return _finalize(
+                fv,
+                model_name="動態 PEG=1.0 模型 (Forward EPS)",
+                basis_note=f"Forward EPS ({forward_eps:.2f}) × 合理 PE ({target_pe:.1f}x，依預估 EPS 年增率 {forward_eps_growth_pct:.1f}%，上限 60x)",
+                multiple_used=target_pe,
+                metric_used=forward_eps,
+            )
+        # Fallback 1 (SPEC 3.3 explicit fallback): TTM_EPS * 近四季營收 YoY% (PE capped at 60x)
+        if (
+            snap["ttm_eps"] is not None
+            and snap["ttm_eps"] > 0
+            and snap["rev_yoy_pct"] is not None
+            and snap["rev_yoy_pct"] > 0
+        ):
+            target_pe = max(8.0, min(60.0, float(snap["rev_yoy_pct"])))
+            fv = snap["ttm_eps"] * target_pe
+            return _finalize(
+                fv,
+                model_name="動態 PEG=1.0 模型（TTM EPS × 營收 YoY 降級）",
+                basis_note=(
+                    f"無歷史/預估 Forward EPS，依 SPEC 3.3 降級採用 TTM EPS ({snap['ttm_eps']:.2f}) × "
+                    f"近四季營收 YoY ({snap['rev_yoy_pct']:.1f}% → 鎖定 PE {target_pe:.1f}x，上限 60x)"
+                ),
+                multiple_used=target_pe,
+                metric_used=snap["ttm_eps"],
+                is_fallback=True,
+            )
+        # Fallback 2: Positive TTM EPS with historical PE median (capped 60x)
+        if snap["ttm_eps"] is not None and snap["ttm_eps"] > 0 and multiples["pe"]:
+            med_pe = min(60.0, float(np.median(multiples["pe"])))
+            fv = snap["ttm_eps"] * med_pe
+            return _finalize(
+                fv,
+                model_name="5 年 PE 中位數（成長率負值降級）",
+                basis_note=f"營收年增率為負或缺失，降級採用 TTM EPS ({snap['ttm_eps']:.2f}) × 5 年 PE 中位數 ({med_pe:.1f}x，上限 60x)",
+                multiple_used=med_pe,
+                metric_used=snap["ttm_eps"],
+                is_fallback=True,
+            )
+        # Fallback 3: EPS <= 0 -> PSR
+        if snap["ttm_sps"] is not None and snap["ttm_sps"] > 0 and multiples["psr"]:
+            med_psr = float(np.median(multiples["psr"]))
+            fv = snap["ttm_sps"] * med_psr
+            return _finalize(
+                fv,
+                model_name="5 年股價營收比中位數（EPS<=0 降級）",
+                basis_note=f"TTM EPS <= 0，切換至 TTM 每股營收 ({snap['ttm_sps']:.2f}) × 5 年 PSR 中位數 ({med_psr:.2f}x)",
+                multiple_used=med_psr,
+                metric_used=snap["ttm_sps"],
+                is_fallback=True,
+            )
+        fv = _compute_log_trend_midpoint(closes_5y)
+        return _finalize(
+            fv,
+            model_name="5 年對數趨勢線中軸（降級替代）",
+            basis_note="缺少有效 EPS 與 SPS 財報，降級採用 5 年對數趨勢線中軸",
+            is_fallback=True,
+        )
+
+    # 3. 題材脈衝型
+    if profile == "題材脈衝型":
+        if snap["ttm_sps"] is not None and snap["ttm_sps"] > 0 and multiples["psr"]:
+            p75_psr = float(np.percentile(multiples["psr"], 75))
+            fv = snap["ttm_sps"] * p75_psr
+            return _finalize(
+                fv,
+                model_name="5 年 PSR 第 75 百分位（題材動能估值）",
+                basis_note=f"TTM 每股營收 ({snap['ttm_sps']:.2f}) × 過去 5 年 PSR 75% 分位 ({p75_psr:.2f}x)，避開虧損股 PE 失真",
+                multiple_used=p75_psr,
+                metric_used=snap["ttm_sps"],
+            )
+        if snap["bvps"] is not None and snap["bvps"] > 0 and multiples["pbr"]:
+            p75_pbr = float(np.percentile(multiples["pbr"], 75))
+            fv = snap["bvps"] * p75_pbr
+            return _finalize(
+                fv,
+                model_name="5 年 PBR 第 75 百分位（PSR 降級替代）",
+                basis_note=f"缺少有效 SPS/PSR，降級採用 BVPS ({snap['bvps']:.2f}) × 5 年 PBR 75% 分位 ({p75_pbr:.2f}x)",
+                multiple_used=p75_pbr,
+                metric_used=snap["bvps"],
+                is_fallback=True,
+            )
+        fv = _compute_log_trend_midpoint(closes_5y)
+        return _finalize(
+            fv,
+            model_name="5 年對數趨勢線中軸（降級替代）",
+            basis_note="缺少有效 SPS 與 BVPS 財報，降級採用 5 年對數趨勢線中軸",
+            is_fallback=True,
+        )
+
+    # 4. 防禦牛皮型
+    if profile == "防禦牛皮型":
+        if asset_type == "BOND_ETF":
+            fv = _compute_linear_ma_midpoint(closes_5y)
+            return _finalize(
+                fv,
+                model_name="債券 ETF 5 年均線回歸中軸",
+                basis_note=f"債券型 ETF 採用過去 5 年價格線性回歸中軸 ({fv:.2f})" if fv else "",
+            )
+        if ttm_div > 0 and multiples["div_yield"]:
+            mean_dy = float(np.mean(multiples["div_yield"]))
+            if mean_dy > 0.002:
+                fv = ttm_div / mean_dy
+                return _finalize(
+                    fv,
+                    model_name="5 年平均現金殖利率估值法",
+                    basis_note=f"近 1 年現金股利 ({ttm_div:.2f}) ÷ 過去 5 年平均殖利率 ({mean_dy*100:.2f}%)",
+                    multiple_used=mean_dy * 100.0,
+                    metric_used=ttm_div,
+                )
+        # Fallback if non-dividend-paying defensive asset
+        if snap["ttm_eps"] is not None and snap["ttm_eps"] > 0 and multiples["pe"]:
+            med_pe = float(np.median(multiples["pe"]))
+            fv = snap["ttm_eps"] * med_pe
+            return _finalize(
+                fv,
+                model_name="5 年 PE 中位數（無配息降級替代）",
+                basis_note=f"無現金配息紀錄，降級採用 TTM EPS ({snap['ttm_eps']:.2f}) × 5 年 PE 中位數 ({med_pe:.2f}x)",
+                multiple_used=med_pe,
+                metric_used=snap["ttm_eps"],
+                is_fallback=True,
+            )
+        fv = _compute_linear_ma_midpoint(closes_5y)
+        return _finalize(
+            fv,
+            model_name="5 年價格回歸中軸（降級替代）",
+            basis_note="無配息與 PE 歷史，降級採用過去 5 年價格線性回歸中軸",
+            is_fallback=True,
+        )
+
+    # 5. 景氣循環型 (NEVER uses PE!)
+    if profile == "景氣循環型":
+        if snap["bvps"] is not None and snap["bvps"] > 0 and multiples["pbr"]:
+            med_pbr = float(np.median(multiples["pbr"]))
+            fv = snap["bvps"] * med_pbr
+            return _finalize(
+                fv,
+                model_name="5 年股價淨值比中位數 (PBR，禁用 PE)",
+                basis_note=f"最新每股淨值 BVPS ({snap['bvps']:.2f}) × 過去 5 年 PBR 中位數 ({med_pbr:.2f}x)",
+                multiple_used=med_pbr,
+                metric_used=snap["bvps"],
+            )
+        if snap["ttm_sps"] is not None and snap["ttm_sps"] > 0 and multiples["psr"]:
+            med_psr = float(np.median(multiples["psr"]))
+            fv = snap["ttm_sps"] * med_psr
+            return _finalize(
+                fv,
+                model_name="5 年股價營收比中位數（PBR 降級，禁用 PE）",
+                basis_note=f"缺少有效淨值 BVPS，降級採用 TTM SPS ({snap['ttm_sps']:.2f}) × 5 年 PSR 中位數 ({med_psr:.2f}x)",
+                multiple_used=med_psr,
+                metric_used=snap["ttm_sps"],
+                is_fallback=True,
+            )
+        fv = _compute_log_trend_midpoint(closes_5y)
+        return _finalize(
+            fv,
+            model_name="5 年對數趨勢線中軸（循環股降級，禁用 PE）",
+            basis_note="缺少有效 BVPS / SPS，降級採用 5 年對數趨勢線中軸",
+            is_fallback=True,
+        )
+
+    # 6. 價值陷阱／結構性衰退型 (25% margin-of-safety penalty)
+    if snap["bvps"] is not None and snap["bvps"] > 0 and multiples["pbr"]:
+        p25_pbr = float(np.percentile(multiples["pbr"], 25))
+        fv = snap["bvps"] * p25_pbr * 0.75
+        return _finalize(
+            fv,
+            model_name="衰退懲罰 PBR 估值（25% 分位 × 0.75 折價）",
+            basis_note=f"最新 BVPS ({snap['bvps']:.2f}) × 5 年 PBR 25% 分位 ({p25_pbr:.2f}x) × 0.75 安全邊際懲罰",
+            multiple_used=p25_pbr * 0.75,
+            metric_used=snap["bvps"],
+        )
+    if snap["ttm_sps"] is not None and snap["ttm_sps"] > 0 and multiples["psr"]:
+        p25_psr = float(np.percentile(multiples["psr"], 25))
+        fv = snap["ttm_sps"] * p25_psr * 0.75
+        return _finalize(
+            fv,
+            model_name="衰退懲罰 PSR 估值（BVPS 降級 × 0.75 折價）",
+            basis_note=f"缺少有效 BVPS，降級採用 TTM SPS ({snap['ttm_sps']:.2f}) × 5 年 PSR 25% 分位 ({p25_psr:.2f}x) × 0.75 懲罰",
+            multiple_used=p25_psr * 0.75,
+            metric_used=snap["ttm_sps"],
+            is_fallback=True,
+        )
+    trend_fv = _compute_log_trend_midpoint(closes_5y)
+    fv = trend_fv * 0.75 if trend_fv is not None else None
+    return _finalize(
+        fv,
+        model_name="衰退懲罰趨勢線中軸（× 0.75 折價）",
+        basis_note="缺少有效 BVPS / SPS，降級採用 5 年對數趨勢線中軸並強制施加 25% 安全邊際折價",
+        is_fallback=True,
+    )
+
+
+# ---------------------------------------------------------------------------
+# SEC EDGAR & yfinance Real Data Fetching (with Local Disk Cache)
+# ---------------------------------------------------------------------------
+
+
+def _extract_sec_instant_series(
+    facts: Dict[str, Any],
+    tag_priority: Sequence[str],
+    preferred_units: Sequence[str],
+) -> Dict[date, Tuple[float, date]]:
+    """Extract balance-sheet instant facts (e.g. StockholdersEquity, Shares) with actual `filed` dates."""
+    us_gaap = facts.get("facts", {}).get("us-gaap", {})
+    if not isinstance(us_gaap, dict):
+        return {}
+
+    resolved: Dict[date, Tuple[float, date]] = {}
+    for tag in tag_priority:
+        tag_obj = us_gaap.get(tag)
+        if not isinstance(tag_obj, dict):
+            continue
+        units_dict = tag_obj.get("units", {})
+        if not isinstance(units_dict, dict):
+            continue
+        raw_entries: List[Dict[str, Any]] = []
+        for uk in preferred_units:
+            if uk in units_dict and isinstance(units_dict[uk], list):
+                raw_entries = units_dict[uk]
+                break
+        if not raw_entries:
+            continue
+        for entry in raw_entries:
+            form = str(entry.get("form", "")).strip().upper()
+            if form and form not in VALID_SEC_FORMS:
+                continue
+            end_dt = _to_date(entry.get("end"))
+            filed_dt = _to_date(entry.get("filed"))
+            val = _safe_float(entry.get("val"))
+            if end_dt is None or filed_dt is None or val is None:
+                continue
+            prev = resolved.get(end_dt)
+            if prev is None or filed_dt >= prev[1]:
+                resolved[end_dt] = (val, filed_dt)
+        if len(resolved) >= 8:
+            break
+    return resolved
+
+
+def _build_sec_quarterly_records(symbol: str, cache_dir: Optional[Path] = None) -> List[QuarterlyFinancialRecord]:
+    """Build full multi-year Point-in-Time quarterly records from SEC EDGAR XBRL Company Facts."""
+    facts = _fetch_sec_company_facts(symbol, cache_dir=cache_dir)
+    if not facts:
+        return []
+
+    today = date.today()
+    eps_series = extract_sec_quarterly_series(facts, DILUTED_EPS_XBRL_TAGS, today, ("USD/shares",))
+    rev_series = extract_sec_quarterly_series(facts, REVENUE_XBRL_TAGS, today, ("USD",))
+    eq_map = _extract_sec_instant_series(facts, EQUITY_XBRL_TAGS, ("USD",))
+    sh_map = _extract_sec_instant_series(facts, SHARES_XBRL_TAGS, ("shares",))
+
+    eps_map = {d: (v, f) for d, v, f in eps_series}
+    rev_map = {d: (v, f) for d, v, f in rev_series}
+
+    all_dates = sorted(set(eps_map.keys()) | set(rev_map.keys()) | set(eq_map.keys()))
+    if not all_dates:
+        return []
+
+    def _nearest(mapping: Dict[date, Tuple[float, date]], target: date, tol_days: int = 15) -> Optional[Tuple[float, date]]:
+        if target in mapping:
+            return mapping[target]
+        best_k = None
+        best_gap = tol_days + 1
+        for k in mapping.keys():
+            gap = abs((k - target).days)
+            if gap <= tol_days and gap < best_gap:
+                best_gap = gap
+                best_k = k
+        return mapping[best_k] if best_k is not None else None
+
+    records: List[QuarterlyFinancialRecord] = []
+    for d in all_dates:
+        eps_pair = _nearest(eps_map, d)
+        rev_pair = _nearest(rev_map, d)
+        eq_pair = _nearest(eq_map, d)
+        sh_pair = _nearest(sh_map, d)
+
+        filed_candidates = [p[1] for p in (eps_pair, rev_pair, eq_pair, sh_pair) if p is not None]
+        if not filed_candidates:
+            continue
+        filing_dt = max(filed_candidates)
+
+        eps_val = eps_pair[0] if eps_pair else None
+        rev_val = rev_pair[0] if rev_pair else None
+        eq_val = eq_pair[0] if eq_pair else None
+        sh_val = sh_pair[0] if (sh_pair and sh_pair[0] > 0) else None
+
+        sps_val = (rev_val / sh_val) if (rev_val is not None and sh_val is not None and sh_val > 0) else None
+        bvps_val = (eq_val / sh_val) if (eq_val is not None and sh_val is not None and sh_val > 0) else None
+
+        records.append(
+            QuarterlyFinancialRecord(
+                period_end=d.isoformat(),
+                filing_date=filing_dt.isoformat(),
+                eps=eps_val,
+                revenue=rev_val,
+                shares=sh_val,
+                sps=sps_val,
+                equity=eq_val,
+                bvps=bvps_val,
+            )
+        )
+    return records
+
+
+def _extract_yf_quarterly_records(ticker_obj: yf.Ticker) -> List[QuarterlyFinancialRecord]:
+    """Extract quarterly EPS, Revenue, Equity, Shares from yfinance with conservative +45d filing lag."""
+    records_by_pe: Dict[str, QuarterlyFinancialRecord] = {}
+
+    def _find_row(df: pd.DataFrame, candidates: Sequence[str]) -> Optional[pd.Series]:
+        if df is None or df.empty:
+            return None
+        idx_map = {str(i).strip().lower(): i for i in df.index}
+        for c in candidates:
+            if c.lower() in idx_map:
+                return df.loc[idx_map[c.lower()]]
+        return None
+
+    try:
+        inc = ticker_obj.quarterly_income_stmt
+    except Exception:
+        inc = pd.DataFrame()
+    try:
+        bs = ticker_obj.quarterly_balance_sheet
+    except Exception:
+        bs = pd.DataFrame()
+
+    eps_row = _find_row(inc, ("Diluted EPS", "Basic EPS"))
+    rev_row = _find_row(inc, ("Total Revenue", "Operating Revenue", "Revenue"))
+    sh_inc_row = _find_row(inc, ("Diluted Average Shares", "Basic Average Shares"))
+    eq_row = _find_row(
+        bs,
+        (
+            "Stockholders Equity",
+            "Common Stock Equity",
+            "Total Equity Gross Minority Interest",
+        ),
+    )
+    sh_bs_row = _find_row(bs, ("Ordinary Shares Number", "Share Issued"))
+
+    all_cols: List[date] = []
+    for df in (inc, bs):
+        if isinstance(df, pd.DataFrame) and not df.empty:
+            for col in df.columns:
+                dt = _to_date(col)
+                if dt is not None:
+                    all_cols.append(dt)
+
+    for pe_dt in sorted(set(all_cols)):
+        pe_str = pe_dt.isoformat()
+        filing_str = (pe_dt + timedelta(days=DEFAULT_FILING_LAG_DAYS)).isoformat()
+
+        def _get_val(series: Optional[pd.Series]) -> Optional[float]:
+            if series is None:
+                return None
+            for k, v in series.items():
+                kd = _to_date(k)
+                if kd is not None and abs((kd - pe_dt).days) <= 10:
+                    return _safe_float(v)
+            return None
+
+        eps_val = _get_val(eps_row)
+        rev_val = _get_val(rev_row)
+        eq_val = _get_val(eq_row)
+        sh_val = _get_val(sh_bs_row) or _get_val(sh_inc_row)
+        if sh_val is not None and sh_val <= 0:
+            sh_val = None
+
+        sps_val = (rev_val / sh_val) if (rev_val is not None and sh_val is not None) else None
+        bvps_val = (eq_val / sh_val) if (eq_val is not None and sh_val is not None) else None
+
+        if any(v is not None for v in (eps_val, rev_val, bvps_val)):
+            records_by_pe[pe_str] = QuarterlyFinancialRecord(
+                period_end=pe_str,
+                filing_date=filing_str,
+                eps=eps_val,
+                revenue=rev_val,
+                shares=sh_val,
+                sps=sps_val,
+                equity=eq_val,
+                bvps=bvps_val,
+            )
+
+    return [records_by_pe[k] for k in sorted(records_by_pe.keys())]
+
+
+def _ranking_cache_path(symbol: str, market: MarketType, cache_dir: Optional[Path] = None) -> Path:
+    base = (cache_dir or settings.CACHE_DIR) / "stock_ranking"
+    base.mkdir(parents=True, exist_ok=True)
+    safe = symbol.strip().upper().replace("/", "_").replace("\\", "_")
+    return base / f"{market}_{safe}.json"
+
+
+def _detect_asset_type(symbol: str, quote_type: str, sector: str, trailing_dy: Optional[float]) -> Literal["EQUITY", "ETF", "BOND_ETF", "HIGH_DIV_ETF"]:
+    sym_u = symbol.strip().upper()
+    if sym_u in BOND_ETF_TICKERS or "債" in sector:
+        return "BOND_ETF"
+    if sym_u in HIGH_DIV_ETF_TICKERS or "高息" in sector or "高股息" in sector:
+        return "HIGH_DIV_ETF"
+    if quote_type.upper() == "ETF" or "ETF" in sector.upper():
+        if trailing_dy is not None and trailing_dy >= 0.045:
+            return "HIGH_DIV_ETF"
+        return "ETF"
+    return "EQUITY"
+
+
+def fetch_ticker_fundamentals_bundle(
+    symbol: str,
+    market: MarketType,
+    use_cache: bool = True,
+    cache_dir: Optional[Path] = None,
+) -> Optional[TickerFundamentalsBundle]:
+    """Fetch full max-history adjusted OHLCV + dividends + metadata + PIT financials."""
+    std_sym = symbol.strip().upper()
+    if market == "TW" and not (std_sym.endswith(".TW") or std_sym.endswith(".TWO")):
+        std_sym = f"{std_sym}.TW"
+
+    cpath = _ranking_cache_path(std_sym, market, cache_dir=cache_dir)
+    if use_cache and cpath.exists():
+        age_hours = (time.time() - cpath.stat().st_mtime) / 3600.0
+        if age_hours <= RANKING_CACHE_TTL_HOURS:
+            try:
+                return TickerFundamentalsBundle.model_validate_json(cpath.read_text(encoding="utf-8"))
+            except Exception:
+                pass
+
+    ticker_obj = yf.Ticker(std_sym)
+    try:
+        df = ticker_obj.history(period="max", auto_adjust=True, actions=True)
+    except Exception as exc:
+        logger.warning("Failed yfinance max history for %s: %s", std_sym, exc)
+        df = pd.DataFrame()
+
+    if df.empty and market == "TW" and std_sym.endswith(".TW"):
+        alt_sym = std_sym[:-3] + ".TWO"
+        try:
+            ticker_obj = yf.Ticker(alt_sym)
+            df = ticker_obj.history(period="max", auto_adjust=True, actions=True)
+            if not df.empty:
+                std_sym = alt_sym
+        except Exception:
+            df = pd.DataFrame()
+
+    if df is None or df.empty or "Close" not in df.columns:
+        return None
+
+    df = df.copy()
+    df = df[df["Close"].notna() & (df["Close"] > 0)]
+    if len(df) < 30:
+        return None
+
+    df["_date_str"] = pd.to_datetime(df.index).strftime("%Y-%m-%d")
+    df = df.drop_duplicates(subset=["_date_str"], keep="last").sort_values("_date_str")
+
+    div_col = df["Dividends"] if "Dividends" in df.columns else pd.Series(0.0, index=df.index)
+    vol_col = df["Volume"] if "Volume" in df.columns else pd.Series(0, index=df.index)
+    split_col = df["Stock Splits"] if "Stock Splits" in df.columns else pd.Series(0.0, index=df.index)
+
+    split_events: List[Tuple[str, float]] = []
+    for dt_str, sp_val in zip(df["_date_str"], split_col):
+        if pd.notna(sp_val) and float(sp_val) > 0 and float(sp_val) != 1.0:
+            split_events.append((str(dt_str), float(sp_val)))
+
+    bars: List[DailyBar] = []
+    for (_, row), d_val, v_val in zip(df.iterrows(), div_col, vol_col):
+        c_val = float(row["Close"])
+        o_val = float(row["Open"]) if pd.notna(row.get("Open")) and float(row["Open"]) > 0 else c_val
+        h_val = float(row["High"]) if pd.notna(row.get("High")) and float(row["High"]) > 0 else c_val
+        l_val = float(row["Low"]) if pd.notna(row.get("Low")) and float(row["Low"]) > 0 else c_val
+        h_val = max(h_val, o_val, c_val)
+        l_val = min(l_val, o_val, c_val)
+        bars.append(
+            DailyBar(
+                date=str(row["_date_str"]),
+                open=o_val,
+                high=h_val,
+                low=l_val,
+                close=c_val,
+                volume=int(v_val) if pd.notna(v_val) and float(v_val) >= 0 else 0,
+                dividend=float(d_val) if pd.notna(d_val) and float(d_val) > 0 else 0.0,
+            )
+        )
+
+    info: Dict[str, Any] = {}
+    try:
+        info = ticker_obj.info or {}
+    except Exception:
+        info = {}
+
+    quote_type = str(info.get("quoteType") or "EQUITY").upper()
+    name = str(info.get("shortName") or info.get("longName") or std_sym).strip()
+    if market == "TW":
+        try:
+            from services.fx_fetcher import _load_or_fetch_tw_chinese_name_map
+
+            raw_code = std_sym.split(".")[0]
+            zh_name = _load_or_fetch_tw_chinese_name_map().get(raw_code)
+            if zh_name:
+                name = zh_name
+        except Exception:
+            pass
+
+    sector = resolve_ticker_sector(std_sym, market, allow_network=False)
+    if sector in ("其他", "其他產業", "Unknown", ""):
+        yf_sec = str(info.get("sector") or info.get("category") or "").strip()
+        if yf_sec:
+            sector = yf_sec
+        elif quote_type == "ETF":
+            sector = "ETF"
+
+    summary = str(info.get("longBusinessSummary") or "").strip()
+    if not summary:
+        if quote_type == "ETF":
+            summary = f"{name}（{std_sym}）為 {market} 市場掛牌之指數股票型基金（ETF），類別：{sector}。"
+        else:
+            summary = f"{name}（{std_sym}）為 {market} 市場上市公司，所屬產業類別：{sector}。"
+
+    forward_eps = _safe_float(info.get("forwardEps"))
+    eg_raw = _safe_float(info.get("earningsGrowth"))
+    rg_raw = _safe_float(info.get("revenueGrowth"))
+    fwd_growth_pct: Optional[float] = None
+    if eg_raw is not None and eg_raw > 0:
+        fwd_growth_pct = eg_raw * 100.0
+    elif rg_raw is not None and rg_raw > 0:
+        fwd_growth_pct = rg_raw * 100.0
+
+    # Trailing 12M dividend yield from actual bars
+    ttm_div = sum(b.dividend for b in bars[-min(len(bars), TRADING_DAYS_PER_YEAR) :])
+    trailing_dy = (ttm_div / bars[-1].close) if (ttm_div > 0 and bars[-1].close > 0) else None
+    asset_type = _detect_asset_type(std_sym, quote_type, sector, trailing_dy)
+
+    # Fetch PIT quarterly financials (only for equities; ETFs don't have corporate statements)
+    quarterly_records: List[QuarterlyFinancialRecord] = []
+    if asset_type == "EQUITY":
+        if market == "US":
+            quarterly_records = _build_sec_quarterly_records(std_sym, cache_dir=cache_dir)
+        if len(quarterly_records) < 4:
+            yf_recs = _extract_yf_quarterly_records(ticker_obj)
+            if yf_recs:
+                # Merge without overwriting SEC records that have exact filing_date
+                existing_pes = {r.period_end for r in quarterly_records}
+                for r in yf_recs:
+                    if r.period_end not in existing_pes:
+                        quarterly_records.append(r)
+                quarterly_records.sort(key=lambda x: x.period_end)
+
+        # Normalize historical as-reported SEC per-share metrics to the same split-adjusted
+        # unit basis as `auto_adjust=True` prices (pure unit invariance; zero look-ahead).
+        if split_events and quarterly_records:
+            normalized_recs: List[QuarterlyFinancialRecord] = []
+            for rec in quarterly_records:
+                cum_split = 1.0
+                for sp_date, sp_ratio in split_events:
+                    if sp_date > rec.filing_date:
+                        cum_split *= sp_ratio
+                if cum_split > 1.0001 or cum_split < 0.9999:
+                    normalized_recs.append(
+                        QuarterlyFinancialRecord(
+                            period_end=rec.period_end,
+                            filing_date=rec.filing_date,
+                            eps=(rec.eps / cum_split) if rec.eps is not None else None,
+                            revenue=rec.revenue,
+                            shares=(rec.shares * cum_split) if rec.shares is not None else None,
+                            sps=(rec.sps / cum_split) if rec.sps is not None else None,
+                            equity=rec.equity,
+                            bvps=(rec.bvps / cum_split) if rec.bvps is not None else None,
+                        )
+                    )
+                else:
+                    normalized_recs.append(rec)
+            quarterly_records = normalized_recs
+
+    bundle = TickerFundamentalsBundle(
+        symbol=std_sym,
+        name=name,
+        market=market,
+        sector=sector,
+        asset_type=asset_type,
+        business_summary=summary,
+        forward_eps=forward_eps,
+        forward_eps_growth_pct=fwd_growth_pct,
+        trailing_dividend_yield=trailing_dy,
+        bars=bars,
+        quarterly_records=quarterly_records,
+        fetched_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    )
+
+    try:
+        cpath.write_text(bundle.model_dump_json(), encoding="utf-8")
+    except Exception:
+        pass
+
+    return bundle
+
+
+# ---------------------------------------------------------------------------
+# Full Metric + Classification + Valuation Pipeline for One Ticker
+# ---------------------------------------------------------------------------
+
+
+def evaluate_ticker_ranking_row(bundle: TickerFundamentalsBundle) -> StockRankingRow:
+    """Compute all 15 SPEC 2.2 metrics, SPEC 3.2 classification, and SPEC 3.3 live fair value."""
+    bars = bundle.bars
+    closes = np.array([b.close for b in bars], dtype=np.float64)
+    n = len(closes)
+
+    inception_date: Optional[str] = bars[0].date if bars else None
+    inception_days: Optional[int] = None
+    inception_years: Optional[float] = None
+    inception_display = "—"
+    if bars and len(bars) >= 2:
+        d0 = date.fromisoformat(bars[0].date)
+        d1 = date.fromisoformat(bars[-1].date)
+        inception_days = max(1, (d1 - d0).days)
+        inception_years = inception_days / 365.25
+        inception_display = f"{bars[0].date} ({inception_years:.1f}年)"
+
+    # All-time CAGR
+    cagr_all: Optional[float] = None
+    if inception_years is not None and inception_years >= 0.25 and closes[0] > 0 and closes[-1] > 0:
+        ratio = closes[-1] / closes[0]
+        if ratio > 0:
+            cagr_all = float(ratio ** (1.0 / inception_years) - 1.0)
+
+    # 1-Year Return (past 252 trading days)
+    closes_1y = closes[-min(n, TRADING_DAYS_PER_YEAR + 1) :]
+    return_1y: Optional[float] = None
+    if len(closes_1y) >= 200 and closes_1y[0] > 0:
+        return_1y = float(closes_1y[-1] / closes_1y[0] - 1.0)
+
+    mdd_all = compute_max_drawdown(closes)
+    mdd_1y = compute_max_drawdown(closes_1y) if len(closes_1y) >= 60 else None
+    vol_1y, sharpe_1y, sortino_1y = compute_sharpe_sortino_vol(closes_1y, bundle.market)
+
+    t_obs_all = compute_hac_t_obs(closes)
+    trend_r2_all, _, _ = compute_log_price_trend_r2(closes)
+    t_obs_1y = compute_hac_t_obs(closes_1y) if len(closes_1y) >= 60 else None
+    trend_r2_1y, _, _ = compute_log_price_trend_r2(closes_1y) if len(closes_1y) >= 60 else (None, None, None)
+
+    cls_res = classify_growth_profile(
+        sector=bundle.sector,
+        t_obs_all=t_obs_all,
+        trend_r2_all=trend_r2_all,
+        t_obs_1y=t_obs_1y,
+        trend_r2_1y=trend_r2_1y,
+        volatility_1y=vol_1y,
+        sortino_1y=sortino_1y,
+        closes_all=closes,
+        asset_type=bundle.asset_type,
+        trailing_dividend_yield=bundle.trailing_dividend_yield,
+        symbol=bundle.symbol,
+    )
+
+    as_of = bars[-1].date if bars else date.today().isoformat()
+    val_res = compute_dynamic_fair_value(
+        profile=cls_res.profile,
+        asset_type=bundle.asset_type,
+        bars_up_to_t=bars,
+        records=bundle.quarterly_records,
+        as_of_date=as_of,
+        forward_eps=bundle.forward_eps,
+        forward_eps_growth_pct=bundle.forward_eps_growth_pct,
+        allow_forward_estimates=True,
+    )
+
+    return StockRankingRow(
+        symbol=bundle.symbol,
+        name=bundle.name,
+        market=bundle.market,
+        sector=bundle.sector,
+        asset_type=bundle.asset_type,
+        business_summary=bundle.business_summary,
+        inception_date=inception_date,
+        inception_days=inception_days,
+        inception_years=inception_years,
+        inception_display=inception_display,
+        cagr_all=cagr_all,
+        return_1y=return_1y,
+        mdd_all=mdd_all,
+        mdd_1y=mdd_1y,
+        volatility_1y=vol_1y,
+        sharpe_1y=sharpe_1y,
+        sortino_1y=sortino_1y,
+        t_obs_all=t_obs_all,
+        trend_r2_all=trend_r2_all,
+        t_obs_1y=t_obs_1y,
+        trend_r2_1y=trend_r2_1y,
+        growth_profile=cls_res.profile,
+        growth_profile_display=cls_res.display_label,
+        is_hybrid=cls_res.is_hybrid,
+        is_high_dividend=cls_res.is_high_dividend,
+        profile_reason=cls_res.reason,
+        current_price=val_res.current_price,
+        fair_value=val_res.fair_value,
+        undervalued_price=val_res.undervalued_price,
+        overvalued_price=val_res.overvalued_price,
+        premium_discount_pct=val_res.premium_discount_pct,
+        valuation_model_name=val_res.model_name,
+        valuation_basis_note=val_res.basis_note,
+    )
+
+
+def sort_ranking_rows(
+    rows: Sequence[StockRankingRow],
+    sort_by: Optional[str],
+    direction: Literal["default", "asc", "desc"] = "default",
+) -> List[StockRankingRow]:
+    """3-state sort (asc / desc / default) guaranteeing null / NaN values ALWAYS sit at the bottom."""
+    row_list = list(rows)
+    if not sort_by or direction == "default":
+        return row_list
+
+    field_name = "inception_days" if sort_by == "inception_date" else sort_by
+    valid_items: List[Tuple[float, StockRankingRow]] = []
+    null_items: List[StockRankingRow] = []
+
+    for row in row_list:
+        raw = getattr(row, field_name, None)
+        val = _safe_float(raw)
+        if val is None:
+            null_items.append(row)
+        else:
+            valid_items.append((val, row))
+
+    reverse = direction == "desc"
+    valid_items.sort(key=lambda item: item[0], reverse=reverse)
+    return [item[1] for item in valid_items] + null_items

@@ -51,6 +51,7 @@ from services.pipeline import (
 from services.dca_dashboard_ui import render_dca_benchmark_tab
 from services.metrics_guide_ui import render_backtest_ai_guide, render_live_screening_guide
 from services.portfolio_ui import render_historical_portfolio_tab
+from services.stock_ranking_ui import render_stock_ranking_tab
 from services.tranche_ui import render_strategy_tranche_panel
 from services.wf_dashboard_ui import (
     render_live_detailed_analysis_report,
@@ -2137,13 +2138,14 @@ def main() -> None:
             st.session_state["report_source"] = f"手機通知自動載入：{src_name}"
 
     # --- Main Tabbed View ---
-    tab_live, tab_strict_wf, tab_portfolio, tab_dca, tab_backtest = st.tabs(
+    tab_live, tab_strict_wf, tab_portfolio, tab_dca, tab_backtest, tab_ranking = st.tabs(
         [
             "📈 即時選股掃描與詳細報表",
             "🛡️ 嚴格雙軌 Walk-Forward 驗證報表",
             "📊 歷史投資績效分析",
             "💰 定期定額 (DCA) 基準回測",
             "🧪 單點事件歷史回測 (Legacy)",
+            "🏆 台美股標的排行與估值",
         ]
     )
 
@@ -2399,6 +2401,9 @@ def main() -> None:
 
     with tab_backtest:
         _render_backtest_tab(default_market_code=market_code, p_value_limit=p_value_limit)
+
+    with tab_ranking:
+        render_stock_ranking_tab()
 
     # 4. Fixed Compliance Disclaimer Footer
     st.divider()

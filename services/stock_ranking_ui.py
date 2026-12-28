@@ -1,0 +1,605 @@
+"""Streamlit UI for SPEC 07: 台美股標的排行與查詢頁面 & 標的深度分析頁."""
+
+from __future__ import annotations
+
+import math
+from typing import Dict, List, Literal, Optional, Sequence, Tuple
+
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+
+from engines.valuation_backtest_engine import (
+    FairValueBacktestReport,
+    run_fair_value_5y_backtest,
+)
+from engines.valuation_engine import (
+    ALL_GROWTH_PROFILES,
+    StockRankingRow,
+    TickerFundamentalsBundle,
+    evaluate_ticker_ranking_row,
+    fetch_ticker_fundamentals_bundle,
+    sort_ranking_rows,
+)
+from models.schemas import MarketType
+
+# Representative multi-profile starter universe (US + TW, covering ETF / Growth / Compounder / Defensive / Cyclical)
+DEFAULT_RANKING_UNIVERSE: List[Tuple[str, MarketType]] = [
+    # US Core ETFs & High-Div / Bond ETFs
+    ("SPY", "US"),
+    ("QQQ", "US"),
+    ("SCHD", "US"),
+    ("TLT", "US"),
+    ("SGOV", "US"),
+    # US Compounders, Growth, Cyclicals & Defensives
+    ("MSFT", "US"),
+    ("AAPL", "US"),
+    ("NVDA", "US"),
+    ("COST", "US"),
+    ("JNJ", "US"),
+    ("MU", "US"),
+    ("XOM", "US"),
+    # TW Core ETFs, High-Div & Bond ETFs
+    ("0050.TW", "TW"),
+    ("0056.TW", "TW"),
+    ("00878.TW", "TW"),
+    ("00864B.TWO", "TW"),
+    # TW Compounders, Growth, Cyclicals & Defensives
+    ("2330.TW", "TW"),
+    ("2317.TW", "TW"),
+    ("2454.TW", "TW"),
+    ("2412.TW", "TW"),
+    ("2603.TW", "TW"),
+    ("2002.TW", "TW"),
+]
+
+SORTABLE_COLUMN_OPTIONS: Dict[str, str] = {
+    "預設順序": "",
+    "成立時間 (年)": "inception_date",
+    "歷年 CAGR": "cagr_all",
+    "近一年報酬率": "return_1y",
+    "歷年 MDD": "mdd_all",
+    "近一年 MDD": "mdd_1y",
+    "近一年波動率": "volatility_1y",
+    "近一年夏普值": "sharpe_1y",
+    "近一年索提諾比率": "sortino_1y",
+    "歷年趨勢訊噪比 (t_obs)": "t_obs_all",
+    "歷年趨勢 R²": "trend_r2_all",
+    "近一年趨勢訊噪比 (t_obs)": "t_obs_1y",
+    "近一年趨勢 R²": "trend_r2_1y",
+}
+
+PROFILE_BADGE_COLORS: Dict[str, str] = {
+    "穩定複利型": "#059669",
+    "高爆發成長型": "#7c3aed",
+    "題材脈衝型": "#d97706",
+    "防禦牛皮型": "#0284c7",
+    "景氣循環型": "#ea580c",
+    "價值陷阱／結構性衰退型": "#dc2626",
+}
+
+
+def _fmt_pct(val: Optional[float], signed: bool = True) -> str:
+    if val is None or not math.isfinite(val):
+        return "—"
+    return f"{val * 100:+.2f}%" if signed else f"{val * 100:.2f}%"
+
+
+def _fmt_num(val: Optional[float], digits: int = 2) -> str:
+    if val is None or not math.isfinite(val):
+        return "—"
+    return f"{val:.{digits}f}"
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _cached_fetch_and_evaluate(symbol: str, market: MarketType) -> Optional[Tuple[dict, dict]]:
+    """Fetch real bundle + evaluate ranking row (returns JSON-serializable dicts for Streamlit cache)."""
+    bundle = fetch_ticker_fundamentals_bundle(symbol, market, use_cache=True)
+    if bundle is None:
+        return None
+    row = evaluate_ticker_ranking_row(bundle)
+    return bundle.model_dump(), row.model_dump()
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _cached_run_5y_backtest(symbol: str, market: MarketType, profile: str) -> Optional[dict]:
+    bundle = fetch_ticker_fundamentals_bundle(symbol, market, use_cache=True)
+    if bundle is None:
+        return None
+    report = run_fair_value_5y_backtest(bundle, profile=profile, step_days=5)  # type: ignore[arg-type]
+    return report.model_dump()
+
+
+def _load_universe_rows(
+    universe: Sequence[Tuple[str, MarketType]],
+    progress_placeholder=None,
+) -> List[StockRankingRow]:
+    rows: List[StockRankingRow] = []
+    total = len(universe)
+    prog_bar = progress_placeholder.progress(0.0, text="正在載入真實歷史價格與財報數據...") if progress_placeholder else None
+    for idx, (sym, mkt) in enumerate(universe, start=1):
+        if prog_bar is not None:
+            prog_bar.progress(idx / max(1, total), text=f"正在計算 ({idx}/{total})：{sym} ({mkt})...")
+        res = _cached_fetch_and_evaluate(sym, mkt)
+        if res is not None:
+            _, row_dict = res
+            rows.append(StockRankingRow.model_validate(row_dict))
+    if prog_bar is not None:
+        prog_bar.empty()
+    return rows
+
+
+def _set_selected_ticker(market: MarketType, symbol: str) -> None:
+    st.session_state["ranking_selected_ticker"] = (market, symbol)
+    try:
+        st.query_params["view"] = "ticker"
+        st.query_params["market"] = market
+        st.query_params["symbol"] = symbol
+    except Exception:
+        pass
+
+
+def _clear_selected_ticker() -> None:
+    st.session_state.pop("ranking_selected_ticker", None)
+    try:
+        for k in ("view", "market", "symbol"):
+            if k in st.query_params:
+                del st.query_params[k]
+    except Exception:
+        pass
+
+
+def _render_fair_value_backtest_chart(
+    bundle: TickerFundamentalsBundle,
+    report: FairValueBacktestReport,
+) -> go.Figure:
+    """Dual-line interactive Plotly chart: 5Y Close vs Dynamic Fair Value step line + Hit/Miss markers."""
+    bars_5y = bundle.bars[-min(len(bundle.bars), 5 * 252) :]
+    px_dates = [b.date for b in bars_5y]
+    px_closes = [b.close for b in bars_5y]
+
+    pts = report.points
+    fv_dates = [p.date for p in pts]
+    fv_vals = [p.fair_value for p in pts]
+    fv_low = [p.undervalued_price for p in pts]
+    fv_high = [p.overvalued_price for p in pts]
+
+    fig = go.Figure()
+
+    # Fair value ±15% band
+    if fv_dates:
+        fig.add_trace(
+            go.Scatter(
+                x=fv_dates,
+                y=fv_high,
+                mode="lines",
+                line=dict(width=0, shape="hv"),
+                showlegend=False,
+                hoverinfo="skip",
+            )
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=fv_dates,
+                y=fv_low,
+                mode="lines",
+                line=dict(width=0, shape="hv"),
+                fill="tonexty",
+                fillcolor="rgba(37, 99, 235, 0.10)",
+                name="合理估值區間 (±15%)",
+                hoverinfo="skip",
+            )
+        )
+
+    # Actual daily close price
+    fig.add_trace(
+        go.Scatter(
+            x=px_dates,
+            y=px_closes,
+            mode="lines",
+            name="真實收盤價",
+            line=dict(color="#0f172a", width=2.0),
+            hovertemplate="日期: %{x}<br>收盤價: %{y:.2f}<extra></extra>",
+        )
+    )
+
+    # Dynamic fair value step line
+    if fv_dates:
+        fig.add_trace(
+            go.Scatter(
+                x=fv_dates,
+                y=fv_vals,
+                mode="lines",
+                name="當時估算合理價 (階梯線)",
+                line=dict(color="#2563eb", width=2.2, shape="hv", dash="dash"),
+                hovertemplate="評估日: %{x}<br>合理價: %{y:.2f}<extra></extra>",
+            )
+        )
+
+    # Hit / Miss / Pending checkpoint markers
+    for status, label, color, symbol in (
+        ("HIT", "🟢 1年內觸及達標 (Hit)", "#059669", "circle"),
+        ("MISS", "🔴 1年內未觸及 (Miss)", "#dc2626", "x"),
+        ("PENDING", "⚪ 觀察期未滿1年 (不計入分母)", "#64748b", "diamond-open"),
+    ):
+        sub = [p for p in pts if p.status == status]
+        if sub:
+            fig.add_trace(
+                go.Scatter(
+                    x=[p.date for p in sub],
+                    y=[p.close for p in sub],
+                    mode="markers",
+                    name=label,
+                    marker=dict(color=color, size=6, symbol=symbol),
+                    customdata=[
+                        [
+                            p.fair_value,
+                            "低估" if p.signal == "UNDERVALUED" else ("高估" if p.signal == "OVERVALUED" else "合理"),
+                            p.hit_date or "—",
+                            f"{p.extreme_price_1y:.2f}" if p.extreme_price_1y is not None else "—",
+                        ]
+                        for p in sub
+                    ],
+                    hovertemplate=(
+                        "評估日: %{x}<br>"
+                        "當時收盤: %{y:.2f}<br>"
+                        "當時合理價: %{customdata[0]:.2f} (%{customdata[1]})<br>"
+                        "1年內極值: %{customdata[3]} | 觸及日: %{customdata[2]}"
+                        "<extra></extra>"
+                    ),
+                )
+            )
+
+    fig.update_layout(
+        title=f"{bundle.symbol} 過去 5 年真實股價 vs 動態合理估值回測（零前視偏差）",
+        height=500,
+        margin=dict(l=20, r=20, t=48, b=135),
+        hovermode="x unified",
+        xaxis=dict(title="交易日期", tickangle=-35),
+        yaxis=dict(title="股價"),
+        legend=dict(
+            orientation="h",
+            yanchor="top",
+            y=-0.22,
+            xanchor="center",
+            x=0.5,
+        ),
+    )
+    return fig
+
+
+def _render_ticker_deep_dive(market: MarketType, symbol: str) -> None:
+    """Render SPEC 3: 標的深度分析頁 (/ticker/[market]/[symbol])."""
+    top_c1, top_c2 = st.columns([1.2, 4.0], vertical_alignment="center")
+    with top_c1:
+        if st.button("⬅️ 返回台美股排行榜", key="ranking_back_to_list_btn", width="stretch"):
+            _clear_selected_ticker()
+            st.rerun()
+    with top_c2:
+        st.caption(f"目前路由：`/ticker/{market}/{symbol}`（全動態即時運算，嚴格遵守 `filing_date <= t` 零前視偏差）")
+
+    with st.spinner(f"正在載入 {symbol} ({market}) 完整歷史日線、Point-in-Time 財報與 5 年估值回測..."):
+        res = _cached_fetch_and_evaluate(symbol, market)
+
+    if res is None:
+        st.error(f"無法取得 `{symbol}`（{market}）之真實市場資料，請確認代號是否正確或稍後再試。")
+        return
+
+    bundle_dict, row_dict = res
+    bundle = TickerFundamentalsBundle.model_validate(bundle_dict)
+    row = StockRankingRow.model_validate(row_dict)
+
+    # --- 3.1 基礎資訊區塊 ---
+    badge_color = PROFILE_BADGE_COLORS.get(row.growth_profile, "#334155")
+    high_div_html = (
+        ' <span style="background:#0ea5e9;color:#fff;padding:3px 10px;border-radius:999px;font-size:0.82rem;font-weight:600;">💰 高股息特徵</span>'
+        if row.is_high_dividend
+        else ""
+    )
+
+    with st.container(border=True):
+        st.markdown(
+            f"""
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:8px;">
+              <h2 style="margin:0;">{row.symbol} · {row.name}</h2>
+              <span style="background:#1e293b;color:#fff;padding:3px 10px;border-radius:999px;font-size:0.82rem;font-weight:600;">{row.market}</span>
+              <span style="background:#e2e8f0;color:#0f172a;padding:3px 10px;border-radius:999px;font-size:0.82rem;font-weight:600;">{row.sector}</span>
+              <span style="background:{badge_color};color:#fff;padding:3px 10px;border-radius:999px;font-size:0.82rem;font-weight:600;">🎯 {row.growth_profile_display}</span>
+              {high_div_html}
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        st.markdown(f"**📋 成長定位判定依據**：{row.profile_reason}")
+        with st.expander("📖 業務簡介與追蹤說明 (Business Summary)", expanded=True):
+            st.write(row.business_summary)
+
+    # --- 3.3 動態合理股價與區間 ---
+    st.markdown("### 💎 動態合理估值區間")
+    prem_disc = row.premium_discount_pct
+    if prem_disc is not None:
+        if prem_disc <= -0.15:
+            status_tag = f"🟢 明顯低估 ({prem_disc*100:+.1f}%)"
+        elif prem_disc < 0:
+            status_tag = f"🟢 折價區間 ({prem_disc*100:+.1f}%)"
+        elif prem_disc <= 0.15:
+            status_tag = f"🟡 合理偏高 ({prem_disc*100:+.1f}%)"
+        else:
+            status_tag = f"🔴 明顯高估 ({prem_disc*100:+.1f}%)"
+    else:
+        status_tag = "—"
+
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("目前收盤價", _fmt_num(row.current_price))
+    k2.metric("動態合理估值 (Fair Value)", _fmt_num(row.fair_value))
+    k3.metric(
+        "合理區間 (低估 0.85x ~ 高估 1.15x)",
+        f"{_fmt_num(row.undervalued_price)} ~ {_fmt_num(row.overvalued_price)}",
+    )
+    k4.metric("目前溢折價狀態", status_tag)
+
+    st.info(
+        f"**採用模型**：{row.valuation_model_name}  \n"
+        f"**計算基準說明**：{row.valuation_basis_note}"
+    )
+
+    # Key Historical Stats Strip
+    with st.expander("📊 完整 15 項風險與趨勢指標體檢", expanded=False):
+        m1, m2, m3, m4, m5 = st.columns(5)
+        m1.metric("成立時間", row.inception_display)
+        m2.metric("歷年 CAGR", _fmt_pct(row.cagr_all))
+        m3.metric("近一年報酬", _fmt_pct(row.return_1y))
+        m4.metric("歷年 MDD", _fmt_pct(row.mdd_all))
+        m5.metric("近一年 MDD", _fmt_pct(row.mdd_1y))
+
+        m6, m7, m8, m9, m10 = st.columns(5)
+        m6.metric("近一年波動率", _fmt_pct(row.volatility_1y, signed=False))
+        m7.metric("近一年夏普值", _fmt_num(row.sharpe_1y))
+        m8.metric("近一年索提諾", _fmt_num(row.sortino_1y))
+        m9.metric("歷年 t_obs / R²", f"{_fmt_num(row.t_obs_all)} / {_fmt_num(row.trend_r2_all)}")
+        m10.metric("近一年 t_obs / R²", f"{_fmt_num(row.t_obs_1y)} / {_fmt_num(row.trend_r2_1y)}")
+
+    # --- 3.4 過去 5 年合理股價回測驗證 ---
+    st.markdown("### 🔬 過去 5 年動態合理股價回測驗證（零前視偏差）")
+    bt_dict = _cached_run_5y_backtest(bundle.symbol, bundle.market, row.growth_profile)
+    if bt_dict is None:
+        st.warning("歷史資料不足，無法執行 5 年估值回測。")
+        return
+
+    bt = FairValueBacktestReport.model_validate(bt_dict)
+    hit_rate_str = f"{bt.hit_rate * 100:.1f}%" if bt.hit_rate is not None else "—"
+    uv_rate = (
+        f"{bt.undervalued_hits / bt.undervalued_evaluated * 100:.1f}% ({bt.undervalued_hits}/{bt.undervalued_evaluated})"
+        if bt.undervalued_evaluated > 0
+        else "—"
+    )
+    ov_rate = (
+        f"{bt.overvalued_hits / bt.overvalued_evaluated * 100:.1f}% ({bt.overvalued_hits}/{bt.overvalued_evaluated})"
+        if bt.overvalued_evaluated > 0
+        else "—"
+    )
+
+    st.success(
+        f"**過去 5 年估值一年內達標率：`{hit_rate_str}`**"
+        f"（在 **{bt.evaluated_samples}** 次已走完 1 年觀察期的歷史評估中，有 **{bt.hit_samples}** 次於一年內觸及當時估算之合理價；"
+        f"另有 {bt.pending_samples} 次近一年內樣本不納入分母）"
+    )
+
+    b1, b2, b3, b4 = st.columns(4)
+    b1.metric("總計 1 年內達標率", hit_rate_str, f"{bt.hit_samples} / {bt.evaluated_samples} 次")
+    b2.metric("低估訊號達標率", uv_rate)
+    b3.metric("高估訊號達標率", ov_rate)
+    b4.metric("總每週採樣點數", f"{bt.total_samples} 次", f"含 {bt.pending_samples} 次觀察中")
+
+    fig = _render_fair_value_backtest_chart(bundle, bt)
+    st.plotly_chart(fig, width="stretch", key=f"fv_bt_chart_{bundle.symbol}")
+
+    with st.expander(f"📋 展開過去 5 年每週歷史估值明細（共 {len(bt.points)} 筆）", expanded=False):
+        detail_rows = [
+            {
+                "評估日期": p.date,
+                "當時收盤價": p.close,
+                "當時合理價": p.fair_value,
+                "訊號判定": "🟢 低估" if p.signal == "UNDERVALUED" else ("🔴 高估" if p.signal == "OVERVALUED" else "⚪ 合理"),
+                "1年內結果": "✅ 達標 (Hit)" if p.status == "HIT" else ("❌ 未達標 (Miss)" if p.status == "MISS" else "⏳ 觀察中"),
+                "1年內極值": p.extreme_price_1y,
+                "首次觸及日": p.hit_date or "—",
+                "當時採用模型": p.model_name,
+            }
+            for p in reversed(bt.points)
+        ]
+        st.dataframe(pd.DataFrame(detail_rows), width="stretch", height=380, hide_index=True)
+
+
+def render_stock_ranking_tab() -> None:
+    """Main entry point for Tab 6: 台美股標的排行與查詢頁面."""
+    # Check URL query params for deep-link routing `/ticker/[market]/[symbol]`
+    qp_view = str(st.query_params.get("view", "")).strip().lower()
+    qp_mkt = str(st.query_params.get("market", "")).strip().upper()
+    qp_sym = str(st.query_params.get("symbol", "")).strip().upper()
+    if qp_view == "ticker" and qp_mkt in ("US", "TW") and qp_sym and "ranking_selected_ticker" not in st.session_state:
+        st.session_state["ranking_selected_ticker"] = (qp_mkt, qp_sym)
+
+    selected = st.session_state.get("ranking_selected_ticker")
+    if selected is not None:
+        sel_mkt, sel_sym = selected
+        _render_ticker_deep_dive(sel_mkt, sel_sym)
+        return
+
+    st.subheader("🏆 台美股標的排行與動態估值查詢")
+    st.caption(
+        "所有指標（CAGR、MDD、波動率、夏普、索提諾、HAC 趨勢 t 值與方向性 R²）與合理估值均由真實歷史日線與 Point-in-Time 財報動態運算，絕無假資料。"
+        "點擊任一標的列即可進入深度分析與 5 年合理股價回測頁。"
+    )
+
+    # --- 2.1 頂部控制列 (左上方定位下拉 + 市場篩選；右上方即時模糊搜尋) ---
+    with st.container(border=True):
+        c_left1, c_left2, c_right = st.columns([1.3, 1.0, 1.5], vertical_alignment="bottom")
+        with c_left1:
+            selected_profile = st.selectbox(
+                "🎯 成長定位篩選",
+                options=list(ALL_GROWTH_PROFILES),
+                index=0,
+                key="ranking_profile_filter",
+            )
+        with c_left2:
+            selected_market = st.segmented_control(
+                "🌐 市場篩選",
+                options=["全部", "US", "TW"],
+                default="全部",
+                key="ranking_market_filter",
+            )
+            if not selected_market:
+                selected_market = "全部"
+        with c_right:
+            search_query = st.text_input(
+                "🔍 即時模糊搜尋（代號或名稱，大小寫不敏感）",
+                placeholder="輸入如 NVDA、SPY、2330、台積電、長榮...",
+                key="ranking_search_input",
+            ).strip()
+
+        # Sorting controls (3-state: default / desc / asc)
+        s1, s2, s3 = st.columns([1.4, 1.1, 1.3], vertical_alignment="bottom")
+        with s1:
+            sort_label = st.selectbox(
+                "↕️ 排序欄位（Null / NaN 強制置底）",
+                options=list(SORTABLE_COLUMN_OPTIONS.keys()),
+                index=0,
+                key="ranking_sort_col",
+            )
+        with s2:
+            sort_dir_label = st.segmented_control(
+                "排序方向",
+                options=["預設", "降序 (DESC)", "升序 (ASC)"],
+                default="預設",
+                key="ranking_sort_dir",
+            )
+            if not sort_dir_label:
+                sort_dir_label = "預設"
+        with s3:
+            # Direct query button for arbitrary symbol not in starter universe
+            custom_q_col1, custom_q_col2 = st.columns([1.1, 1.0], vertical_alignment="bottom")
+            with custom_q_col1:
+                direct_mkt: MarketType = st.selectbox(
+                    "任意代號市場",
+                    options=["US", "TW"],
+                    index=0,
+                    key="ranking_direct_mkt",
+                )  # type: ignore[assignment]
+            with custom_q_col2:
+                if st.button(
+                    "🚀 深度分析搜尋代號",
+                    key="ranking_direct_go_btn",
+                    width="stretch",
+                    disabled=not bool(search_query),
+                ):
+                    sym_clean = search_query.strip().upper()
+                    if sym_clean.endswith(".TW") or sym_clean.endswith(".TWO") or sym_clean.isdigit():
+                        direct_mkt = "TW"
+                    _set_selected_ticker(direct_mkt, sym_clean)
+                    st.rerun()
+
+    # Load or reuse session rows
+    if "ranking_rows_cache" not in st.session_state:
+        prog_holder = st.empty()
+        st.session_state["ranking_rows_cache"] = _load_universe_rows(
+            DEFAULT_RANKING_UNIVERSE,
+            progress_placeholder=prog_holder,
+        )
+
+    all_rows: List[StockRankingRow] = st.session_state["ranking_rows_cache"]
+
+    # Apply filters (Market -> Profile -> Search)
+    filtered = all_rows
+    if selected_market in ("US", "TW"):
+        filtered = [r for r in filtered if r.market == selected_market]
+
+    if selected_profile != "全部":
+        if selected_profile == "高股息型":
+            filtered = [r for r in filtered if r.is_high_dividend]
+        else:
+            filtered = [r for r in filtered if r.growth_profile == selected_profile]
+
+    if search_query:
+        q_lower = search_query.lower()
+        filtered = [
+            r
+            for r in filtered
+            if (q_lower in r.symbol.lower()) or (q_lower in r.name.lower()) or (q_lower in r.sector.lower())
+        ]
+
+    # Apply strict 3-state sorting (Null/NaN always at bottom!)
+    sort_field = SORTABLE_COLUMN_OPTIONS.get(sort_label, "")
+    sort_dir: Literal["default", "asc", "desc"] = (
+        "desc" if "DESC" in sort_dir_label else ("asc" if "ASC" in sort_dir_label else "default")
+    )
+    if sort_field and sort_dir == "default":
+        sort_dir = "desc"
+    sorted_rows = sort_ranking_rows(filtered, sort_field or None, direction=sort_dir)
+
+    st.caption(f"目前顯示 **{len(sorted_rows)}** / {len(all_rows)} 檔標的｜💡 **直接點擊表格任一列**，或使用下方快速選單進入深度分析與 5 年估值回測頁。")
+
+    if not sorted_rows:
+        st.warning("目前篩選條件下無符合標的。若您想查詢清單外的任意台美股，請點擊右上方「🚀 深度分析搜尋代號」。")
+        return
+
+    # --- 2.2 排行榜資料表 (15 Columns per SPEC 2.2) ---
+    table_records = []
+    for r in sorted_rows:
+        mkt_badge = "🇺🇸 US" if r.market == "US" else "🇹🇼 TW"
+        table_records.append(
+            {
+                "代號/名稱": f"{r.symbol}｜{r.name}",
+                "市場": mkt_badge,
+                "產業類別": r.sector,
+                "成長定位": r.growth_profile_display,
+                "成立時間": r.inception_display,
+                "歷年 CAGR": _fmt_pct(r.cagr_all),
+                "近一年報酬率": _fmt_pct(r.return_1y),
+                "歷年 MDD": _fmt_pct(r.mdd_all),
+                "近一年 MDD": _fmt_pct(r.mdd_1y),
+                "近一年波動率": _fmt_pct(r.volatility_1y, signed=False),
+                "近一年夏普值": _fmt_num(r.sharpe_1y),
+                "近一年索提諾比率": _fmt_num(r.sortino_1y),
+                "歷年趨勢訊噪比": _fmt_num(r.t_obs_all),
+                "歷年趨勢 R²": _fmt_num(r.trend_r2_all),
+                "近一年趨勢訊噪比": _fmt_num(r.t_obs_1y),
+                "近一年趨勢 R²": _fmt_num(r.trend_r2_1y),
+            }
+        )
+
+    df_display = pd.DataFrame(table_records)
+    event = st.dataframe(
+        df_display,
+        width="stretch",
+        height=520,
+        hide_index=True,
+        on_select="rerun",
+        selection_mode="single-row",
+        key="ranking_leaderboard_table",
+    )
+
+    # Clicking any row navigates directly to `/ticker/[market]/[symbol]`
+    if event and hasattr(event, "selection") and event.selection and event.selection.get("rows"):
+        sel_idx = event.selection["rows"][0]
+        if 0 <= sel_idx < len(sorted_rows):
+            picked = sorted_rows[sel_idx]
+            _set_selected_ticker(picked.market, picked.symbol)
+            st.rerun()
+
+    # Quick-jump dropdown fallback (great for mobile tap)
+    q_c1, q_c2 = st.columns([3.0, 1.2], vertical_alignment="bottom")
+    with q_c1:
+        quick_options = [f"{r.symbol}｜{r.name} ({r.market} · {r.growth_profile_display})" for r in sorted_rows]
+        picked_label = st.selectbox(
+            "🔎 快速選擇標的進入深度分析頁",
+            options=quick_options,
+            index=0,
+            key="ranking_quick_jump_select",
+        )
+    with q_c2:
+        if st.button("📈 進入深度分析", key="ranking_quick_jump_btn", width="stretch", type="primary"):
+            idx_pick = quick_options.index(picked_label)
+            picked = sorted_rows[idx_pick]
+            _set_selected_ticker(picked.market, picked.symbol)
+            st.rerun()
