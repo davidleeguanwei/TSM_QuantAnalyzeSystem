@@ -1462,7 +1462,14 @@ def _build_sec_quarterly_records(symbol: str, cache_dir: Optional[Path] = None) 
         filed_candidates = [p[1] for p in (eps_pair, rev_pair, eq_pair, sh_pair) if p is not None]
         if not filed_candidates:
             continue
-        filing_dt = max(filed_candidates)
+        # Use earliest filing date among components; if SEC comparative restatement stamped a
+        # multi-year-later 10-K date (> 180d after quarter end), use conservative period_end + 45d
+        # so the historical quarter remains visible at its original public release window.
+        raw_filed = min(filed_candidates)
+        if (raw_filed - d).days > 180:
+            filing_dt = d + timedelta(days=DEFAULT_FILING_LAG_DAYS)
+        else:
+            filing_dt = raw_filed
 
         eps_val = eps_pair[0] if eps_pair else None
         rev_val = rev_pair[0] if rev_pair else None
@@ -1730,24 +1737,51 @@ def fetch_ticker_fundamentals_bundle(
 
         # Normalize historical as-reported SEC per-share metrics to the same split-adjusted
         # unit basis as `auto_adjust=True` prices (pure unit invariance; zero look-ahead).
+        # Handles both pre-split filings AND comparative-restatement mismatches (e.g. GOOGL 20:1).
         if split_events and quarterly_records:
+            sorted_splits = sorted(split_events, key=lambda x: x[0])
+            # Estimate post-split reference medians for each per-share metric from the latest 6 quarters
+            latest_recs = quarterly_records[-min(len(quarterly_records), 6) :]
+            ref_eps = [abs(r.eps) for r in latest_recs if r.eps is not None and abs(r.eps) > 1e-6]
+            ref_sps = [r.sps for r in latest_recs if r.sps is not None and r.sps > 1e-6]
+            ref_bvps = [r.bvps for r in latest_recs if r.bvps is not None and r.bvps > 1e-6]
+            med_eps = float(np.median(ref_eps)) if ref_eps else None
+            med_sps = float(np.median(ref_sps)) if ref_sps else None
+            med_bvps = float(np.median(ref_bvps)) if ref_bvps else None
+
+            def _norm_per_share(val: Optional[float], ref_med: Optional[float], cum_sp: float) -> Optional[float]:
+                if val is None or cum_sp <= 1.0001:
+                    return val
+                # If ref_med exists, check whether `val` is still on pre-split scale vs already restated
+                if ref_med is not None and ref_med > 1e-6:
+                    raw_ratio = abs(val) / ref_med
+                    adj_ratio = (abs(val) / cum_sp) / ref_med
+                    # Pick whichever is closer to 1.0 in log-space (handles 2:1, 4:1, 10:1, 20:1 cleanly)
+                    if abs(math.log(max(adj_ratio, 1e-6))) < abs(math.log(max(raw_ratio, 1e-6))):
+                        return val / cum_sp
+                    return val
+                return val / cum_sp
+
             normalized_recs: List[QuarterlyFinancialRecord] = []
             for rec in quarterly_records:
                 cum_split = 1.0
-                for sp_date, sp_ratio in split_events:
-                    if sp_date > rec.filing_date:
+                for sp_date, sp_ratio in sorted_splits:
+                    if sp_date > rec.period_end:
                         cum_split *= sp_ratio
-                if cum_split > 1.0001 or cum_split < 0.9999:
+                if cum_split > 1.0001:
+                    new_eps = _norm_per_share(rec.eps, med_eps, cum_split)
+                    new_sps = _norm_per_share(rec.sps, med_sps, cum_split)
+                    new_bvps = _norm_per_share(rec.bvps, med_bvps, cum_split)
                     normalized_recs.append(
                         QuarterlyFinancialRecord(
                             period_end=rec.period_end,
                             filing_date=rec.filing_date,
-                            eps=(rec.eps / cum_split) if rec.eps is not None else None,
+                            eps=new_eps,
                             revenue=rec.revenue,
-                            shares=(rec.shares * cum_split) if rec.shares is not None else None,
-                            sps=(rec.sps / cum_split) if rec.sps is not None else None,
+                            shares=rec.shares,
+                            sps=new_sps,
                             equity=rec.equity,
-                            bvps=(rec.bvps / cum_split) if rec.bvps is not None else None,
+                            bvps=new_bvps,
                         )
                     )
                 else:
