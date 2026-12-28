@@ -52,6 +52,7 @@ GrowthProfileType = Literal[
     "防禦牛皮型",
     "景氣循環型",
     "價值陷阱／結構性衰退型",
+    "高股息型",
 ]
 
 ALL_GROWTH_PROFILES: Tuple[str, ...] = (
@@ -470,6 +471,33 @@ def _count_cyclical_drawdowns_5y(closes: np.ndarray) -> Tuple[int, bool]:
 # ---------------------------------------------------------------------------
 
 
+def _compute_avg_3y_div_yield(bars: Sequence[DailyBar]) -> Optional[float]:
+    """Compute trailing 3-year average annual cash dividend yield from real daily bars."""
+    n = len(bars)
+    if n < 180:
+        return None
+    divs = np.array([b.dividend for b in bars], dtype=np.float64)
+    cum_divs = np.concatenate(([0.0], np.cumsum(divs)))
+    start_idx = max(TRADING_DAYS_PER_YEAR, n - 3 * TRADING_DAYS_PER_YEAR)
+    if start_idx >= n:
+        # Newer ETF (< 1Y history): skip
+        return None
+    sample_indices = list(range(start_idx, n, 63))
+    if sample_indices[-1] != n - 1:
+        sample_indices.append(n - 1)
+    dys: List[float] = []
+    for idx in sample_indices:
+        px = bars[idx].close
+        if px <= 0:
+            continue
+        ttm_d = float(cum_divs[idx + 1] - cum_divs[max(0, idx - TRADING_DAYS_PER_YEAR + 1)])
+        if ttm_d > 0:
+            dy = ttm_d / px
+            if 0.001 <= dy <= 0.30:
+                dys.append(dy)
+    return float(np.mean(dys)) if dys else None
+
+
 def classify_growth_profile(
     sector: str,
     t_obs_all: Optional[float],
@@ -482,11 +510,25 @@ def classify_growth_profile(
     asset_type: str = "EQUITY",
     trailing_dividend_yield: Optional[float] = None,
     symbol: str = "",
+    market: MarketType = "US",
+    avg_3y_div_yield: Optional[float] = None,
+    cagr_all: Optional[float] = None,
 ) -> ClassificationResult:
-    """Strictly follow SPEC 3.2 priority order (1..6), with Euclidean distance fallback."""
-    is_high_div = (asset_type == "HIGH_DIV_ETF") or (
-        trailing_dividend_yield is not None and trailing_dividend_yield >= 0.045
-    )
+    """Strictly follow SPEC 3.2 priority order + High-Dividend rule, with Euclidean fallback."""
+    ttm_dy = trailing_dividend_yield or 0.0
+    dy_3y = avg_3y_div_yield if avg_3y_div_yield is not None else ttm_dy
+    cagr_val = cagr_all if (cagr_all is not None and math.isfinite(cagr_all)) else 0.05
+    div_share = dy_3y / max(cagr_val, 0.05)
+
+    # Pure quantitative High-Dividend criteria (market-calibrated, zero hardcoded ticker list):
+    # - TW: TTM yield >= 5.0% AND 3Y avg yield >= 4.5%
+    # - US: TTM yield >= 3.0% AND 3Y avg yield >= 3.0% AND dividend accounts for >= 25% of CAGR
+    if market == "TW":
+        meets_high_div_yield = (ttm_dy >= 0.050) and (dy_3y >= 0.045)
+    else:
+        meets_high_div_yield = (ttm_dy >= 0.030) and (dy_3y >= 0.030) and (div_share >= 0.25)
+
+    is_high_div = (asset_type != "BOND_ETF") and meets_high_div_yield
 
     t_all = t_obs_all if t_obs_all is not None else 0.0
     r2_all = trend_r2_all if trend_r2_all is not None else 0.0
@@ -495,7 +537,7 @@ def classify_growth_profile(
     vol_1y = volatility_1y if volatility_1y is not None else 0.25
     sort_1y = sortino_1y if sortino_1y is not None else 0.0
 
-    # Rule 1: 價值陷阱／結構性衰退型
+    # Rule 1: 價值陷阱／結構性衰退型 (checked first so dividend traps never pass as 高股息型)
     if t_all < -1.65 and r2_all < -0.70:
         return ClassificationResult(
             profile="價值陷阱／結構性衰退型",
@@ -505,7 +547,7 @@ def classify_growth_profile(
             reason=f"歷年趨勢顯著向下（t_obs_all={t_all:.2f} < -1.65 且 R²={r2_all:.2f} < -0.70）",
         )
 
-    # Rule 2: 景氣循環型
+    # Rule 2: 景氣循環型 (checked before 高股息型 so one-off cyclical peak dividends stay cyclical)
     sec_lower = (sector or "").lower()
     sym_upper = (symbol or "").strip().upper()
     is_cyclical_sector = (sym_upper in CYCLICAL_TICKERS) or any(kw in sec_lower for kw in CYCLICAL_SECTOR_KEYWORDS)
@@ -522,6 +564,27 @@ def classify_growth_profile(
             is_high_dividend=is_high_div,
             display_label="景氣循環型",
             reason=why,
+        )
+
+    # Rule 2.5: 高股息型 (sustained high cash yield + positive long-term total return trend)
+    if is_high_div and t_all > 0.5 and r2_all > 0.40:
+        if market == "TW":
+            hd_reason = (
+                f"持續高配息且具填息趨勢（近 1 年殖利率 {ttm_dy*100:.2f}% >= 5.0%、"
+                f"近 3 年均殖利率 {dy_3y*100:.2f}% >= 4.5%，且歷年 t={t_all:.2f} > 0.5、R²={r2_all:.2f} > 0.40）"
+            )
+        else:
+            hd_reason = (
+                f"美股持續高配息且配息佔總報酬比高（近 1 年殖利率 {ttm_dy*100:.2f}% >= 3.0%、"
+                f"近 3 年均殖利率 {dy_3y*100:.2f}% >= 3.0%、配息貢獻比 {div_share*100:.0f}% >= 25%，"
+                f"且歷年 t={t_all:.2f} > 0.5、R²={r2_all:.2f} > 0.40）"
+            )
+        return ClassificationResult(
+            profile="高股息型",
+            is_hybrid=False,
+            is_high_dividend=True,
+            display_label="高股息型",
+            reason=hd_reason,
         )
 
     # Rule 3: 題材脈衝型
@@ -816,6 +879,27 @@ def compute_dynamic_fair_value(
             multiple_used=round(multiple_used, 2) if multiple_used is not None else None,
             metric_used=round(metric_used, 2) if metric_used is not None else None,
             is_fallback=is_fallback,
+        )
+
+    # 0. 高股息型 (現金殖利率估值法)
+    if profile == "高股息型":
+        if ttm_div > 0 and multiples["div_yield"]:
+            mean_dy = float(np.mean(multiples["div_yield"]))
+            if mean_dy > 0.005:
+                fv = ttm_div / mean_dy
+                return _finalize(
+                    fv,
+                    model_name="高股息 5 年平均殖利率估值法",
+                    basis_note=f"近 1 年現金股利 ({ttm_div:.2f}) ÷ 過去 5 年平均殖利率 ({mean_dy*100:.2f}%)",
+                    multiple_used=mean_dy * 100.0,
+                    metric_used=ttm_div,
+                )
+        fv = _compute_log_trend_midpoint(closes_5y)
+        return _finalize(
+            fv,
+            model_name="5 年對數趨勢線中軸（配息歷史不足降級）",
+            basis_note="歷史配息資料不足以計算 5 年平均殖利率，降級採用 5 年對數價格趨勢線中軸",
+            is_fallback=True,
         )
 
     # 1. 穩健複利型
@@ -1516,6 +1600,7 @@ def evaluate_ticker_ranking_row(bundle: TickerFundamentalsBundle) -> StockRankin
     t_obs_1y = compute_hac_t_obs(closes_1y) if len(closes_1y) >= 60 else None
     trend_r2_1y, _, _ = compute_log_price_trend_r2(closes_1y) if len(closes_1y) >= 60 else (None, None, None)
 
+    avg_3y_dy = _compute_avg_3y_div_yield(bars)
     cls_res = classify_growth_profile(
         sector=bundle.sector,
         t_obs_all=t_obs_all,
@@ -1528,6 +1613,9 @@ def evaluate_ticker_ranking_row(bundle: TickerFundamentalsBundle) -> StockRankin
         asset_type=bundle.asset_type,
         trailing_dividend_yield=bundle.trailing_dividend_yield,
         symbol=bundle.symbol,
+        market=bundle.market,
+        avg_3y_div_yield=avg_3y_dy,
+        cagr_all=cagr_all,
     )
 
     as_of = bars[-1].date if bars else date.today().isoformat()

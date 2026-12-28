@@ -78,6 +78,7 @@ PROFILE_BADGE_COLORS: Dict[str, str] = {
     "防禦牛皮型": "#0284c7",
     "景氣循環型": "#ea580c",
     "價值陷阱／結構性衰退型": "#dc2626",
+    "高股息型": "#0d9488",
 }
 
 
@@ -524,10 +525,7 @@ def render_stock_ranking_tab() -> None:
         filtered = [r for r in filtered if r.market == selected_market]
 
     if selected_profile != "全部":
-        if selected_profile == "高股息型":
-            filtered = [r for r in filtered if r.is_high_dividend]
-        else:
-            filtered = [r for r in filtered if r.growth_profile == selected_profile]
+        filtered = [r for r in filtered if r.growth_profile == selected_profile]
 
     if search_query:
         q_lower = search_query.lower()
