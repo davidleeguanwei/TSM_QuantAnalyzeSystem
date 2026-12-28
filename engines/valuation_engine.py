@@ -49,6 +49,7 @@ GrowthProfileType = Literal[
     "穩定複利型",
     "高爆發成長型",
     "高波動成長型",
+    "成熟價值／現金牛型",
     "題材脈衝型",
     "防禦牛皮型",
     "景氣循環型",
@@ -63,6 +64,7 @@ ALL_GROWTH_PROFILES: Tuple[str, ...] = (
     "穩定複利型",
     "高爆發成長型",
     "高波動成長型",
+    "成熟價值／現金牛型",
     "題材脈衝型",
     "防禦牛皮型",
     "景氣循環型",
@@ -198,6 +200,7 @@ _PROFILE_CENTROIDS: Dict[GrowthProfileType, Tuple[float, float, float, float, fl
     "穩定複利型": (2.2, 0.85, 1.6, 0.70, 0.20, 1.8),
     "高爆發成長型": (3.0, 0.85, 2.0, 0.70, 0.30, 1.8),
     "高波動成長型": (1.8, 0.70, 1.0, 0.45, 0.52, 0.9),
+    "成熟價值／現金牛型": (1.6, 0.80, 0.6, 0.35, 0.30, 0.7),
     "題材脈衝型": (0.4, 0.25, 3.0, 0.80, 0.40, 2.2),
     "防禦牛皮型": (1.0, 0.85, 0.8, 0.65, 0.12, 1.0),
     "景氣循環型": (0.6, 0.20, 0.2, 0.15, 0.38, 0.4),
@@ -543,6 +546,7 @@ def classify_growth_profile(
     market: MarketType = "US",
     avg_3y_div_yield: Optional[float] = None,
     cagr_all: Optional[float] = None,
+    mdd_1y: Optional[float] = None,
 ) -> ClassificationResult:
     """Strictly follow SPEC 3.2 priority order + High-Dividend rule, with Euclidean fallback."""
     ttm_dy = trailing_dividend_yield or 0.0
@@ -616,18 +620,20 @@ def classify_growth_profile(
             reason=why,
         )
 
-    # Rule 2.5: 高股息型 (sustained high cash yield + positive long-term total return trend)
-    if is_high_div and t_all > 0.5 and r2_all > 0.40:
+    # Rule 2.5: 高股息型 (sustained high cash yield + positive long-term total return trend + controlled risk)
+    is_steady_div_risk = (vol_1y < 0.32) and (mdd_1y is None or mdd_1y > -0.30)
+    if is_high_div and t_all > 0.5 and r2_all > 0.40 and is_steady_div_risk:
         if market == "TW":
             hd_reason = (
-                f"持續高配息且具填息趨勢（近 1 年殖利率 {ttm_dy*100:.2f}% >= 5.0%、"
-                f"近 3 年均殖利率 {dy_3y*100:.2f}% >= 4.5%，且歷年 t={t_all:.2f} > 0.5、R²={r2_all:.2f} > 0.40）"
+                f"低波動持續高配息且具填息趨勢（近 1 年殖利率 {ttm_dy*100:.2f}% >= 5.0%、"
+                f"近 3 年均殖利率 {dy_3y*100:.2f}% >= 4.5%、波動率 {vol_1y*100:.1f}% < 32%，"
+                f"且歷年 t={t_all:.2f} > 0.5、R²={r2_all:.2f} > 0.40）"
             )
         else:
             hd_reason = (
-                f"美股持續高配息且配息佔總報酬比高（近 1 年殖利率 {ttm_dy*100:.2f}% >= 3.0%、"
-                f"近 3 年均殖利率 {dy_3y*100:.2f}% >= 3.0%、配息貢獻比 {div_share*100:.0f}% >= 25%，"
-                f"且歷年 t={t_all:.2f} > 0.5、R²={r2_all:.2f} > 0.40）"
+                f"美股低波動持續高配息且配息佔總報酬比高（近 1 年殖利率 {ttm_dy*100:.2f}% >= 3.0%、"
+                f"近 3 年均殖利率 {dy_3y*100:.2f}% >= 3.0%、配息貢獻比 {div_share*100:.0f}% >= 25%、"
+                f"波動率 {vol_1y*100:.1f}% < 32%，且歷年 t={t_all:.2f} > 0.5、R²={r2_all:.2f} > 0.40）"
             )
         return ClassificationResult(
             profile="高股息型",
@@ -635,6 +641,36 @@ def classify_growth_profile(
             is_high_dividend=True,
             display_label="高股息型",
             reason=hd_reason,
+        )
+
+    # Rule 2.6: 成熟價值／現金牛型 (Mature profitable cash-cow equities with steady long-term compounding,
+    #           meaningful cash dividends, and equity-level volatility — e.g. 3034.TW 聯詠, 1477.TW 聚陽, 2385.TW 群光)
+    has_cash_cow_div = (
+        (market == "TW" and ttm_dy >= 0.030)
+        or (market == "US" and ttm_dy >= 0.020)
+    )
+    not_crashing_1y = (mdd_1y is None) or (mdd_1y > -0.45)
+    is_mature_cash_cow = (
+        (asset_type == "EQUITY")
+        and (not is_financial_sector)
+        and (t_all >= 1.0 and r2_all >= 0.65)
+        and not_crashing_1y
+        and (
+            is_high_div
+            or (has_cash_cow_div and 0.06 <= cagr_val < 0.20 and vol_1y < 0.40)
+        )
+    )
+    if is_mature_cash_cow:
+        return ClassificationResult(
+            profile="成熟價值／現金牛型",
+            is_hybrid=False,
+            is_high_dividend=is_high_div,
+            display_label="成熟價值／現金牛型",
+            reason=(
+                f"成熟高現金回饋價值龍頭（歷年 CAGR={cagr_val*100:+.1f}%、t_obs_all={t_all:.2f} >= 1.0、"
+                f"R²={r2_all:.2f} >= 0.65、近 1 年殖利率 {ttm_dy*100:.2f}%、波動率 {vol_1y*100:.1f}%），"
+                f"採 5 年 PE（上限 25x）＋ 3 年趨勢線雙錨估值"
+            ),
         )
 
     # Rule 2.8: 金融／利率敏感型 (Banks / Financial Holdings / Insurers -> valued primarily via PBR)
@@ -748,6 +784,15 @@ def classify_growth_profile(
             missed.append(f"CAGR={cagr_val*100:+.1f}% 且 t_obs_all={t_all:.2f} 偏低")
         if not (r2_all > 0.25):
             missed.append(f"trend_r2_all={r2_all:.2f} 未達 > 0.25")
+    elif best_profile == "成熟價值／現金牛型":
+        if not (t_all >= 1.0):
+            missed.append(f"t_obs_all={t_all:.2f} 未達 >= 1.0")
+        if not (r2_all >= 0.65):
+            missed.append(f"trend_r2_all={r2_all:.2f} 未達 >= 0.65")
+        if mdd_1y is not None and mdd_1y <= -0.45:
+            missed.append(f"近 1 年回撤 mdd_1y={mdd_1y*100:.1f}% 過深（<= -45%）")
+        if not (is_high_div or has_cash_cow_div):
+            missed.append(f"近 1 年殖利率 {ttm_dy*100:.2f}% 未達現金牛門檻")
     elif best_profile == "題材脈衝型":
         if not (t_1y > 2.5):
             missed.append(f"t_obs_1y={t_1y:.2f} 未達 > 2.5")
@@ -1212,6 +1257,50 @@ def compute_dynamic_fair_value(
             fv,
             model_name="3 年對數趨勢線中軸（降級替代）",
             basis_note="缺少有效 EPS 與 SPS 財報，降級採用 3 年對數趨勢線中軸",
+            is_fallback=True,
+        )
+
+    # 0D. 成熟價值／現金牛型 (50% 5Y PE median capped 25x + 50% 3Y Log-Trendline; fallback: de-biased div yield + trend)
+    if profile == "成熟價值／現金牛型":
+        if eps_usable and multiples["pe"]:
+            med_pe = min(25.0, float(np.median(multiples["pe"])))
+            pe_fv = snap["ttm_eps"] * med_pe
+            fv = (0.5 * pe_fv + 0.5 * trend_3y) if trend_3y is not None else pe_fv
+            return _finalize(
+                fv,
+                model_name="成熟價值雙錨估值（50% 5 年 PE 上限 25x ＋ 50% 3 年趨勢線）",
+                basis_note=(
+                    f"50% 盈餘錨 [TTM EPS ({snap['ttm_eps']:.2f}) × 5 年 PE ({med_pe:.1f}x，上限 25x) = {pe_fv:.2f}] "
+                    f"＋ 50% 3 年對數趨勢線 ({trend_3y:.2f})"
+                    if trend_3y is not None
+                    else f"TTM EPS ({snap['ttm_eps']:.2f}) × 5 年 PE 中位數 ({med_pe:.1f}x，上限 25x)"
+                ),
+                multiple_used=med_pe,
+                metric_used=snap["ttm_eps"],
+            )
+        if eff_div > 0 and multiples["div_yield"]:
+            med_dy = float(np.median(multiples["div_yield"]))
+            if med_dy > 0.005:
+                dy_fv = eff_div / med_dy
+                fv = (0.5 * dy_fv + 0.5 * trend_3y) if trend_3y is not None else dy_fv
+                return _finalize(
+                    fv,
+                    model_name="成熟價值殖利率降級（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
+                    basis_note=(
+                        f"缺少完整歷史 PE，降級採用 50% 修正殖利率 [{eff_div:.2f} ÷ {med_dy*100:.2f}% = {dy_fv:.2f}] "
+                        f"＋ 50% 3 年對數趨勢線 ({trend_3y:.2f})"
+                        if trend_3y is not None
+                        else f"平滑年股利 ({eff_div:.2f}) ÷ 3 年殖利率中位數 ({med_dy*100:.2f}%)"
+                    ),
+                    multiple_used=med_dy * 100.0,
+                    metric_used=eff_div,
+                    is_fallback=True,
+                )
+        fv = trend_3y or trend_5y
+        return _finalize(
+            fv,
+            model_name="3 年對數趨勢線中軸（成熟價值降級替代）",
+            basis_note="缺少有效 PE 與配息歷史，降級採用 3 年對數趨勢線中軸",
             is_fallback=True,
         )
 
@@ -2008,6 +2097,7 @@ def evaluate_ticker_ranking_row(bundle: TickerFundamentalsBundle) -> StockRankin
         market=bundle.market,
         avg_3y_div_yield=avg_3y_dy,
         cagr_all=cagr_all,
+        mdd_1y=mdd_1y,
     )
 
     as_of = bars[-1].date if bars else date.today().isoformat()
