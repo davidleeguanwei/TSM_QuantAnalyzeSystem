@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-29 05:35:16",
+  "generated_at": "2026-12-29 05:49:33",
   "total_requested": 210,
   "total_loaded": 210,
   "failed_tickers": [],
@@ -971,18 +971,18 @@
       "trend_r2_all": 0.9452418887698433,
       "t_obs_1y": 1.058545419646937,
       "trend_r2_1y": 0.14555972092688976,
-      "growth_profile": "成熟價值／現金牛型",
-      "growth_profile_display": "成熟價值／現金牛型",
-      "is_hybrid": false,
+      "growth_profile": "穩定複利型",
+      "growth_profile_display": "穩定複利型（混合特徵）",
+      "is_hybrid": true,
       "is_high_dividend": false,
-      "profile_reason": "成熟高現金回饋價值龍頭（歷年 CAGR=+13.1%、t_obs_all=2.76 >= 1.0、R²=0.95 >= 0.65、近 1 年殖利率 3.39%、波動率 20.3%），採 5 年 PE（上限 25x）＋ 3 年趨勢線雙錨估值",
+      "profile_reason": "未完全命中純「穩定複利型」門檻（未符合：sortino_1y=1.45 未達 > 1.5）；改採 6 維標準化歐氏距離，最接近「穩定複利型」（D=1.08，次近為「高爆發成長型」D=1.19）",
       "current_price": 1053.08,
-      "fair_value": 761.35,
-      "undervalued_price": 647.15,
-      "overvalued_price": 875.55,
-      "premium_discount_pct": 0.3831745663028665,
-      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 25x ＋ 50% 3 年趨勢線）",
-      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (19.67) × 5 年 PE (25.0x，上限 25x) = 491.75] ＋ 50% 3 年對數趨勢線 (1030.95)"
+      "fair_value": 1027.71,
+      "undervalued_price": 873.55,
+      "overvalued_price": 1181.87,
+      "premium_discount_pct": 0.02468590950237659,
+      "valuation_model_name": "穩定複利雙錨估值（50% 5 年 PE ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 基本面 [TTM EPS (19.67) × 5 年 PE (52.08x) = 1024.46] ＋ 50% 3 年對數趨勢線 (1030.95)"
     },
     {
       "symbol": "HD",
@@ -1051,8 +1051,8 @@
       "undervalued_price": 130.58,
       "overvalued_price": 176.66,
       "premium_discount_pct": 0.14142039591656763,
-      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 25x ＋ 50% 3 年趨勢線）",
-      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (6.64) × 5 年 PE (23.6x，上限 25x) = 156.48] ＋ 50% 3 年對數趨勢線 (150.77)"
+      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 30x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (6.64) × 5 年 PE (23.6x，上限 30x) = 156.48] ＋ 50% 3 年對數趨勢線 (150.77)"
     },
     {
       "symbol": "JNJ",
@@ -1086,8 +1086,8 @@
       "undervalued_price": 172.32,
       "overvalued_price": 233.14,
       "premium_discount_pct": 0.2783505335278913,
-      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 25x ＋ 50% 3 年趨勢線）",
-      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (6.59) × 5 年 PE (21.7x，上限 25x) = 142.70] ＋ 50% 3 年對數趨勢線 (262.76)"
+      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 30x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (6.59) × 5 年 PE (21.7x，上限 30x) = 142.70] ＋ 50% 3 年對數趨勢線 (262.76)"
     },
     {
       "symbol": "NFLX",
@@ -1296,8 +1296,8 @@
       "undervalued_price": 72.53,
       "overvalued_price": 98.13,
       "premium_discount_pct": 0.11168405731104603,
-      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 25x ＋ 50% 3 年趨勢線）",
-      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (3.40) × 5 年 PE (24.3x，上限 25x) = 82.73] ＋ 50% 3 年對數趨勢線 (87.94)"
+      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 30x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (3.40) × 5 年 PE (24.3x，上限 30x) = 82.73] ＋ 50% 3 年對數趨勢線 (87.94)"
     },
     {
       "symbol": "AMD",
@@ -1611,8 +1611,8 @@
       "undervalued_price": 252.81,
       "overvalued_price": 342.03,
       "premium_discount_pct": -0.03214314655516615,
-      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 25x ＋ 50% 3 年趨勢線）",
-      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (12.64) × 5 年 PE (24.4x，上限 25x) = 308.64] ＋ 50% 3 年對數趨勢線 (286.19)"
+      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 30x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (12.64) × 5 年 PE (24.4x，上限 30x) = 308.64] ＋ 50% 3 年對數趨勢線 (286.19)"
     },
     {
       "symbol": "ADBE",
@@ -1677,12 +1677,12 @@
       "is_high_dividend": false,
       "profile_reason": "成熟高現金回饋價值龍頭（歷年 CAGR=+14.7%、t_obs_all=4.12 >= 1.0、R²=0.97 >= 0.65、近 1 年殖利率 2.34%、波動率 28.7%），採 5 年 PE（上限 25x）＋ 3 年趨勢線雙錨估值",
       "current_price": 107.54,
-      "fair_value": 87.82,
-      "undervalued_price": 74.65,
-      "overvalued_price": 100.99,
-      "premium_discount_pct": 0.22455022677667213,
-      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 25x ＋ 50% 3 年趨勢線）",
-      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (2.69) × 5 年 PE (25.0x，上限 25x) = 67.25] ＋ 50% 3 年對數趨勢線 (108.40)"
+      "fair_value": 92.48,
+      "undervalued_price": 78.61,
+      "overvalued_price": 106.35,
+      "premium_discount_pct": 0.1628460306609789,
+      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 30x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (2.69) × 5 年 PE (28.5x，上限 30x) = 76.57] ＋ 50% 3 年對數趨勢線 (108.40)"
     },
     {
       "symbol": "GE",
@@ -2031,8 +2031,8 @@
       "undervalued_price": 337.04,
       "overvalued_price": 456.0,
       "premium_discount_pct": 0.19749315689565639,
-      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 25x ＋ 50% 3 年趨勢線）",
-      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (17.25) × 5 年 PE (23.2x，上限 25x) = 400.04] ＋ 50% 3 年對數趨勢線 (393.00)"
+      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 30x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (17.25) × 5 年 PE (23.2x，上限 30x) = 400.04] ＋ 50% 3 年對數趨勢線 (393.00)"
     },
     {
       "symbol": "IBM",
@@ -2272,12 +2272,12 @@
       "is_high_dividend": false,
       "profile_reason": "未完全命中純「成熟價值／現金牛型」門檻（未符合：t_obs_all=0.63 未達 >= 1.0、近 1 年殖利率 1.11% 未達現金牛門檻）；改採 6 維標準化歐氏距離，最接近「成熟價值／現金牛型」（D=1.78，次近為「高波動成長型」D=2.16）",
       "current_price": 151.58,
-      "fair_value": 212.45,
-      "undervalued_price": 180.58,
-      "overvalued_price": 244.32,
-      "premium_discount_pct": -0.28651446537512504,
-      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 25x ＋ 50% 3 年趨勢線）",
-      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (9.26) × 5 年 PE (25.0x，上限 25x) = 231.57] ＋ 50% 3 年對數趨勢線 (193.33)"
+      "fair_value": 230.06,
+      "undervalued_price": 195.55,
+      "overvalued_price": 264.57,
+      "premium_discount_pct": -0.3411283933275898,
+      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 30x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (9.26) × 5 年 PE (28.8x，上限 30x) = 266.79] ＋ 50% 3 年對數趨勢線 (193.33)"
     },
     {
       "symbol": "PFE",
@@ -2416,8 +2416,8 @@
       "undervalued_price": 292.55,
       "overvalued_price": 395.81,
       "premium_discount_pct": -0.3175082982843733,
-      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 25x ＋ 50% 3 年趨勢線）",
-      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (21.07) × 5 年 PE (21.6x，上限 25x) = 456.10] ＋ 50% 3 年對數趨勢線 (232.25)"
+      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 30x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (21.07) × 5 年 PE (21.6x，上限 30x) = 456.10] ＋ 50% 3 年對數趨勢線 (232.25)"
     },
     {
       "symbol": "UNP",
@@ -2521,8 +2521,8 @@
       "undervalued_price": 188.55,
       "overvalued_price": 255.09,
       "premium_discount_pct": -0.009512186845788473,
-      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 25x ＋ 50% 3 年趨勢線）",
-      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (11.93) × 5 年 PE (18.4x，上限 25x) = 218.93] ＋ 50% 3 年對數趨勢線 (224.72)"
+      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 30x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (11.93) × 5 年 PE (18.4x，上限 30x) = 218.93] ＋ 50% 3 年對數趨勢線 (224.72)"
     },
     {
       "symbol": "NEE",
@@ -2556,8 +2556,8 @@
       "undervalued_price": 77.63,
       "overvalued_price": 105.03,
       "premium_discount_pct": -0.07872550761361607,
-      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 25x ＋ 50% 3 年趨勢線）",
-      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (3.93) × 5 年 PE (23.6x，上限 25x) = 92.78] ＋ 50% 3 年對數趨勢線 (89.88)"
+      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 30x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (3.93) × 5 年 PE (23.6x，上限 30x) = 92.78] ＋ 50% 3 年對數趨勢線 (89.88)"
     },
     {
       "symbol": "SYK",
@@ -2661,8 +2661,8 @@
       "undervalued_price": 470.68,
       "overvalued_price": 636.8,
       "premium_discount_pct": 0.12640406210778066,
-      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 25x ＋ 50% 3 年趨勢線）",
-      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (28.15) × 5 年 PE (19.2x，上限 25x) = 540.14] ＋ 50% 3 年對數趨勢線 (567.34)"
+      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 30x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (28.15) × 5 年 PE (19.2x，上限 30x) = 540.14] ＋ 50% 3 年對數趨勢線 (567.34)"
     },
     {
       "symbol": "SCHW",
@@ -2762,12 +2762,12 @@
       "is_high_dividend": false,
       "profile_reason": "未完全命中純「成熟價值／現金牛型」門檻（未符合：近 1 年殖利率 1.32% 未達現金牛門檻）；改採 6 維標準化歐氏距離，最接近「成熟價值／現金牛型」（D=2.13，次近為「高爆發成長型」D=2.29）",
       "current_price": 140.76,
-      "fair_value": 150.38,
-      "undervalued_price": 127.82,
-      "overvalued_price": 172.94,
-      "premium_discount_pct": -0.06397130930418982,
-      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 25x ＋ 50% 3 年趨勢線）",
-      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (5.51) × 5 年 PE (25.0x，上限 25x) = 137.75] ＋ 50% 3 年對數趨勢線 (163.01)"
+      "fair_value": 155.55,
+      "undervalued_price": 132.22,
+      "overvalued_price": 178.88,
+      "premium_discount_pct": -0.0950820025275736,
+      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 30x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (5.51) × 5 年 PE (26.9x，上限 30x) = 148.09] ＋ 50% 3 年對數趨勢線 (163.01)"
     },
     {
       "symbol": "COP",
@@ -3217,12 +3217,12 @@
       "is_high_dividend": false,
       "profile_reason": "未完全命中純「成熟價值／現金牛型」門檻（未符合：近 1 年殖利率 0.00% 未達現金牛門檻）；改採 6 維標準化歐氏距離，最接近「成熟價值／現金牛型」（D=2.04，次近為「高波動成長型」D=2.56）",
       "current_price": 161.74,
-      "fair_value": 225.82,
-      "undervalued_price": 191.95,
-      "overvalued_price": 259.69,
-      "premium_discount_pct": -0.2837658068675757,
-      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 25x ＋ 50% 3 年趨勢線）",
-      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (9.69) × 5 年 PE (25.0x，上限 25x) = 242.25] ＋ 50% 3 年對數趨勢線 (209.39)"
+      "fair_value": 250.04,
+      "undervalued_price": 212.53,
+      "overvalued_price": 287.55,
+      "premium_discount_pct": -0.35314347507133237,
+      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 30x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (9.69) × 5 年 PE (30.0x，上限 30x) = 290.70] ＋ 50% 3 年對數趨勢線 (209.39)"
     },
     {
       "symbol": "DIS",
@@ -3287,12 +3287,12 @@
       "is_high_dividend": false,
       "profile_reason": "未完全命中純「成熟價值／現金牛型」門檻（未符合：近 1 年回撤 mdd_1y=-50.3% 過深（<= -45%））；改採 6 維標準化歐氏距離，最接近「成熟價值／現金牛型」（D=2.51，次近為「高波動成長型」D=2.92）",
       "current_price": 33.69,
-      "fair_value": 45.0,
-      "undervalued_price": 38.25,
-      "overvalued_price": 51.75,
-      "premium_discount_pct": -0.25144441392686634,
-      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 25x ＋ 50% 3 年趨勢線）",
-      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (2.08) × 5 年 PE (25.0x，上限 25x) = 52.00] ＋ 50% 3 年對數趨勢線 (37.99)"
+      "fair_value": 47.91,
+      "undervalued_price": 40.72,
+      "overvalued_price": 55.1,
+      "premium_discount_pct": -0.2969108458924855,
+      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 30x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (2.08) × 5 年 PE (27.8x，上限 30x) = 57.82] ＋ 50% 3 年對數趨勢線 (37.99)"
     },
     {
       "symbol": "SBUX",
@@ -3322,12 +3322,12 @@
       "is_high_dividend": false,
       "profile_reason": "成熟高現金回饋價值龍頭（歷年 CAGR=+19.3%、t_obs_all=3.08 >= 1.0、R²=0.95 >= 0.65、近 1 年殖利率 2.31%、波動率 27.2%），採 5 年 PE（上限 25x）＋ 3 年趨勢線雙錨估值",
       "current_price": 107.89,
-      "fair_value": 77.97,
-      "undervalued_price": 66.27,
-      "overvalued_price": 89.67,
-      "premium_discount_pct": 0.38373732704435604,
-      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 25x ＋ 50% 3 年趨勢線）",
-      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (2.21) × 5 年 PE (25.0x，上限 25x) = 55.25] ＋ 50% 3 年對數趨勢線 (100.70)"
+      "fair_value": 82.32,
+      "undervalued_price": 69.97,
+      "overvalued_price": 94.67,
+      "premium_discount_pct": 0.3106170965700734,
+      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 30x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (2.21) × 5 年 PE (28.9x，上限 30x) = 63.95] ＋ 50% 3 年對數趨勢線 (100.70)"
     },
     {
       "symbol": "MDLZ",
@@ -3567,12 +3567,12 @@
       "is_high_dividend": false,
       "profile_reason": "成熟高現金回饋價值龍頭（歷年 CAGR=+15.5%、t_obs_all=4.22 >= 1.0、R²=0.97 >= 0.65、近 1 年殖利率 2.19%、波動率 28.3%），採 5 年 PE（上限 25x）＋ 3 年趨勢線雙錨估值",
       "current_price": 319.25,
-      "fair_value": 274.01,
-      "undervalued_price": 232.91,
-      "overvalued_price": 315.11,
-      "premium_discount_pct": 0.16510346337724902,
-      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 25x ＋ 50% 3 年趨勢線）",
-      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (11.28) × 5 年 PE (25.0x，上限 25x) = 282.00] ＋ 50% 3 年對數趨勢線 (266.02)"
+      "fair_value": 288.23,
+      "undervalued_price": 245.0,
+      "overvalued_price": 331.46,
+      "premium_discount_pct": 0.107622384900947,
+      "valuation_model_name": "成熟價值雙錨估值（50% 5 年 PE 上限 30x ＋ 50% 3 年趨勢線）",
+      "valuation_basis_note": "50% 盈餘錨 [TTM EPS (11.28) × 5 年 PE (27.5x，上限 30x) = 310.45] ＋ 50% 3 年對數趨勢線 (266.02)"
     },
     {
       "symbol": "SO",
@@ -6467,10 +6467,10 @@
       "t_obs_1y": -0.10982287344156214,
       "trend_r2_1y": -0.000687111610004376,
       "growth_profile": "成熟價值／現金牛型",
-      "growth_profile_display": "成熟價值／現金牛型",
-      "is_hybrid": false,
+      "growth_profile_display": "成熟價值／現金牛型（混合特徵）",
+      "is_hybrid": true,
       "is_high_dividend": false,
-      "profile_reason": "成熟高現金回饋價值龍頭（歷年 CAGR=+15.2%、t_obs_all=2.05 >= 1.0、R²=0.86 >= 0.65、近 1 年殖利率 4.30%、波動率 38.9%），採 5 年 PE（上限 25x）＋ 3 年趨勢線雙錨估值",
+      "profile_reason": "未完全命中純「成熟價值／現金牛型」門檻（未符合：近 1 年殖利率 4.30% 未達現金牛門檻）；改採 6 維標準化歐氏距離，最接近「成熟價值／現金牛型」（D=1.01，次近為「高波動成長型」D=1.41）",
       "current_price": 139.5,
       "fair_value": 187.82,
       "undervalued_price": 159.65,

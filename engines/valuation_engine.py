@@ -646,8 +646,8 @@ def classify_growth_profile(
     # Rule 2.6: 成熟價值／現金牛型 (Mature profitable cash-cow equities with steady long-term compounding,
     #           meaningful cash dividends, and equity-level volatility — e.g. 3034.TW 聯詠, 1477.TW 聚陽, 2385.TW 群光)
     has_cash_cow_div = (
-        (market == "TW" and ttm_dy >= 0.030)
-        or (market == "US" and ttm_dy >= 0.020)
+        (market == "TW" and ttm_dy >= 0.030 and dy_3y >= 0.030)
+        or (market == "US" and ttm_dy >= 0.020 and dy_3y >= 0.020)
     )
     not_crashing_1y = (mdd_1y is None) or (mdd_1y > -0.45)
     is_mature_cash_cow = (
@@ -1260,20 +1260,20 @@ def compute_dynamic_fair_value(
             is_fallback=True,
         )
 
-    # 0D. 成熟價值／現金牛型 (50% 5Y PE median capped 25x + 50% 3Y Log-Trendline; fallback: de-biased div yield + trend)
+    # 0D. 成熟價值／現金牛型 (50% 5Y PE median capped 30x + 50% 3Y Log-Trendline; fallback: de-biased div yield + trend)
     if profile == "成熟價值／現金牛型":
         if eps_usable and multiples["pe"]:
-            med_pe = min(25.0, float(np.median(multiples["pe"])))
+            med_pe = min(30.0, float(np.median(multiples["pe"])))
             pe_fv = snap["ttm_eps"] * med_pe
             fv = (0.5 * pe_fv + 0.5 * trend_3y) if trend_3y is not None else pe_fv
             return _finalize(
                 fv,
-                model_name="成熟價值雙錨估值（50% 5 年 PE 上限 25x ＋ 50% 3 年趨勢線）",
+                model_name="成熟價值雙錨估值（50% 5 年 PE 上限 30x ＋ 50% 3 年趨勢線）",
                 basis_note=(
-                    f"50% 盈餘錨 [TTM EPS ({snap['ttm_eps']:.2f}) × 5 年 PE ({med_pe:.1f}x，上限 25x) = {pe_fv:.2f}] "
+                    f"50% 盈餘錨 [TTM EPS ({snap['ttm_eps']:.2f}) × 5 年 PE ({med_pe:.1f}x，上限 30x) = {pe_fv:.2f}] "
                     f"＋ 50% 3 年對數趨勢線 ({trend_3y:.2f})"
                     if trend_3y is not None
-                    else f"TTM EPS ({snap['ttm_eps']:.2f}) × 5 年 PE 中位數 ({med_pe:.1f}x，上限 25x)"
+                    else f"TTM EPS ({snap['ttm_eps']:.2f}) × 5 年 PE 中位數 ({med_pe:.1f}x，上限 30x)"
                 ),
                 multiple_used=med_pe,
                 metric_used=snap["ttm_eps"],
