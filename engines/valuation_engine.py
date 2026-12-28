@@ -629,18 +629,56 @@ def classify_growth_profile(
 
     # Fallback: Nearest Euclidean distance among the 6 canonical centroids -> mark 混合特徵
     vec = (t_all, r2_all, t_1y, r2_1y, vol_1y, sort_1y)
-    best_profile: GrowthProfileType = "穩定複利型"
-    best_dist = float("inf")
+    scored_profiles: List[Tuple[float, GrowthProfileType]] = []
     for prof, centroid in _PROFILE_CENTROIDS.items():
-        # Bond ETFs naturally lean defensive unless deeply declining
         dist = math.sqrt(
             sum(((v - c) / s) ** 2 for v, c, s in zip(vec, centroid, _FEATURE_SCALES))
         )
         if asset_type == "BOND_ETF" and prof == "防禦牛皮型":
             dist *= 0.65
-        if dist < best_dist:
-            best_dist = dist
-            best_profile = prof
+        scored_profiles.append((dist, prof))
+
+    scored_profiles.sort(key=lambda item: item[0])
+    best_dist, best_profile = scored_profiles[0]
+    second_dist, second_profile = scored_profiles[1]
+
+    # Identify the exact strict criteria of `best_profile` that were not met
+    missed: List[str] = []
+    if best_profile == "穩定複利型":
+        if not (t_all >= 1.8):
+            missed.append(f"t_obs_all={t_all:.2f} 未達 >= 1.8")
+        if not (r2_all > 0.75):
+            missed.append(f"trend_r2_all={r2_all:.2f} 未達 > 0.75")
+        if not (sort_1y > 1.5):
+            missed.append(f"sortino_1y={sort_1y:.2f} 未達 > 1.5")
+    elif best_profile == "高爆發成長型":
+        if not (t_all > 2.5):
+            missed.append(f"t_obs_all={t_all:.2f} 未達 > 2.5")
+        if not (0.40 <= r2_all <= 0.65):
+            missed.append(f"trend_r2_all={r2_all:.2f} 未落於 0.40~0.65")
+    elif best_profile == "題材脈衝型":
+        if not (t_1y > 2.5):
+            missed.append(f"t_obs_1y={t_1y:.2f} 未達 > 2.5")
+        if not (r2_1y > 0.70):
+            missed.append(f"trend_r2_1y={r2_1y:.2f} 未達 > 0.70")
+        if not (t_all < 1.0):
+            missed.append(f"t_obs_all={t_all:.2f} 未低於 < 1.0")
+    elif best_profile == "防禦牛皮型":
+        if not (0.5 <= t_all <= 1.5):
+            missed.append(f"t_obs_all={t_all:.2f} 未落於 0.5~1.5")
+        if not (r2_all > 0.80):
+            missed.append(f"trend_r2_all={r2_all:.2f} 未達 > 0.80")
+        if not (vol_1y < 0.15):
+            missed.append(f"volatility_1y={vol_1y*100:.1f}% 未低於 < 15%")
+    elif best_profile == "景氣循環型":
+        missed.append(f"產業（{sector}）非典型循環產業，且近 5 年深回撤反轉次數不足（dd={dd_count}）")
+    elif best_profile == "價值陷阱／結構性衰退型":
+        if not (t_all < -1.65):
+            missed.append(f"t_obs_all={t_all:.2f} 未低於 < -1.65")
+        if not (r2_all < -0.70):
+            missed.append(f"trend_r2_all={r2_all:.2f} 未低於 < -0.70")
+
+    missed_text = "、".join(missed) if missed else "部分複合條件未同時達標"
 
     return ClassificationResult(
         profile=best_profile,
@@ -648,8 +686,8 @@ def classify_growth_profile(
         is_high_dividend=is_high_div,
         display_label=f"{best_profile}（混合特徵）",
         reason=(
-            f"未完全命中單一嚴格門檻，依 6 維指標歐氏距離最接近「{best_profile}」"
-            f"（t_all={t_all:.2f}, R²_all={r2_all:.2f}, Vol={vol_1y*100:.1f}%, Sortino={sort_1y:.2f}）"
+            f"未完全命中純「{best_profile}」門檻（未符合：{missed_text}）；"
+            f"改採 6 維標準化歐氏距離，最接近「{best_profile}」（D={best_dist:.2f}，次近為「{second_profile}」D={second_dist:.2f}）"
         ),
     )
 
