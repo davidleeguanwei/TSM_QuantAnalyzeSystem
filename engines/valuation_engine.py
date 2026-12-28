@@ -967,8 +967,11 @@ def _compute_historical_multiples_pit(
         if d_k > 0.0 and c_k > 0.0:
             acc *= 1.0 + min(0.25, d_k / (c_k * acc))
 
-    sample_indices = list(range(0, len(window), 21))
-    if sample_indices[-1] != len(window) - 1:
+    # Anchor monthly sampling to fixed absolute bar indices (abs_idx % 21 == 0) so daily
+    # backtests (step_days=1) don't shift the 21-day grid back and forth and cause sawtooth jitter.
+    first_aligned_rel = (21 - (start_offset % 21)) % 21
+    sample_indices = list(range(first_aligned_rel, len(window), 21))
+    if not sample_indices or sample_indices[-1] != len(window) - 1:
         sample_indices.append(len(window) - 1)
 
     for rel_idx in sample_indices:
@@ -1063,8 +1066,24 @@ def compute_dynamic_fair_value(
         and (current_price / snap["ttm_eps"]) <= 120.0
     )
 
-    # Smooth calendar-based trailing 1Y cash dividend strictly <= as_of_date (immune to ex-date shifts)
+    # Smooth calendar-based trailing 1Y cash dividend strictly <= as_of_date (immune to ex-date shifts),
+    # plus 3-year average annual cash dividend to dampen one-time cyclical windfall/cut spikes (e.g. 3034.TW 2022).
     ttm_div = _compute_smooth_ttm_dividend(bars_up_to_t)
+    eff_div = ttm_div
+    if ttm_div > 0 and len(bars_up_to_t) >= 2 * TRADING_DAYS_PER_YEAR:
+        hist_divs = [ttm_div]
+        for yrs_back in (1, 2):
+            idx_back = len(bars_up_to_t) - 1 - yrs_back * TRADING_DAYS_PER_YEAR
+            if idx_back >= 120:
+                d_prev = _compute_smooth_ttm_dividend(bars_up_to_t, end_idx=idx_back)
+                if d_prev > 0:
+                    hist_divs.append(d_prev)
+        if len(hist_divs) >= 2:
+            avg_div = float(np.mean(hist_divs))
+            # If latest annual payout jumped > 1.5x or plunged < 0.65x vs 3Y average, blend 50/50
+            # with 3Y average so one-off windfalls don't explode fair value.
+            if avg_div > 0 and (ttm_div > avg_div * 1.5 or ttm_div < avg_div * 0.65):
+                eff_div = 0.5 * ttm_div + 0.5 * avg_div
 
     def _finalize(
         fv: Optional[float],
@@ -1124,22 +1143,22 @@ def compute_dynamic_fair_value(
                 multiple_used=med_pbr,
                 metric_used=snap["bvps"],
             )
-        if ttm_div > 0 and multiples["div_yield"]:
-            mean_dy = float(np.mean(multiples["div_yield"]))
-            if mean_dy > 0.005:
-                dy_fv = ttm_div / mean_dy
+        if eff_div > 0 and multiples["div_yield"]:
+            med_dy = float(np.median(multiples["div_yield"]))
+            if med_dy > 0.005:
+                dy_fv = eff_div / med_dy
                 fv = (0.5 * dy_fv + 0.5 * trend_3y) if trend_3y is not None else dy_fv
                 return _finalize(
                     fv,
                     model_name="金融股雙錨降級（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
                     basis_note=(
-                        f"缺少歷史 BVPS，降級採用 50% 修正殖利率 [{ttm_div:.2f} ÷ {mean_dy*100:.2f}% = {dy_fv:.2f}] "
+                        f"缺少歷史 BVPS，降級採用 50% 修正殖利率 [{eff_div:.2f} ÷ {med_dy*100:.2f}% = {dy_fv:.2f}] "
                         f"＋ 50% 3 年對數趨勢線 ({trend_3y:.2f})"
                         if trend_3y is not None
-                        else f"近 1 年股利 ({ttm_div:.2f}) ÷ 3 年平均殖利率 ({mean_dy*100:.2f}%)"
+                        else f"平滑年股利 ({eff_div:.2f}) ÷ 3 年殖利率中位數 ({med_dy*100:.2f}%)"
                     ),
-                    multiple_used=mean_dy * 100.0,
-                    metric_used=ttm_div,
+                    multiple_used=med_dy * 100.0,
+                    metric_used=eff_div,
                     is_fallback=True,
                 )
         fv = trend_3y or trend_5y
@@ -1196,24 +1215,24 @@ def compute_dynamic_fair_value(
             is_fallback=True,
         )
 
-    # 0. 高股息型 (50% 修正後 3 年平均殖利率法 ＋ 50% 3 年對數趨勢線)
+    # 0. 高股息型 (50% 修正後 3 年殖利率中位數法 ＋ 50% 3 年對數趨勢線)
     if profile == "高股息型":
-        if ttm_div > 0 and multiples["div_yield"]:
-            mean_dy = float(np.mean(multiples["div_yield"]))
-            if mean_dy > 0.005:
-                dy_fv = ttm_div / mean_dy
+        if eff_div > 0 and multiples["div_yield"]:
+            med_dy = float(np.median(multiples["div_yield"]))
+            if med_dy > 0.005:
+                dy_fv = eff_div / med_dy
                 fv = (0.5 * dy_fv + 0.5 * trend_3y) if trend_3y is not None else dy_fv
                 return _finalize(
                     fv,
                     model_name="高股息雙錨估值（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
                     basis_note=(
-                        f"50% 殖利率法 [平滑年股利 ({ttm_div:.2f}) ÷ 還原修正 3 年均殖利率 ({mean_dy*100:.2f}%) = {dy_fv:.2f}] "
+                        f"50% 殖利率法 [平滑年股利 ({eff_div:.2f}) ÷ 還原修正 3 年殖利率中位數 ({med_dy*100:.2f}%) = {dy_fv:.2f}] "
                         f"＋ 50% 3 年對數趨勢線 ({trend_3y:.2f})"
                         if trend_3y is not None
-                        else f"平滑年股利 ({ttm_div:.2f}) ÷ 還原修正 3 年平均殖利率 ({mean_dy*100:.2f}%)"
+                        else f"平滑年股利 ({eff_div:.2f}) ÷ 還原修正 3 年殖利率中位數 ({med_dy*100:.2f}%)"
                     ),
-                    multiple_used=mean_dy * 100.0,
-                    metric_used=ttm_div,
+                    multiple_used=med_dy * 100.0,
+                    metric_used=eff_div,
                 )
         fv = trend_3y or trend_5y
         return _finalize(
@@ -1376,22 +1395,22 @@ def compute_dynamic_fair_value(
                 model_name="債券 ETF 利率適應雙錨估值",
                 basis_note=f"債券型 ETF 採用 50% 1 年均線 ＋ 50% 2 年對數趨勢線中軸 ({fv:.2f})" if fv else "",
             )
-        if ttm_div > 0 and multiples["div_yield"]:
-            mean_dy = float(np.mean(multiples["div_yield"]))
-            if mean_dy > 0.002:
-                dy_fv = ttm_div / mean_dy
+        if eff_div > 0 and multiples["div_yield"]:
+            med_dy = float(np.median(multiples["div_yield"]))
+            if med_dy > 0.002:
+                dy_fv = eff_div / med_dy
                 fv = (0.5 * dy_fv + 0.5 * trend_3y) if trend_3y is not None else dy_fv
                 return _finalize(
                     fv,
                     model_name="防禦牛皮雙錨估值（50% 修正殖利率 ＋ 50% 3 年趨勢線）",
                     basis_note=(
-                        f"50% 殖利率法 [平滑年股利 ({ttm_div:.2f}) ÷ 還原修正 3 年均殖利率 ({mean_dy*100:.2f}%) = {dy_fv:.2f}] "
+                        f"50% 殖利率法 [平滑年股利 ({eff_div:.2f}) ÷ 還原修正 3 年殖利率中位數 ({med_dy*100:.2f}%) = {dy_fv:.2f}] "
                         f"＋ 50% 3 年對數趨勢線 ({trend_3y:.2f})"
                         if trend_3y is not None
-                        else f"平滑年股利 ({ttm_div:.2f}) ÷ 3 年平均殖利率 ({mean_dy*100:.2f}%)"
+                        else f"平滑年股利 ({eff_div:.2f}) ÷ 3 年殖利率中位數 ({med_dy*100:.2f}%)"
                     ),
-                    multiple_used=mean_dy * 100.0,
-                    metric_used=ttm_div,
+                    multiple_used=med_dy * 100.0,
+                    metric_used=eff_div,
                 )
         # Fallback if non-dividend-paying defensive asset
         if snap["ttm_eps"] is not None and snap["ttm_eps"] > 0 and multiples["pe"]:
