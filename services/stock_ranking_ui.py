@@ -273,6 +273,11 @@ def _render_fair_value_backtest_chart(
     return fig
 
 
+def render_ticker_deep_dive_page(market: MarketType, symbol: str) -> None:
+    """Public entry point for standalone deep-link route `?view=ticker&market=..&symbol=..`."""
+    _render_ticker_deep_dive(market, symbol)
+
+
 def _render_ticker_deep_dive(market: MarketType, symbol: str) -> None:
     """Render SPEC 3: 標的深度分析頁 (/ticker/[market]/[symbol])."""
     top_c1, top_c2 = st.columns([1.2, 4.0], vertical_alignment="center")
@@ -564,7 +569,7 @@ def render_stock_ranking_tab() -> None:
     ts_badge = f"｜數據快照更新：{snap_ts} (UTC+8)" if snap_ts else ""
     st.caption(
         f"目前顯示 **{len(sorted_rows)}** / {len(all_rows)} 檔標的（含美股前 100 大＋台股前 100 大＋核心 ETF）{ts_badge}"
-        "｜💡 **直接點擊表格任一列**，或使用下方快速選單進入深度分析與 5 年估值回測頁。"
+        "｜💡 **直接點擊「代號/名稱」超連結**即可開啟該標的深度分析與 5 年估值回測頁。"
     )
 
     if not sorted_rows:
@@ -580,9 +585,11 @@ def render_stock_ranking_tab() -> None:
 
     table_records = []
     for r in sorted_rows:
+        safe_label = f"{r.symbol}｜{r.name}".replace(" ", "\u00A0").replace("#", "")
+        ticker_link = f"?view=ticker&market={r.market}&symbol={r.symbol}#{safe_label}"
         table_records.append(
             {
-                "代號/名稱": f"{r.symbol}｜{r.name}",
+                "代號/名稱": ticker_link,
                 "市場": r.market,
                 "產業類別": r.sector,
                 "成長定位": r.growth_profile_display,
@@ -603,6 +610,12 @@ def render_stock_ranking_tab() -> None:
 
     df_display = pd.DataFrame(table_records)
     col_cfg = {
+        "代號/名稱": st.column_config.LinkColumn(
+            "代號/名稱",
+            display_text=r"#(.+)$",
+            pinned=True,
+            help="點擊超連結直接開啟該標的之深度分析與 5 年合理估值回測頁",
+        ),
         "市場": st.column_config.TextColumn("市場", width="small"),
         "歷年 CAGR": st.column_config.NumberColumn("歷年 CAGR", format="%+.2f%%"),
         "近一年報酬率": st.column_config.NumberColumn("近一年報酬率", format="%+.2f%%"),
@@ -616,24 +629,14 @@ def render_stock_ranking_tab() -> None:
         "近一年趨勢訊噪比": st.column_config.NumberColumn("近一年趨勢訊噪比", format="%.2f"),
         "近一年趨勢 R²": st.column_config.NumberColumn("近一年趨勢 R²", format="%.2f"),
     }
-    event = st.dataframe(
+    st.dataframe(
         df_display,
         column_config=col_cfg,
         width="stretch",
-        height=520,
+        height=540,
         hide_index=True,
-        on_select="rerun",
-        selection_mode="single-row",
         key="ranking_leaderboard_table",
     )
-
-    # Clicking any row navigates directly to `/ticker/[market]/[symbol]`
-    if event and hasattr(event, "selection") and event.selection and event.selection.get("rows"):
-        sel_idx = event.selection["rows"][0]
-        if 0 <= sel_idx < len(sorted_rows):
-            picked = sorted_rows[sel_idx]
-            _set_selected_ticker(picked.market, picked.symbol)
-            st.rerun()
 
     # Quick-jump dropdown fallback (great for mobile tap)
     q_c1, q_c2 = st.columns([3.0, 1.2], vertical_alignment="bottom")

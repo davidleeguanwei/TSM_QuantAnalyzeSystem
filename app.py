@@ -51,7 +51,7 @@ from services.pipeline import (
 from services.dca_dashboard_ui import render_dca_benchmark_tab
 from services.metrics_guide_ui import render_backtest_ai_guide, render_live_screening_guide
 from services.portfolio_ui import render_historical_portfolio_tab
-from services.stock_ranking_ui import render_stock_ranking_tab
+from services.stock_ranking_ui import render_stock_ranking_tab, render_ticker_deep_dive_page
 from services.tranche_ui import render_strategy_tranche_panel
 from services.wf_dashboard_ui import (
     render_live_detailed_analysis_report,
@@ -2136,6 +2136,19 @@ def main() -> None:
             st.session_state["scanned_count"] = len(resolved_q) or len(loaded)
             src_name = Path(path).name if path is not None else Path(q_path).name  # type: ignore[arg-type]
             st.session_state["report_source"] = f"手機通知自動載入：{src_name}"
+
+    # Direct deep-link route: ?view=ticker&market=US&symbol=NVDA opens the Ticker Deep Dive directly
+    qp_view = str(st.query_params.get("view", "")).strip().lower()
+    qp_mkt_direct = str(st.query_params.get("market", "")).strip().upper()
+    qp_sym_direct = str(st.query_params.get("symbol", "")).strip().upper()
+    if qp_view == "ticker" and qp_mkt_direct in ("US", "TW") and qp_sym_direct:
+        render_ticker_deep_dive_page(qp_mkt_direct, qp_sym_direct)  # type: ignore[arg-type]
+        st.divider()
+        st.caption(
+            "*免責聲明：本系統產出之統計檢定與估值報告僅供量化研究與資訊整理參考，"
+            "不構成任何形式之投資買賣建議。*"
+        )
+        return
 
     # --- Main Tabbed View ---
     tab_live, tab_strict_wf, tab_portfolio, tab_dca, tab_backtest, tab_ranking = st.tabs(
