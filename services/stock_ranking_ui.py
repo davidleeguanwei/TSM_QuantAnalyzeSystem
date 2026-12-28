@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import math
+import re
 from typing import Dict, List, Literal, Optional, Sequence, Tuple
 
 import pandas as pd
@@ -554,6 +555,7 @@ def render_stock_ranking_tab() -> None:
     if selected_profile != "全部":
         filtered = [r for r in filtered if r.growth_profile == selected_profile]
 
+    ad_hoc_loaded_symbol: Optional[str] = None
     if search_query:
         q_lower = search_query.lower()
         filtered = [
@@ -561,6 +563,29 @@ def render_stock_ranking_tab() -> None:
             for r in filtered
             if (q_lower in r.symbol.lower()) or (q_lower in r.name.lower()) or (q_lower in r.sector.lower())
         ]
+        # On-the-fly live lookup for arbitrary tickers outside the 210-ticker universe (ephemeral, NOT saved to snapshot)
+        if not filtered and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.\-]{0,11}", search_query):
+            sym_clean = search_query.strip().upper()
+            if sym_clean.endswith(".TW") or sym_clean.endswith(".TWO") or sym_clean[0].isdigit():
+                inferred_mkt: MarketType = "TW"
+            elif selected_market in ("US", "TW"):
+                inferred_mkt = selected_market  # type: ignore[assignment]
+            else:
+                inferred_mkt = direct_mkt
+
+            with st.spinner(f"「{sym_clean}」不在百大名單中，正在即時動態抓取歷史日線與財報計算..."):
+                live_res = _cached_fetch_and_evaluate(sym_clean, inferred_mkt)
+            if live_res is not None:
+                _, live_row_dict = live_res
+                live_row = StockRankingRow.model_validate(live_row_dict)
+                filtered = [live_row]
+                ad_hoc_loaded_symbol = live_row.symbol
+
+    if ad_hoc_loaded_symbol:
+        st.info(
+            f"⚡ **`{ad_hoc_loaded_symbol}`** 不在預設 210 檔百大名單中，已為您即時動態運算（僅暫存於本次查詢快取，不會寫入固定排行榜資料庫）；"
+            "直接點擊下方 **「代號/名稱」超連結** 即可進入完整估值、簡介與 5 年回測頁！"
+        )
 
     # Apply strict 3-state sorting (Null/NaN always at bottom!)
     sort_field = SORTABLE_COLUMN_OPTIONS.get(sort_label, "")
