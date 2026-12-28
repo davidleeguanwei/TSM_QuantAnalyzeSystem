@@ -32,5 +32,22 @@
     "fx_rate_to_twd": 32.989,
     "note": "IBKR Paper 每月發薪日主動下鞅預算入金（NT$25,000 @ 32.9890）",
     "strategy_tag": "主動下鞅策略"
+  },
+  {
+    "event_id": "ev-7a320d08",
+    "date": "2026-12-29",
+    "event_type": "BUY",
+    "ticker": "SPY",
+    "name": null,
+    "market": "US",
+    "shares": 1.0,
+    "price": 737.28,
+    "cash_amount": 0.0,
+    "fee": 1.0,
+    "tax": 0.0,
+    "currency": "USD",
+    "fx_rate_to_twd": 33.049,
+    "note": "IBKR Paper 核心被動 DCA｜每月發薪日核心被動 DCA 買入 SPY（US$757.83，長期持有不賣出）｜買入 SPY，投入 NT$24,399（US$738.28，匯率 33.0490）",
+    "strategy_tag": "核心被動 DCA"
   }
 ]
