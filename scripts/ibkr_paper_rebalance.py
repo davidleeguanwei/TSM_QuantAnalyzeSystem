@@ -955,11 +955,22 @@ def execute_orders_on_ibkr_paper(
             contract = Stock(order.ticker, "SMART", "USD")
             ib.qualifyContracts(contract)
             if order.action in ("SELL_EXIT", "SELL_SWEEP"):
-                ib_order = MarketOrder("SELL", round(order.shares, 4))
+                whole_qty = int(round(order.shares))
+                if whole_qty < 1:
+                    print(f"  [SKIP_WHOLE_SHARE] {order.action} {order.ticker}: shares={order.shares:.4f} < 1")
+                    continue
+                ib_order = MarketOrder("SELL", whole_qty, tif="DAY")
             else:
-                # IBKR supports fractional US stock orders via cashQty!
-                ib_order = MarketOrder("BUY", 0)
-                ib_order.cashQty = round(order.est_notional_usd, 2)  # type: ignore[assignment]
+                # IBKR API forbids fractional shares (Error 10243) & cashQty (Error 10244) on US equities;
+                # submit integer whole shares and let remaining cash roll forward cleanly.
+                whole_qty = int(order.shares)
+                if whole_qty < 1:
+                    print(
+                        f"  [SKIP_WHOLE_SHARE] {order.action} {order.ticker}: "
+                        f"est_shares={order.shares:.4f} < 1 (保留現金待累積滿 1 股)"
+                    )
+                    continue
+                ib_order = MarketOrder("BUY", whole_qty, tif="DAY")
 
             trade = ib.placeOrder(contract, ib_order)
             # Wait up to 15s for Paper fill confirmation
@@ -1158,14 +1169,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     quant_results, latest_prices, regime_state, fx_rate = fetch_live_market_inputs(all_needed_tickers, run_dt)
     dca_sym_clean = str(args.dca_ticker or "SPY").strip().upper()
     if float(args.dca_split_ratio) > 0.0 and dca_sym_clean not in latest_prices:
-        dca_b = fetch_us_stock(ticker=dca_sym_clean, lookback_days=30, fetch_news=False, use_cache=False)
+        dca_b = fetch_us_stock(ticker=dca_sym_clean, lookback_days=120, fetch_news=False, use_cache=False)
         if dca_b.prices:
             latest_prices[dca_sym_clean] = float(dca_b.prices[-1].close)
     sweep_sym_arg = str(args.cash_sweep_ticker or "").strip().upper()
     sweep_sym_clean = None if sweep_sym_arg in ("", "NONE", "OFF") else sweep_sym_arg
     for _sw_need in {sweep_sym_clean, state.sweep_ticker}:
         if _sw_need and _sw_need not in latest_prices:
-            sw_b = fetch_us_stock(ticker=_sw_need, lookback_days=30, fetch_news=False, use_cache=False)
+            sw_b = fetch_us_stock(ticker=_sw_need, lookback_days=120, fetch_news=False, use_cache=False)
             if sw_b.prices:
                 latest_prices[_sw_need] = float(sw_b.prices[-1].close)
 
