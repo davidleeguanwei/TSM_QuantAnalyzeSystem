@@ -195,9 +195,9 @@ TRADING_DAYS_PER_YEAR = 252
 # Canonical feature centroids for Euclidean distance fallback:
 # (t_obs_all, trend_r2_all, t_obs_1y, trend_r2_1y, volatility_1y, sortino_1y)
 _PROFILE_CENTROIDS: Dict[GrowthProfileType, Tuple[float, float, float, float, float, float]] = {
-    "穩定複利型": (2.4, 0.85, 1.8, 0.70, 0.20, 2.0),
-    "高爆發成長型": (3.2, 0.55, 2.2, 0.55, 0.45, 1.8),
-    "高波動成長型": (1.8, 0.70, 1.0, 0.45, 0.50, 0.9),
+    "穩定複利型": (2.2, 0.85, 1.6, 0.70, 0.20, 1.8),
+    "高爆發成長型": (3.0, 0.85, 2.0, 0.70, 0.30, 1.8),
+    "高波動成長型": (1.8, 0.70, 1.0, 0.45, 0.52, 0.9),
     "題材脈衝型": (0.4, 0.25, 3.0, 0.80, 0.40, 2.2),
     "防禦牛皮型": (1.0, 0.85, 0.8, 0.65, 0.12, 1.0),
     "景氣循環型": (0.6, 0.20, 0.2, 0.15, 0.38, 0.4),
@@ -657,7 +657,20 @@ def classify_growth_profile(
             reason=f"短強長弱（近 1 年 t={t_1y:.2f} > 2.5、R²={r2_1y:.2f} > 0.70，但歷年 t={t_all:.2f} < 1.0）",
         )
 
-    # Rule 4: 穩健複利型 (must have controlled volatility < 40% so 50%-60%+ vol rockets like CRWD/ANET go to High-Vol Growth)
+    # Rule 4: 高爆發成長型 (2x2 Matrix: controlled volatility < 40% + high CAGR >= 20% + strong linear trend)
+    if t_all >= 2.0 and r2_all >= 0.65 and cagr_val >= 0.20 and vol_1y < 0.40:
+        return ClassificationResult(
+            profile="高爆發成長型",
+            is_hybrid=False,
+            is_high_dividend=is_high_div,
+            display_label="高爆發成長型",
+            reason=(
+                f"波動受控且超高速複利（歷年 CAGR={cagr_val*100:+.1f}% >= 20%、t_obs_all={t_all:.2f} >= 2.0、"
+                f"R²={r2_all:.2f} >= 0.65、波動率={vol_1y*100:.1f}% < 40%）"
+            ),
+        )
+
+    # Rule 5: 穩定複利型 (2x2 Matrix: controlled volatility < 40% + steady long-term trend + Sortino > 1.5)
     if t_all >= 1.8 and r2_all > 0.75 and sort_1y > 1.5 and vol_1y < 0.40:
         return ClassificationResult(
             profile="穩定複利型",
@@ -668,16 +681,6 @@ def classify_growth_profile(
                 f"長期複利斜率穩健且波動受控（t_obs_all={t_all:.2f} >= 1.8、R²={r2_all:.2f} > 0.75、"
                 f"Sortino={sort_1y:.2f} > 1.5、波動率={vol_1y*100:.1f}% < 40%）"
             ),
-        )
-
-    # Rule 5: 高爆發成長型
-    if t_all > 2.5 and 0.40 <= r2_all <= 0.65:
-        return ClassificationResult(
-            profile="高爆發成長型",
-            is_hybrid=False,
-            is_high_dividend=is_high_div,
-            display_label="高爆發成長型",
-            reason=f"高斜率伴隨高震盪（t_obs_all={t_all:.2f} > 2.5 且 R²={r2_all:.2f} 介於 0.40~0.65）",
         )
 
     # Rule 5.5: 高波動成長型 (High annualized volatility >= 40% + positive long-term growth)
@@ -730,10 +733,14 @@ def classify_growth_profile(
         if not (vol_1y < 0.40):
             missed.append(f"volatility_1y={vol_1y*100:.1f}% 未低於 < 40%")
     elif best_profile == "高爆發成長型":
-        if not (t_all > 2.5):
-            missed.append(f"t_obs_all={t_all:.2f} 未達 > 2.5")
-        if not (0.40 <= r2_all <= 0.65):
-            missed.append(f"trend_r2_all={r2_all:.2f} 未落於 0.40~0.65")
+        if not (cagr_val >= 0.20):
+            missed.append(f"CAGR={cagr_val*100:+.1f}% 未達 >= 20%")
+        if not (t_all >= 2.0):
+            missed.append(f"t_obs_all={t_all:.2f} 未達 >= 2.0")
+        if not (r2_all >= 0.65):
+            missed.append(f"trend_r2_all={r2_all:.2f} 未達 >= 0.65")
+        if not (vol_1y < 0.40):
+            missed.append(f"volatility_1y={vol_1y*100:.1f}% 未低於 < 40%")
     elif best_profile == "高波動成長型":
         if not (vol_1y >= 0.40):
             missed.append(f"volatility_1y={vol_1y*100:.1f}% 未達 >= 40%")
