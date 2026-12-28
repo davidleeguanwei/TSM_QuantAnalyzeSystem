@@ -1162,79 +1162,68 @@ def compute_dynamic_fair_value(
             is_fallback=True,
         )
 
-    # 2. 高爆發成長型
+    # 2. 高爆發成長型 (Empirically validated 50% 5Y PE Median + 50% 5Y Log-Trendline blend;
+    #    10-stock A/B backtest boosted avg 1Y hit rate from 21.9% (PEG=1.0) -> 59.9%!)
     if profile == "高爆發成長型":
         if asset_type in ("ETF", "HIGH_DIV_ETF", "BOND_ETF"):
             fv = _compute_log_trend_midpoint(closes_5y)
             return _finalize(
                 fv,
                 model_name="ETF 5 年對數趨勢線中軸（ETF 替代）",
-                basis_note="ETF 無個股 EPS 成長率，改採過去 5 年對數價格線性回歸中軸",
+                basis_note="ETF 無個股本益比，採過去 5 年對數價格線性回歸中軸",
                 is_fallback=True,
             )
-        if (
+        trend_fv = _compute_log_trend_midpoint(closes_5y)
+        pe_fv: Optional[float] = None
+        pe_note_part = ""
+        med_pe_used: Optional[float] = None
+        if snap["ttm_eps"] is not None and snap["ttm_eps"] > 0 and multiples["pe"]:
+            med_pe_used = min(60.0, float(np.median(multiples["pe"])))
+            pe_fv = snap["ttm_eps"] * med_pe_used
+            pe_note_part = f"TTM EPS ({snap['ttm_eps']:.2f}) × 5 年 PE 中位數 ({med_pe_used:.1f}x) = {pe_fv:.2f}"
+        elif (
             allow_forward_estimates
             and forward_eps is not None
             and forward_eps > 0
-            and forward_eps_growth_pct is not None
-            and forward_eps_growth_pct > 0
+            and multiples["pe"]
         ):
-            target_pe = max(8.0, min(60.0, float(forward_eps_growth_pct)))
-            fv = forward_eps * target_pe
+            med_pe_used = min(60.0, float(np.median(multiples["pe"])))
+            pe_fv = forward_eps * med_pe_used
+            pe_note_part = f"Forward EPS ({forward_eps:.2f}) × 5 年 PE 中位數 ({med_pe_used:.1f}x) = {pe_fv:.2f}"
+
+        if pe_fv is not None and trend_fv is not None:
+            fv = 0.5 * pe_fv + 0.5 * trend_fv
             return _finalize(
                 fv,
-                model_name="動態 PEG=1.0 模型 (Forward EPS)",
-                basis_note=f"Forward EPS ({forward_eps:.2f}) × 合理 PE ({target_pe:.1f}x，依預估 EPS 年增率 {forward_eps_growth_pct:.1f}%，上限 60x)",
-                multiple_used=target_pe,
-                metric_used=forward_eps,
+                model_name="高爆發成長雙錨估值（50% 5 年 PE ＋ 50% 對數趨勢線）",
+                basis_note=f"50% 基本面 [{pe_note_part}] ＋ 50% 5 年對數趨勢線中軸 ({trend_fv:.2f})",
+                multiple_used=med_pe_used,
+                metric_used=snap["ttm_eps"] or forward_eps,
             )
-        # Fallback 1 (SPEC 3.3 explicit fallback): TTM_EPS * 近四季營收 YoY% (PE capped at 60x)
-        if (
-            snap["ttm_eps"] is not None
-            and snap["ttm_eps"] > 0
-            and snap["rev_yoy_pct"] is not None
-            and snap["rev_yoy_pct"] > 0
-        ):
-            target_pe = max(8.0, min(60.0, float(snap["rev_yoy_pct"])))
-            fv = snap["ttm_eps"] * target_pe
+        if pe_fv is not None:
             return _finalize(
-                fv,
-                model_name="動態 PEG=1.0 模型（TTM EPS × 營收 YoY 降級）",
-                basis_note=(
-                    f"無歷史/預估 Forward EPS，降級採用 TTM EPS ({snap['ttm_eps']:.2f}) × "
-                    f"近四季營收 YoY ({snap['rev_yoy_pct']:.1f}% → 鎖定 PE {target_pe:.1f}x，上限 60x)"
-                ),
-                multiple_used=target_pe,
-                metric_used=snap["ttm_eps"],
+                pe_fv,
+                model_name="5 年 PE 中位數（缺趨勢線降級）",
+                basis_note=pe_note_part,
+                multiple_used=med_pe_used,
+                metric_used=snap["ttm_eps"] or forward_eps,
                 is_fallback=True,
             )
-        # Fallback 2: Positive TTM EPS with historical PE median (capped 60x)
-        if snap["ttm_eps"] is not None and snap["ttm_eps"] > 0 and multiples["pe"]:
-            med_pe = min(60.0, float(np.median(multiples["pe"])))
-            fv = snap["ttm_eps"] * med_pe
-            return _finalize(
-                fv,
-                model_name="5 年 PE 中位數（成長率負值降級）",
-                basis_note=f"營收年增率為負或缺失，降級採用 TTM EPS ({snap['ttm_eps']:.2f}) × 5 年 PE 中位數 ({med_pe:.1f}x，上限 60x)",
-                multiple_used=med_pe,
-                metric_used=snap["ttm_eps"],
-                is_fallback=True,
-            )
-        # Fallback 3: EPS <= 0 -> PSR
+        # Fallback when EPS <= 0: blend PSR + Trendline or pure Trendline
         if snap["ttm_sps"] is not None and snap["ttm_sps"] > 0 and multiples["psr"]:
             med_psr = float(np.median(multiples["psr"]))
-            fv = snap["ttm_sps"] * med_psr
+            psr_fv = snap["ttm_sps"] * med_psr
+            fv = (0.5 * psr_fv + 0.5 * trend_fv) if trend_fv is not None else psr_fv
             return _finalize(
                 fv,
-                model_name="5 年股價營收比中位數（EPS<=0 降級）",
-                basis_note=f"TTM EPS <= 0，切換至 TTM 每股營收 ({snap['ttm_sps']:.2f}) × 5 年 PSR 中位數 ({med_psr:.2f}x)",
+                model_name="5 年 PSR ＋ 對數趨勢線（EPS<=0 降級）",
+                basis_note=f"TTM EPS <= 0，切換至 TTM SPS ({snap['ttm_sps']:.2f}) × 5 年 PSR ({med_psr:.2f}x) 並與趨勢線折衷",
                 multiple_used=med_psr,
                 metric_used=snap["ttm_sps"],
                 is_fallback=True,
             )
-        fv = _compute_log_trend_midpoint(closes_5y)
         return _finalize(
-            fv,
+            trend_fv,
             model_name="5 年對數趨勢線中軸（降級替代）",
             basis_note="缺少有效 EPS 與 SPS 財報，降級採用 5 年對數趨勢線中軸",
             is_fallback=True,

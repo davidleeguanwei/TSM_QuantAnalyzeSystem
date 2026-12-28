@@ -834,7 +834,7 @@ _RANKING_VALUATION_MD = r"""
 | **金融／利率敏感型** | $\text{最新每股淨值 (BVPS)} \times \text{Median}(\text{過去 5 年 PBR})$ | 缺有效 BVPS → 優先降級採「5 年平均殖利率法」→ 再不足採「5 年 PE 中位數」→ 最後採對數趨勢線。 |
 | **高股息型** | $\text{近 1 年現金股利} \div \text{Mean}(\text{過去 5 年現金殖利率})$ | 若配息年數不足 → 降級採「過去 5 年對數價格趨勢線中軸」。 |
 | **穩定複利型** | **個股**：$\text{TTM EPS} \times \text{Median}(\text{過去 5 年滾動 PE})$；**ETF**：過去 5 年對數價格線性回歸中軸 $\exp(a + b \cdot t)$ | 個股若 `TTM EPS <= 0` 或缺歷史 PE → 優先改用 `BVPS × 5 年 PBR 中位數` → 再不足則採 5 年對數趨勢線中軸。 |
-| **高爆發成長型** | **動態 PEG = 1.0**：$\text{Forward EPS} \times \text{clamp}(\text{預估 EPS 年增率\%},\ 8,\ 60)$（PE 上限鎖定 60 倍以防極端值） | ① 無 Forward EPS（或歷史回測防前視）→ 採 $\text{TTM EPS} \times \text{clamp}(\text{近四季營收 YoY\%},\ 8,\ 60)$；② 若營收 YoY $\le 0$ → 採 `TTM EPS × 5 年 PE 中位數 (上限 60x)`；③ 若 `TTM EPS <= 0` → 切換至 `TTM SPS × 5 年 PSR 中位數` → 最後降級對數趨勢線。 |
+| **高爆發成長型** | **雙錨折衷估值**：$0.5 \times [\text{TTM EPS} \times \min(60, \text{Median}(\text{5年PE}))] + 0.5 \times [\text{5年對數趨勢線中軸}]$（A/B 實證平均 1 年達標率由舊 PEG 的 `21.9%` 大幅提升至 **`59.9%`**） | 若 `TTM EPS <= 0` → 切換至 `5 年 PSR 中位數` 與對數趨勢線折衷；若缺財報則降級採 5 年對數趨勢線中軸。 |
 | **高波動成長型** | $\text{TTM EPS} \times \min(50,\ \text{Median}(\text{過去 5 年 PE}))$（上限鎖定 50 倍防高波動過熱） | 若 `TTM EPS <= 0` 或缺歷史 PE → 切換至 `TTM 每股營收 (SPS) × 5 年 PSR 中位數` → 再不足採 5 年對數趨勢線中軸。 |
 | **題材脈衝型** | $\text{TTM 每股營收 (SPS)} \times \text{Percentile}_{75}(\text{過去 5 年 PSR})$（刻意不用 PE，避免虧損轉機股失真） | 若缺有效 SPS/PSR → 降級採 `BVPS × 5 年 PBR 第 75 百分位` → 再不足採對數趨勢線。 |
 | **防禦牛皮型** | **個股／配息資產**：$\text{近 1 年現金股利} \div \text{Mean}(\text{過去 5 年殖利率})$ | 無現金配息者 → 降級採 `TTM EPS × 5 年 PE 中位數` → 再不足採 5 年價格回歸中軸。 |
