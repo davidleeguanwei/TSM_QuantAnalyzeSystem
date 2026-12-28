@@ -205,9 +205,8 @@ def _translate_business_summary_zh(symbol: str, summary_en: str) -> Tuple[Option
         )
         candidate_models = [
             "gemini/gemini-3.5-flash-lite",
+            "gemini/gemini-3-flash-preview",
             settings.DEFAULT_LLM_MODEL,
-            "gemini/gemini-2.5-flash-lite",
-            "gemini/gemini-2.5-flash",
         ]
         seen_m: set[str] = set()
         last_err = ""
@@ -220,7 +219,8 @@ def _translate_business_summary_zh(symbol: str, summary_en: str) -> Tuple[Option
                     model=model_name,
                     api_key=api_key,
                     messages=[{"role": "user", "content": prompt}],
-                    temperature=0.1,
+                    reasoning_effort="low",
+                    drop_params=True,
                     max_tokens=1500,
                     timeout=30,
                 )
