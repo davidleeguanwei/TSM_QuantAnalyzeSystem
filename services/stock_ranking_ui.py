@@ -121,7 +121,8 @@ def _cached_run_5y_backtest(symbol: str, market: MarketType, profile: str) -> Op
     bundle = fetch_ticker_fundamentals_bundle(symbol, market, use_cache=True)
     if bundle is None:
         return None
-    report = run_fair_value_5y_backtest(bundle, profile=profile, step_days=5)  # type: ignore[arg-type]
+    # True daily dynamic fair value evaluation on every trading day (zero look-ahead)
+    report = run_fair_value_5y_backtest(bundle, profile=profile, step_days=1)  # type: ignore[arg-type]
     return report.model_dump()
 
 
@@ -288,14 +289,14 @@ def _render_fair_value_backtest_chart(
 
     fig = go.Figure()
 
-    # Fair value ±15% band
+    # Fair value ±15% band (continuous daily dynamic curve)
     if fv_dates:
         fig.add_trace(
             go.Scatter(
                 x=fv_dates,
                 y=fv_high,
                 mode="lines",
-                line=dict(width=0, shape="hv"),
+                line=dict(width=0, shape="linear"),
                 showlegend=False,
                 hoverinfo="skip",
             )
@@ -305,7 +306,7 @@ def _render_fair_value_backtest_chart(
                 x=fv_dates,
                 y=fv_low,
                 mode="lines",
-                line=dict(width=0, shape="hv"),
+                line=dict(width=0, shape="linear"),
                 fill="tonexty",
                 fillcolor="rgba(37, 99, 235, 0.10)",
                 name="合理估值區間 (±15%)",
@@ -325,26 +326,27 @@ def _render_fair_value_backtest_chart(
         )
     )
 
-    # Dynamic fair value step line
+    # Dynamic fair value continuous daily line
     if fv_dates:
         fig.add_trace(
             go.Scatter(
                 x=fv_dates,
                 y=fv_vals,
                 mode="lines",
-                name="當時估算合理價 (階梯線)",
-                line=dict(color="#2563eb", width=2.2, shape="hv", dash="dash"),
-                hovertemplate="評估日: %{x}<br>合理價: %{y:.2f}<extra></extra>",
+                name="每日動態合理價",
+                line=dict(color="#2563eb", width=2.2, shape="linear", dash="dash"),
+                hovertemplate="評估日: %{x}<br>當日合理價: %{y:.2f}<extra></extra>",
             )
         )
 
-    # Hit / Miss / Pending checkpoint markers
+    # Hit / Miss / Pending markers (subsample every 5th day on chart for visual clarity while full daily stats remain exact)
+    pts_display = pts[::5] if len(pts) > 400 else pts
     for status, label, color, symbol in (
         ("HIT", "🟢 1年內觸及達標 (Hit)", "#059669", "circle"),
         ("MISS", "🔴 1年內未觸及 (Miss)", "#dc2626", "x"),
         ("PENDING", "⚪ 觀察期未滿1年 (不計入分母)", "#64748b", "diamond-open"),
     ):
-        sub = [p for p in pts if p.status == status]
+        sub = [p for p in pts_display if p.status == status]
         if sub:
             fig.add_trace(
                 go.Scatter(
@@ -536,12 +538,12 @@ def _render_ticker_deep_dive(market: MarketType, symbol: str, enable_zh_summary:
     b1.metric("總計 1 年內達標率", hit_rate_str, f"{bt.hit_samples} / {bt.evaluated_samples} 次", delta_color="off")
     b2.metric("低估訊號達標率", uv_pct, uv_sub, delta_color="off")
     b3.metric("高估訊號達標率", ov_pct, ov_sub, delta_color="off")
-    b4.metric("總每週採樣點數", f"{bt.total_samples} 次", f"含 {bt.pending_samples} 次觀察中", delta_color="off")
+    b4.metric("總每日評估點數", f"{bt.total_samples} 日", f"含 {bt.pending_samples} 日觀察中", delta_color="off")
 
     fig = _render_fair_value_backtest_chart(bundle, bt)
     st.plotly_chart(fig, width="stretch", key=f"fv_bt_chart_{bundle.symbol}")
 
-    with st.expander(f"📋 展開過去 5 年每週歷史估值明細（共 {len(bt.points)} 筆）", expanded=False):
+    with st.expander(f"📋 展開過去 5 年每日歷史估值明細（共 {len(bt.points)} 筆）", expanded=False):
         detail_rows = [
             {
                 "評估日期": p.date,
