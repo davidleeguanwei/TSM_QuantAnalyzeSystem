@@ -347,12 +347,14 @@ def _render_ticker_deep_dive(market: MarketType, symbol: str) -> None:
         prem_val_str = "—"
         status_delta = None
 
-    k1, k2, k3, k4 = st.columns(4)
+    k1, k2, k3, k4 = st.columns([0.85, 1.0, 1.35, 0.95])
     k1.metric("目前收盤價", _fmt_num(row.current_price))
     k2.metric("動態合理估值 (Fair Value)", _fmt_num(row.fair_value))
     k3.metric(
-        "合理區間 (低估 0.85x ~ 高估 1.15x)",
-        f"{_fmt_num(row.undervalued_price)} ~ {_fmt_num(row.overvalued_price)}",
+        "合理區間 (±15%)",
+        f"{_fmt_num(row.undervalued_price)}~{_fmt_num(row.overvalued_price)}",
+        delta="低估 0.85x ~ 高估 1.15x",
+        delta_color="off",
     )
     k4.metric("目前溢折價狀態", prem_val_str, delta=status_delta, delta_color="off")
 
@@ -392,16 +394,10 @@ def _render_ticker_deep_dive(market: MarketType, symbol: str) -> None:
 
     bt = FairValueBacktestReport.model_validate(bt_dict)
     hit_rate_str = f"{bt.hit_rate * 100:.1f}%" if bt.hit_rate is not None else "—"
-    uv_rate = (
-        f"{bt.undervalued_hits / bt.undervalued_evaluated * 100:.1f}% ({bt.undervalued_hits}/{bt.undervalued_evaluated})"
-        if bt.undervalued_evaluated > 0
-        else "—"
-    )
-    ov_rate = (
-        f"{bt.overvalued_hits / bt.overvalued_evaluated * 100:.1f}% ({bt.overvalued_hits}/{bt.overvalued_evaluated})"
-        if bt.overvalued_evaluated > 0
-        else "—"
-    )
+    uv_pct = f"{bt.undervalued_hits / bt.undervalued_evaluated * 100:.1f}%" if bt.undervalued_evaluated > 0 else "—"
+    uv_sub = f"{bt.undervalued_hits} / {bt.undervalued_evaluated} 次" if bt.undervalued_evaluated > 0 else None
+    ov_pct = f"{bt.overvalued_hits / bt.overvalued_evaluated * 100:.1f}%" if bt.overvalued_evaluated > 0 else "—"
+    ov_sub = f"{bt.overvalued_hits} / {bt.overvalued_evaluated} 次" if bt.overvalued_evaluated > 0 else None
 
     st.success(
         f"**過去 5 年估值一年內達標率：`{hit_rate_str}`**"
@@ -410,10 +406,10 @@ def _render_ticker_deep_dive(market: MarketType, symbol: str) -> None:
     )
 
     b1, b2, b3, b4 = st.columns(4)
-    b1.metric("總計 1 年內達標率", hit_rate_str, f"{bt.hit_samples} / {bt.evaluated_samples} 次")
-    b2.metric("低估訊號達標率", uv_rate)
-    b3.metric("高估訊號達標率", ov_rate)
-    b4.metric("總每週採樣點數", f"{bt.total_samples} 次", f"含 {bt.pending_samples} 次觀察中")
+    b1.metric("總計 1 年內達標率", hit_rate_str, f"{bt.hit_samples} / {bt.evaluated_samples} 次", delta_color="off")
+    b2.metric("低估訊號達標率", uv_pct, uv_sub, delta_color="off")
+    b3.metric("高估訊號達標率", ov_pct, ov_sub, delta_color="off")
+    b4.metric("總每週採樣點數", f"{bt.total_samples} 次", f"含 {bt.pending_samples} 次觀察中", delta_color="off")
 
     fig = _render_fair_value_backtest_chart(bundle, bt)
     st.plotly_chart(fig, width="stretch", key=f"fv_bt_chart_{bundle.symbol}")
