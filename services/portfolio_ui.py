@@ -14,8 +14,6 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from services.ui_helpers import mobile_switch
-
 from engines.portfolio_tracker import analyze_historical_portfolio
 from engines.quant_filter import QuantConfig, evaluate_batch
 from engines.regime_filter import (
@@ -730,7 +728,7 @@ def _render_portfolio_workspace(
             c2.text_input("已選基準代號", value=bm_preset, disabled=True, key=f"{key_prefix}_bm_readonly")
 
         as_of_dt = c3.date_input("歷史結算截止日", value=date.today(), key=f"{key_prefix}_as_of_date")
-        allow_margin = mobile_switch("允許帳面負現金 (融資)", value=False, key=f"{key_prefix}_allow_margin", container=c4)
+        allow_margin = c4.toggle("允許帳面負現金 (融資)", value=False, key=f"{key_prefix}_allow_margin")
 
     try:
         events = load_ledger(ledger_path=ledger_path)
