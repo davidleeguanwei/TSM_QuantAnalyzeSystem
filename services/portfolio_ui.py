@@ -416,11 +416,7 @@ def _render_ledger_management_section(
                     value=True,
                     key=f"{key_prefix}_auto_deposit",
                 )
-                us_cash_in_twd = st.checkbox(
-                    "美股事件若填「金額」為新台幣 (TWD)，自動依當日匯率換算為美金 (USD) 記錄（複委託台幣交割適用）",
-                    value=False,
-                    key=f"{key_prefix}_us_cash_in_twd",
-                )
+                st.caption("💡 複委託台幣交割：美股事件於上方「幣別」選擇 TWD，系統即會自動依當日匯率換算為 USD 記錄；選 USD 則直接以美金記錄。")
 
                 submitted = st.form_submit_button(f"💾 寫入{ledger_label}", type="primary", width="stretch")
                 if submitted:
@@ -454,7 +450,7 @@ def _render_ledger_management_section(
                             fee_profile=selected_fee_profile,
                             round_shares_to_int=round_tw_int,
                             auto_deposit_for_buy=auto_deposit,
-                            cash_amount_is_twd=us_cash_in_twd,
+                            cash_amount_is_twd=False,
                         )
                         st.session_state[report_state_key] = None
                         st.success(f"已成功寫入{record_label} `{new_ev.event_id}`（目前共 {len(events)} 筆）。")
