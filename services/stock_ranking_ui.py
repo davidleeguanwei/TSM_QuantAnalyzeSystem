@@ -445,7 +445,7 @@ def _render_ticker_deep_dive(market: MarketType, symbol: str, enable_zh_summary:
             st.write(row.business_summary)
             if not _is_mostly_chinese(row.business_summary):
                 zh_default = bool(enable_zh_summary or st.session_state.get("ranking_enable_zh_summary", False))
-                zh_active = st.toggle(
+                zh_active = st.checkbox(
                     "🌐 使用 Gemini 翻譯成繁體中文對照",
                     value=zh_default,
                     key=f"deepdive_zh_toggle_{row.symbol}",
@@ -653,7 +653,7 @@ def render_stock_ranking_tab() -> None:
                 )
                 st.rerun()
 
-        enable_zh_summary = st.toggle(
+        enable_zh_summary = st.checkbox(
             "🌐 進入標的頁面時自動呼叫 Gemini 翻譯英文業務簡介（中英對照，翻譯結果會快取省額度）",
             value=bool(st.session_state.get("ranking_enable_zh_summary", False)),
             key="ranking_enable_zh_summary",

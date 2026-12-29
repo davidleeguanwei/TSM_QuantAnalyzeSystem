@@ -365,8 +365,8 @@ def render_dca_benchmark_tab() -> None:
             help="inclusive: 預算內扣費 (固定扣款額含費); exclusive: 預算外加費",
             key="dca_fee_mode",
         )
-        allow_frac = o2.toggle("允許零股/碎股交易", value=True, key="dca_allow_frac")
-        reinvest_imm = o3.toggle("發放日立即股息再投入", value=True, key="dca_reinvest_imm")
+        allow_frac = o2.checkbox("允許零股/碎股交易", value=True, key="dca_allow_frac")
+        reinvest_imm = o3.checkbox("發放日立即股息再投入", value=True, key="dca_reinvest_imm")
         pay_delay = o4.number_input(
             "股息發放延遲 (交易日)",
             min_value=0,
