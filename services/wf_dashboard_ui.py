@@ -769,11 +769,36 @@ def render_strict_walk_forward_tab() -> None:
             )
             holding_days_val = int(holding_days or 21)
 
-        c_opt1, c_opt2, c_opt3, c_opt4, c_opt5 = st.columns([1.0, 1.0, 1.1, 0.9, 1.0])
-        use_regime = c_opt1.toggle("啟用大盤體制濾網", value=True, key="wf_use_regime")
-        use_liq = c_opt2.toggle("啟用流動性濾網 (ADV)", value=True, key="wf_use_liq")
-        use_fdr = c_opt3.toggle("啟用 BH-FDR 多重檢定校正", value=False, key="wf_use_fdr")
-        alpha_val = c_opt4.number_input(
+        # 1. Clean 3x2 grid of boolean toggles (grouped by Wind-control / Gate / Execution)
+        t_col1, t_col2, t_col3 = st.columns(3)
+        with t_col1:
+            use_regime = st.toggle("啟用大盤體制濾網", value=True, key="wf_use_regime")
+            use_liq = st.toggle("啟用流動性濾網 (ADV)", value=True, key="wf_use_liq")
+        with t_col2:
+            use_fdr = st.toggle("啟用 BH-FDR 多重檢定校正", value=False, key="wf_use_fdr")
+            use_wf_comp_gate = st.toggle(
+                "📊 啟用綜合分數門檻",
+                value=True,
+                help="量化 50% + 基本面 P1/P3/P4 50%，完全無 AI 干涉！以 Point-in-Time 財報造血 (P1)、估值安全邊際 (P3) 與 200日線乖離 (P4) 搭配量化分數計算『綜合分數』。",
+                key="wf_use_composite_gate",
+            )
+        with t_col3:
+            use_wf_daily_staggered = st.toggle(
+                "📅 啟用期內每日分批進場",
+                value=True,
+                help="開啟時模擬實戰每日掃描（解法二）：每 21 交易日週期內每日檢視未買標的，達標即依單檔上限與剩餘預算分批進場並實抱滿 H 日；關閉則僅於每期 T0 單日進場。",
+                key="wf_daily_staggered_entry",
+            )
+            use_wf_cash_sweep = st.toggle(
+                "💵 閒置現金停泊短債",
+                value=True,
+                help="開啟時當主動持股 >= 2 檔或大盤進入 BEAR 空頭避險時，自動將未投入之閒置資金暫泊於短債 ETF（美股 SGOV / 台股 00864B）並扣 0.05% 調度滑價；下期需買股時隨時賣出調度。",
+                key="wf_idle_cash_sweep",
+            )
+
+        # 2. Clean 3-column row of numeric inputs (uniform height & alignment)
+        n_col1, n_col2, n_col3 = st.columns(3)
+        alpha_val = n_col1.number_input(
             "統計顯著水準 α",
             min_value=0.01,
             max_value=0.10,
@@ -782,7 +807,7 @@ def render_strict_walk_forward_tab() -> None:
             help="容忍『誤判純靠運氣為真趨勢』的最大誤報機率上限（預設 0.05 = 95% 信心水準）。同時控制：① 每月選股進場門檻 (hac_p < α、BH-FDR fdr_q < α)；② 回測頂部統計判決門檻 (淨報酬與超額 p-value < α)。",
             key="wf_alpha",
         )
-        max_single_weight_pct = c_opt5.number_input(
+        max_single_weight_pct = n_col2.number_input(
             "單檔權重上限 (%)",
             min_value=5,
             max_value=100,
@@ -791,15 +816,7 @@ def render_strict_walk_forward_tab() -> None:
             help="預設 25%（對齊實戰單檔風控上限與期內分批配置）；多檔同日過關且加總超過當期大盤體制預算時仍會自動縮放",
             key="wf_max_single_weight_pct_v2",
         )
-
-        c_comp1, c_comp2, c_comp3, c_comp4 = st.columns([1.05, 0.75, 1.15, 1.15], vertical_alignment="bottom")
-        use_wf_comp_gate = c_comp1.toggle(
-            "📊 啟用綜合分數門檻",
-            value=True,
-            help="量化 50% + 基本面 P1/P3/P4 50%，完全無 AI 干涉！以 Point-in-Time 財報造血 (P1)、估值安全邊際 (P3) 與 200日線乖離 (P4) 搭配量化分數計算『綜合分數』。",
-            key="wf_use_composite_gate",
-        )
-        wf_comp_th = c_comp2.number_input(
+        wf_comp_th = n_col3.number_input(
             "綜合分數門檻",
             min_value=50.0,
             max_value=90.0,
@@ -807,18 +824,6 @@ def render_strict_walk_forward_tab() -> None:
             step=5.0,
             disabled=(not use_wf_comp_gate),
             key="wf_composite_threshold",
-        )
-        use_wf_daily_staggered = c_comp3.toggle(
-            "📅 啟用期內每日分批進場",
-            value=True,
-            help="開啟時模擬實戰每日掃描（解法二）：每 21 交易日週期內每日檢視未買標的，達標即依單檔上限與剩餘預算分批進場並實抱滿 H 日；關閉則僅於每期 T0 單日進場。",
-            key="wf_daily_staggered_entry",
-        )
-        use_wf_cash_sweep = c_comp4.toggle(
-            "💵 閒置現金停泊短債",
-            value=True,
-            help="開啟時當主動持股 >= 2 檔或大盤進入 BEAR 空頭避險時，自動將未投入之閒置資金暫泊於短債 ETF（美股 SGOV / 台股 00864B）並扣 0.05% 調度滑價；下期需買股時隨時賣出調度。",
-            key="wf_idle_cash_sweep",
         )
 
         cur_daily = load_watchlist_file(DAILY_WATCHLIST_PATH) if DAILY_WATCHLIST_PATH.exists() else []
