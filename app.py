@@ -2009,8 +2009,9 @@ div[data-testid="stTable"] td:last-child {
     line-height: 1.45 !important;
     text-align: left !important;
 }
-/* Keep Markdown report tables strictly inside their container with smooth horizontal scroll */
-div[data-testid="stMarkdownContainer"] {
+/* Keep Markdown report tables strictly inside their container with smooth horizontal scroll
+   (scoped ONLY to containers holding a table so st.toggle / st.checkbox labels never become touch-scroll traps on mobile!) */
+div[data-testid="stMarkdownContainer"]:has(table) {
     max-width: 100%;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
@@ -2022,6 +2023,26 @@ div[data-testid="stMarkdownContainer"] table {
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
     white-space: nowrap;
+}
+/* Ensure st.toggle / st.checkbox remain reliably tappable on iOS Safari & Android Chrome (both mobile & desktop-site modes) */
+div[data-testid="stCheckbox"],
+div[data-testid="stToggle"] {
+    position: relative;
+    z-index: 2;
+}
+div[data-testid="stCheckbox"] label,
+div[data-testid="stToggle"] label,
+label[data-baseweb="checkbox"] {
+    touch-action: manipulation !important;
+    cursor: pointer !important;
+    min-height: 36px;
+    align-items: center !important;
+    -webkit-user-select: none;
+    user-select: none;
+}
+label[data-baseweb="checkbox"] div[data-testid="stMarkdownContainer"] {
+    overflow: visible !important;
+    -webkit-overflow-scrolling: auto !important;
 }
 /* Stabilize st.dataframe (Glide Data Grid) horizontal touch-scrolling on mobile browsers */
 div[data-testid="stDataFrame"] {
