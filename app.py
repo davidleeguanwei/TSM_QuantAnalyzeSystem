@@ -53,6 +53,7 @@ from services.metrics_guide_ui import render_backtest_ai_guide, render_live_scre
 from services.portfolio_ui import render_historical_portfolio_tab
 from services.stock_ranking_ui import render_stock_ranking_tab, render_ticker_deep_dive_page
 from services.tranche_ui import render_strategy_tranche_panel
+from services.ui_helpers import mobile_switch
 from services.wf_dashboard_ui import (
     render_live_detailed_analysis_report,
     render_strict_walk_forward_tab,
@@ -1156,11 +1157,12 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
             )
 
         c_bt_g1, c_bt_g2 = st.columns([2.0, 1.0], vertical_alignment="bottom")
-        use_bt_comp_gate = c_bt_g1.checkbox(
+        use_bt_comp_gate = mobile_switch(
             "📊 啟用綜合分數門檻",
             value=True,
             help="量化 50% + 基本面 P1/P3/P4 50%，完全無 AI 干涉、不消耗 Tavily 與 Gemini 額度！於過 7 大關且達量化門檻之標的計算 Point-in-Time『綜合分數』，並在下方淨值曲線與績效表對照成效。",
             key="bt_use_composite_gate",
+            container=c_bt_g1,
         )
         bt_comp_th = c_bt_g2.number_input(
             "綜合分數門檻",
@@ -1173,16 +1175,18 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
         )
 
         c_bt_sw1, c_bt_sw2 = st.columns([1.2, 1.8], vertical_alignment="center")
-        bt_use_cash_sweep = c_bt_sw1.checkbox(
+        bt_use_cash_sweep = mobile_switch(
             "💵 閒置現金停泊短債",
             value=True,
             help="當期主動持股 >= 2 檔或大盤進入 BEAR 空頭避險時，將未投入之閒置資金停泊於短債 ETF（美股 SGOV / 台股 00864B，已扣 0.10% 來回價差）；關閉則閒置現金保守計 0%（即時切換、免重跑回測）。",
             key="bt_idle_cash_sweep",
+            container=c_bt_sw1,
         )
-        enable_ai_blind = c_bt_sw2.checkbox(
+        enable_ai_blind = mobile_switch(
             "啟用 AI 盲測評估 (會呼叫 Tavily 與 Gemini API)",
             value=False,
             key="bt_enable_ai",
+            container=c_bt_sw2,
         )
         bt_top_n: Optional[int] = None
         if enable_ai_blind:
@@ -1580,10 +1584,11 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                     step=5,
                     key="bt_daily_max_single_pct",
                 )
-                daily_use_regime = sc2.checkbox(
+                daily_use_regime = mobile_switch(
                     "套用每日大盤體制風險預算上限（BULL 100% / SIDEWAYS 50% / BEAR 0%）",
                     value=True,
                     key="bt_daily_use_regime",
+                    container=sc2,
                 )
                 run_daily_sim_btn = sc3.button(
                     "▶️ 執行期內每日分批實戰模擬",
@@ -2222,9 +2227,9 @@ def main() -> None:
                     key="live_p_value_limit",
                 )
             with r1_c3:
-                enforce_liq = st.checkbox("啟用流動性濾網 (近20日均成交額)", value=True, key="live_enforce_liq")
-                enforce_fdr = st.checkbox("啟用 BH-FDR 多重檢定校正", value=False, key="live_enforce_fdr")
-                st.checkbox(
+                enforce_liq = mobile_switch("啟用流動性濾網 (近20日均成交額)", value=True, key="live_enforce_liq")
+                enforce_fdr = mobile_switch("啟用 BH-FDR 多重檢定校正", value=False, key="live_enforce_fdr")
+                mobile_switch(
                     "💵 閒置現金停泊短債",
                     value=True,
                     help="開啟時當主動持股 >= 2 檔或大盤進入 BEAR 空頭避險時，下方資金分配試算會自動建議將剩餘閒置現金可調度停泊於短債 ETF（美股 SGOV / 台股 00864B）；關閉則保留為現金。",
@@ -2242,13 +2247,13 @@ def main() -> None:
                 )
                 asset_mode = asset_mode_choice or "AUTO"
             with r2_c2:
-                enable_ai_live = st.checkbox(
+                enable_ai_live = mobile_switch(
                     "啟用 AI 基本面與新聞過審 (會呼叫 Tavily 與 Gemini API)",
                     value=False,
                     help="預設關閉（純量化模式：100% 依嚴格 7 大關下鞅濾網與波動定倉，不耗 AI/Tavily 額度）；勾選後才會對通過 7 關的 Top N 標的呼叫 AI 過審。",
                     key="live_enable_ai",
                 )
-                live_use_comp_top = st.checkbox(
+                live_use_comp_top = mobile_switch(
                     "📊 啟用綜合分數門檻",
                     value=True,
                     help="量化 50% + 基本面 P1/P3/P4 50%，完全無 AI 干涉、不消耗 Tavily 與 Gemini 額度！於掃描通過 7 大關之標的計算 Point-in-Time『綜合分數』並套用於下方資金分配試算。",

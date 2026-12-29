@@ -11,6 +11,8 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from services.ui_helpers import mobile_switch
+
 from config import BASE_DIR, settings
 from engines.portfolio_diagnostics import (
     BootstrapStressReport,
@@ -770,9 +772,9 @@ def render_strict_walk_forward_tab() -> None:
             holding_days_val = int(holding_days or 21)
 
         c_opt1, c_opt2, c_opt3, c_opt4, c_opt5 = st.columns([1.0, 1.0, 1.1, 0.9, 1.0])
-        use_regime = c_opt1.checkbox("啟用大盤體制濾網", value=True, key="wf_use_regime")
-        use_liq = c_opt2.checkbox("啟用流動性濾網 (ADV)", value=True, key="wf_use_liq")
-        use_fdr = c_opt3.checkbox("啟用 BH-FDR 多重檢定校正", value=False, key="wf_use_fdr")
+        use_regime = mobile_switch("啟用大盤體制濾網", value=True, key="wf_use_regime", container=c_opt1)
+        use_liq = mobile_switch("啟用流動性濾網 (ADV)", value=True, key="wf_use_liq", container=c_opt2)
+        use_fdr = mobile_switch("啟用 BH-FDR 多重檢定校正", value=False, key="wf_use_fdr", container=c_opt3)
         alpha_val = c_opt4.number_input(
             "統計顯著水準 α",
             min_value=0.01,
@@ -793,11 +795,12 @@ def render_strict_walk_forward_tab() -> None:
         )
 
         c_comp1, c_comp2, c_comp3, c_comp4 = st.columns([1.05, 0.75, 1.15, 1.15], vertical_alignment="bottom")
-        use_wf_comp_gate = c_comp1.checkbox(
+        use_wf_comp_gate = mobile_switch(
             "📊 啟用綜合分數門檻",
             value=True,
             help="量化 50% + 基本面 P1/P3/P4 50%，完全無 AI 干涉！以 Point-in-Time 財報造血 (P1)、估值安全邊際 (P3) 與 200日線乖離 (P4) 搭配量化分數計算『綜合分數』。",
             key="wf_use_composite_gate",
+            container=c_comp1,
         )
         wf_comp_th = c_comp2.number_input(
             "綜合分數門檻",
@@ -808,17 +811,19 @@ def render_strict_walk_forward_tab() -> None:
             disabled=(not use_wf_comp_gate),
             key="wf_composite_threshold",
         )
-        use_wf_daily_staggered = c_comp3.checkbox(
+        use_wf_daily_staggered = mobile_switch(
             "📅 啟用期內每日分批進場",
             value=True,
             help="開啟時模擬實戰每日掃描（解法二）：每 21 交易日週期內每日檢視未買標的，達標即依單檔上限與剩餘預算分批進場並實抱滿 H 日；關閉則僅於每期 T0 單日進場。",
             key="wf_daily_staggered_entry",
+            container=c_comp3,
         )
-        use_wf_cash_sweep = c_comp4.checkbox(
+        use_wf_cash_sweep = mobile_switch(
             "💵 閒置現金停泊短債",
             value=True,
             help="開啟時當主動持股 >= 2 檔或大盤進入 BEAR 空頭避險時，自動將未投入之閒置資金暫泊於短債 ETF（美股 SGOV / 台股 00864B）並扣 0.05% 調度滑價；下期需買股時隨時賣出調度。",
             key="wf_idle_cash_sweep",
+            container=c_comp4,
         )
 
         cur_daily = load_watchlist_file(DAILY_WATCHLIST_PATH) if DAILY_WATCHLIST_PATH.exists() else []
