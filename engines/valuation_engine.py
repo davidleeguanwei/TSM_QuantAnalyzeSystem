@@ -1648,32 +1648,32 @@ def compute_dynamic_fair_value(
             is_fallback=True,
         )
 
-    # 3. 題材脈衝型 (Capped PSR <= 15x + 30% 3Y trendline buffer to prevent bubble-fade overvaluation)
+    # 3. 題材脈衝型 (Capped Median PSR <= 15x + 30% 3Y trendline buffer to prevent bubble-fade overvaluation)
     if profile == "題材脈衝型":
         if snap["ttm_sps"] is not None and snap["ttm_sps"] > 0 and multiples["psr"]:
-            p75_psr = min(15.0, float(np.percentile(multiples["psr"], 75)))
-            psr_fv = snap["ttm_sps"] * p75_psr
+            med_psr = min(15.0, float(np.median(multiples["psr"])))
+            psr_fv = snap["ttm_sps"] * med_psr
             fv = (0.7 * psr_fv + 0.3 * trend_3y) if trend_3y is not None else psr_fv
             return _finalize(
                 fv,
-                model_name="題材動能雙錨估值（70% 5 年 PSR 75分位上限 15x ＋ 30% 3 年趨勢線）",
+                model_name="題材動能雙錨估值（70% 5 年 PSR 中位數上限 15x ＋ 30% 3 年趨勢線）",
                 basis_note=(
-                    f"70% 營收動能 [TTM SPS ({snap['ttm_sps']:.2f}) × 5 年 PSR 75% 分位 ({p75_psr:.2f}x，上限 15x) = {psr_fv:.2f}] "
+                    f"70% 營收動能 [TTM SPS ({snap['ttm_sps']:.2f}) × 5 年 PSR 中位數 ({med_psr:.2f}x，上限 15x) = {psr_fv:.2f}] "
                     f"＋ 30% 3 年對數趨勢線 ({trend_3y:.2f})"
                     if trend_3y is not None
-                    else f"TTM 每股營收 ({snap['ttm_sps']:.2f}) × 過去 5 年 PSR 75% 分位 ({p75_psr:.2f}x，上限 15x)"
+                    else f"TTM 每股營收 ({snap['ttm_sps']:.2f}) × 過去 5 年 PSR 中位數 ({med_psr:.2f}x，上限 15x)"
                 ),
-                multiple_used=p75_psr,
+                multiple_used=med_psr,
                 metric_used=snap["ttm_sps"],
             )
         if snap["bvps"] is not None and snap["bvps"] > 0 and multiples["pbr"]:
-            p75_pbr = float(np.percentile(multiples["pbr"], 75))
-            fv = snap["bvps"] * p75_pbr
+            med_pbr = min(15.0, float(np.median(multiples["pbr"])))
+            fv = snap["bvps"] * med_pbr
             return _finalize(
                 fv,
-                model_name="5 年 PBR 第 75 百分位（PSR 降級替代）",
-                basis_note=f"缺少有效 SPS/PSR，降級採用 BVPS ({snap['bvps']:.2f}) × 5 年 PBR 75% 分位 ({p75_pbr:.2f}x)",
-                multiple_used=p75_pbr,
+                model_name="5 年 PBR 中位數（PSR 降級替代）",
+                basis_note=f"缺少有效 SPS/PSR，降級採用 BVPS ({snap['bvps']:.2f}) × 5 年 PBR 中位數 ({med_pbr:.2f}x)",
+                multiple_used=med_pbr,
                 metric_used=snap["bvps"],
                 is_fallback=True,
             )
