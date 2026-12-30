@@ -669,7 +669,7 @@ def classify_growth_profile(
             is_hybrid=False,
             is_high_dividend=is_high_div,
             display_label="價值陷阱／結構性衰退型",
-            reason=f"歷年趨勢顯著向下且近一年未反轉（t_obs_all={t_all:.2f} < -1.65、R²={r2_all:.2f} < -0.70、t_obs_1y={t_1y:.2f} < 1.0）",
+            reason=f"近 10 年趨勢顯著向下且近一年未反轉（t_obs_10y={t_all:.2f} < -1.65、R²_10y={r2_all:.2f} < -0.70、t_obs_1y={t_1y:.2f} < 1.0）",
         )
 
     # Rule 1.5: 債券／固定收益型 (Bond ETFs have distinct rate-driven mean reversion)
@@ -712,7 +712,7 @@ def classify_growth_profile(
         why = (
             f"標的／產業屬於景氣循環領域（{sector}）"
             if is_cyclical_sector
-            else f"近 5 年經歷 {dd_count} 次深度回撤（<-35%）且年趨勢 t 值正負劇烈反轉，且長期無單邊複利趨勢（t_all={t_all:.2f} < 1.5、R²={r2_all:.2f} < 0.60）"
+            else f"近 5 年經歷 {dd_count} 次深度回撤（<-35%）且年趨勢 t 值正負劇烈反轉，且近 10 年無單邊複利趨勢（t_obs_10y={t_all:.2f} < 1.5、R²_10y={r2_all:.2f} < 0.60）"
         )
         return ClassificationResult(
             profile="景氣循環型",
@@ -729,13 +729,13 @@ def classify_growth_profile(
             hd_reason = (
                 f"低波動持續高配息且具填息趨勢（近 1 年殖利率 {ttm_dy*100:.2f}% >= 5.0%、"
                 f"近 3 年均殖利率 {dy_3y*100:.2f}% >= 4.5%、波動率 {vol_1y*100:.1f}% < 32%，"
-                f"且歷年 t={t_all:.2f} > 0.5、R²={r2_all:.2f} > 0.40）"
+                f"且近 10 年 t_obs_10y={t_all:.2f} > 0.5、R²_10y={r2_all:.2f} > 0.40）"
             )
         else:
             hd_reason = (
                 f"美股低波動持續高配息且配息佔總報酬比高（近 1 年殖利率 {ttm_dy*100:.2f}% >= 3.0%、"
                 f"近 3 年均殖利率 {dy_3y*100:.2f}% >= 3.0%、配息貢獻比 {div_share*100:.0f}% >= 25%、"
-                f"波動率 {vol_1y*100:.1f}% < 32%，且歷年 t={t_all:.2f} > 0.5、R²={r2_all:.2f} > 0.40）"
+                f"波動率 {vol_1y*100:.1f}% < 32%，且近 10 年 t_obs_10y={t_all:.2f} > 0.5、R²_10y={r2_all:.2f} > 0.40）"
             )
         return ClassificationResult(
             profile="高股息型",
@@ -769,9 +769,9 @@ def classify_growth_profile(
             is_high_dividend=is_high_div,
             display_label="成熟價值／現金牛型",
             reason=(
-                f"成熟高現金回饋價值龍頭（歷年 CAGR={cagr_val*100:+.1f}%、t_obs_all={t_all:.2f} >= 1.0、"
-                f"R²={r2_all:.2f} >= 0.65、近 1 年殖利率 {ttm_dy*100:.2f}%、波動率 {vol_1y*100:.1f}%），"
-                f"採 5 年 PE（上限 25x）＋ 3 年趨勢線雙錨估值"
+                f"成熟高現金回饋價值龍頭（近 10 年 CAGR={cagr_val*100:+.1f}%、t_obs_10y={t_all:.2f} >= 1.0、"
+                f"R²_10y={r2_all:.2f} >= 0.65、近 1 年殖利率 {ttm_dy*100:.2f}%、波動率 {vol_1y*100:.1f}%），"
+                f"採 5 年 PE（上限 30x）＋ 3 年趨勢線雙錨估值"
             ),
         )
 
@@ -792,7 +792,7 @@ def classify_growth_profile(
             is_hybrid=False,
             is_high_dividend=is_high_div,
             display_label="題材脈衝型",
-            reason=f"短強長弱（近 1 年 t={t_1y:.2f} > 2.5、R²={r2_1y:.2f} > 0.70，但歷年 t={t_all:.2f} < 1.0）",
+            reason=f"短強長弱（近 1 年 t={t_1y:.2f} > 2.5、R²={r2_1y:.2f} > 0.70，但近 10 年 t_obs_10y={t_all:.2f} < 1.0）",
         )
 
     # Rule 4: 高爆發成長型 (2x2 Matrix: controlled volatility < 40% + high CAGR >= 20% + strong linear trend)
@@ -803,8 +803,8 @@ def classify_growth_profile(
             is_high_dividend=is_high_div,
             display_label="高爆發成長型",
             reason=(
-                f"波動受控且超高速複利（歷年 CAGR={cagr_val*100:+.1f}% >= 20%、t_obs_all={t_all:.2f} >= 2.0、"
-                f"R²={r2_all:.2f} >= 0.65、波動率={vol_1y*100:.1f}% < 40%）"
+                f"波動受控且超高速複利（近 10 年 CAGR={cagr_val*100:+.1f}% >= 20%、t_obs_10y={t_all:.2f} >= 2.0、"
+                f"R²_10y={r2_all:.2f} >= 0.65、波動率={vol_1y*100:.1f}% < 40%）"
             ),
         )
 
@@ -817,7 +817,7 @@ def classify_growth_profile(
             is_high_dividend=is_high_div,
             display_label="穩定複利型",
             reason=(
-                f"長期複利斜率穩健且波動受控（t_obs_all={t_all:.2f} >= 1.8、R²={r2_all:.2f} > 0.75、"
+                f"長期複利斜率穩健且波動受控（t_obs_10y={t_all:.2f} >= 1.8、R²_10y={r2_all:.2f} > 0.75、"
                 f"Sortino={sort_1y:.2f} > 1.5、波動率={vol_1y*100:.1f}% < 40%）"
             ),
         )
@@ -831,7 +831,7 @@ def classify_growth_profile(
             display_label="高波動成長型",
             reason=(
                 f"高波動伴隨長期正向成長（近 1 年波動率={vol_1y*100:.1f}% >= 40%，"
-                f"且歷年 CAGR={cagr_val*100:+.1f}%、t_obs_all={t_all:.2f}、R²={r2_all:.2f}）"
+                f"且近 10 年 CAGR={cagr_val*100:+.1f}%、t_obs_10y={t_all:.2f}、R²_10y={r2_all:.2f}）"
             ),
         )
 
@@ -842,7 +842,7 @@ def classify_growth_profile(
             is_hybrid=False,
             is_high_dividend=is_high_div,
             display_label="防禦牛皮型",
-            reason=f"低波動穩步緩升（t_obs_all={t_all:.2f} 介於 0.5~1.5、R²={r2_all:.2f} > 0.80、波動率={vol_1y*100:.1f}% < 15%）",
+            reason=f"低波動穩步緩升（t_obs_10y={t_all:.2f} 介於 0.5~1.5、R²_10y={r2_all:.2f} > 0.80、波動率={vol_1y*100:.1f}% < 15%）",
         )
 
     # Rule 6.5: 區間盤整／無趨勢型 (Long-term sideways / range-bound without clear directional slope)
@@ -852,7 +852,7 @@ def classify_growth_profile(
             is_hybrid=False,
             is_high_dividend=is_high_div,
             display_label="區間盤整／無趨勢型",
-            reason=f"長期橫盤無顯著多空斜率（|t_obs_all|={abs(t_all):.2f} <= 0.6、|R²|={abs(r2_all):.2f} <= 0.25、波動率={vol_1y*100:.1f}% < 40%）",
+            reason=f"長期橫盤無顯著多空斜率（abs(t_obs_10y)={abs(t_all):.2f} <= 0.6、abs(R²_10y)={abs(r2_all):.2f} <= 0.25、波動率={vol_1y*100:.1f}% < 40%）",
         )
 
     # Fallback: Nearest Euclidean distance among the 6 canonical centroids -> mark 混合特徵
