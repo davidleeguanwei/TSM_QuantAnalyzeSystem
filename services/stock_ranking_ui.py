@@ -450,6 +450,10 @@ def _render_ticker_deep_dive(market: MarketType, symbol: str, enable_zh_summary:
             st.warning(
                 f"⚠️ **非典型混合特徵（低擬合度{dist_txt}）**：該標的近期走勢結構特殊，與所有核心類型質心皆有顯著距離；下方動態合理估值僅供參考，請務必搭配基本面謹慎判讀。"
             )
+        if row.is_short_history:
+            st.info(
+                "ℹ️ **歷史樣本未滿 3 年（< 750 交易日）**：該標的上市時間尚短、未歷經完整多空循環，系統已禁止其直接歸類為純「穩定複利型」，長期趨勢指標與合理價僅供參考。"
+            )
         with st.expander("📖 業務簡介與追蹤說明 (Business Summary)", expanded=True):
             st.write(row.business_summary)
             if not _is_mostly_chinese(row.business_summary):

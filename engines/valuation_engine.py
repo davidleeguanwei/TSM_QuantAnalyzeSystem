@@ -338,6 +338,7 @@ class ClassificationResult(BaseModel):
     profile: GrowthProfileType
     is_hybrid: bool = False
     is_low_fit: bool = False
+    is_short_history: bool = False
     min_centroid_distance: Optional[float] = None
     is_high_dividend: bool = False
     display_label: str
@@ -388,6 +389,7 @@ class StockRankingRow(BaseModel):
     growth_profile_display: str = "穩定複利型"
     is_hybrid: bool = False
     is_low_fit: bool = False
+    is_short_history: bool = False
     min_centroid_distance: Optional[float] = None
     is_high_dividend: bool = False
     profile_reason: str = ""
@@ -627,8 +629,10 @@ def classify_growth_profile(
     avg_3y_div_yield: Optional[float] = None,
     cagr_all: Optional[float] = None,
     mdd_1y: Optional[float] = None,
+    history_bars_count: Optional[int] = None,
+    bench_vol_1y: Optional[float] = None,
 ) -> ClassificationResult:
-    """Strictly follow SPEC 3.2 priority order + High-Dividend rule, with Euclidean fallback."""
+    """Strictly follow 13-tier priority order with 10Y window, bear-market vol denoising & IPO guard."""
     ttm_dy = trailing_dividend_yield or 0.0
     dy_3y = avg_3y_div_yield if avg_3y_div_yield is not None else ttm_dy
     cagr_val = cagr_all if (cagr_all is not None and math.isfinite(cagr_all)) else 0.05
@@ -643,12 +647,19 @@ def classify_growth_profile(
         meets_high_div_yield = (ttm_dy >= 0.030) and (dy_3y >= 0.030) and (div_share >= 0.25)
 
     is_high_div = (asset_type != "BOND_ETF") and meets_high_div_yield
+    is_short_hist = history_bars_count is not None and history_bars_count < 750
 
     t_all = t_obs_all if t_obs_all is not None else 0.0
     r2_all = trend_r2_all if trend_r2_all is not None else 0.0
     t_1y = t_obs_1y if t_obs_1y is not None else 0.0
     r2_1y = trend_r2_1y if trend_r2_1y is not None else 0.0
-    vol_1y = volatility_1y if volatility_1y is not None else 0.25
+    raw_vol_1y = volatility_1y if volatility_1y is not None else 0.25
+    # One-sided bear-market volatility denoising: only scale down when market benchmark vol > 20%
+    # (never inflate calm-market stock volatility upward).
+    if bench_vol_1y is not None and bench_vol_1y > 0.20:
+        vol_1y = raw_vol_1y * min(1.0, 0.20 / max(bench_vol_1y, 0.12))
+    else:
+        vol_1y = raw_vol_1y
     sort_1y = sortino_1y if sortino_1y is not None else 0.0
 
     # Rule 1: 價值陷阱／結構性衰退型 (checked first; t_1y < 1.0 prevents killing bottom-reversing turnarounds)
@@ -797,11 +808,12 @@ def classify_growth_profile(
             ),
         )
 
-    # Rule 5: 穩定複利型 (2x2 Matrix: controlled volatility < 40% + steady long-term trend + Sortino > 1.5)
-    if t_all >= 1.8 and r2_all > 0.75 and sort_1y > 1.5 and vol_1y < 0.40:
+    # Rule 5: 穩定複利型 (2x2 Matrix: controlled volatility < 40% + steady long-term trend + Sortino > 1.5 + >= 3Y history)
+    if t_all >= 1.8 and r2_all > 0.75 and sort_1y > 1.5 and vol_1y < 0.40 and (not is_short_hist):
         return ClassificationResult(
             profile="穩定複利型",
             is_hybrid=False,
+            is_short_history=is_short_hist,
             is_high_dividend=is_high_div,
             display_label="穩定複利型",
             reason=(
@@ -861,6 +873,8 @@ def classify_growth_profile(
     # Identify the exact strict criteria of `best_profile` that were not met
     missed: List[str] = []
     if best_profile == "穩定複利型":
+        if is_short_hist:
+            missed.append("上市樣本未滿 3 年（< 750 交易日）")
         if not (t_all >= 1.8):
             missed.append(f"t_obs_all={t_all:.2f} 未達 >= 1.8")
         if not (r2_all > 0.75):
@@ -938,6 +952,7 @@ def classify_growth_profile(
         profile=best_profile,
         is_hybrid=True,
         is_low_fit=is_low_fit,
+        is_short_history=is_short_hist,
         min_centroid_distance=round(best_dist, 2),
         is_high_dividend=is_high_div,
         display_label=disp_label,
@@ -2253,6 +2268,29 @@ def _repair_tw_split_discontinuities(bars: Sequence[DailyBar]) -> List[DailyBar]
     return arr
 
 
+_BENCH_VOL_CACHE: Dict[str, Optional[float]] = {}
+
+
+def _get_benchmark_vol_1y(market: MarketType) -> Optional[float]:
+    """Read cached 1-year annualized volatility of SPY / 0050.TW for bear-market vol denoising."""
+    if market in _BENCH_VOL_CACHE:
+        return _BENCH_VOL_CACHE[market]
+    bench_sym = "SPY" if market == "US" else "0050.TW"
+    cpath = _ranking_cache_path(bench_sym, market)
+    val: Optional[float] = None
+    if cpath.exists():
+        try:
+            b = TickerFundamentalsBundle.model_validate_json(cpath.read_text(encoding="utf-8"))
+            b_bars = _repair_tw_split_discontinuities(b.bars) if market == "TW" else b.bars
+            if len(b_bars) >= 60:
+                c_1y = np.array([x.close for x in b_bars[-min(len(b_bars), TRADING_DAYS_PER_YEAR + 1) :]], dtype=np.float64)
+                val, _, _ = compute_sharpe_sortino_vol(c_1y, market)
+        except Exception:
+            val = None
+    _BENCH_VOL_CACHE[market] = val
+    return val
+
+
 def evaluate_ticker_ranking_row(bundle: TickerFundamentalsBundle) -> StockRankingRow:
     """Compute all 15 metrics, 7-tier classification, and dynamic live fair value."""
     bars = _repair_tw_split_discontinuities(bundle.bars) if bundle.market == "TW" else bundle.bars
@@ -2292,23 +2330,39 @@ def evaluate_ticker_ranking_row(bundle: TickerFundamentalsBundle) -> StockRankin
     t_obs_1y = compute_hac_t_obs(closes_1y) if len(closes_1y) >= 60 else None
     trend_r2_1y, _, _ = compute_log_price_trend_r2(closes_1y) if len(closes_1y) >= 60 else (None, None, None)
 
+    # Use up to 10-year window (2,520 trading days) for growth-profile classification so 20-year-old
+    # legacy history doesn't distort modern business profiles (leaderboard keeps full all-time stats).
+    cls_bars = bars[-min(n, 10 * TRADING_DAYS_PER_YEAR) :]
+    closes_cls = closes[-min(n, 10 * TRADING_DAYS_PER_YEAR) :]
+    cagr_cls = cagr_all
+    if len(cls_bars) >= 2 and closes_cls[0] > 0 and closes_cls[-1] > 0:
+        d0_c = date.fromisoformat(cls_bars[0].date)
+        d1_c = date.fromisoformat(cls_bars[-1].date)
+        yrs_c = max(0.25, (d1_c - d0_c).days / 365.25)
+        cagr_cls = float((closes_cls[-1] / closes_cls[0]) ** (1.0 / yrs_c) - 1.0)
+    t_obs_cls = compute_hac_t_obs(closes_cls)
+    trend_r2_cls, _, _ = compute_log_price_trend_r2(closes_cls)
+
     avg_3y_dy = _compute_avg_3y_div_yield(bars)
+    bench_vol_1y = _get_benchmark_vol_1y(bundle.market)
     cls_res = classify_growth_profile(
         sector=bundle.sector,
-        t_obs_all=t_obs_all,
-        trend_r2_all=trend_r2_all,
+        t_obs_all=t_obs_cls,
+        trend_r2_all=trend_r2_cls,
         t_obs_1y=t_obs_1y,
         trend_r2_1y=trend_r2_1y,
         volatility_1y=vol_1y,
         sortino_1y=sortino_1y,
-        closes_all=closes,
+        closes_all=closes_cls,
         asset_type=bundle.asset_type,
         trailing_dividend_yield=bundle.trailing_dividend_yield,
         symbol=bundle.symbol,
         market=bundle.market,
         avg_3y_div_yield=avg_3y_dy,
-        cagr_all=cagr_all,
+        cagr_all=cagr_cls,
         mdd_1y=mdd_1y,
+        history_bars_count=n,
+        bench_vol_1y=bench_vol_1y,
     )
 
     as_of = bars[-1].date if bars else date.today().isoformat()
@@ -2349,6 +2403,7 @@ def evaluate_ticker_ranking_row(bundle: TickerFundamentalsBundle) -> StockRankin
         growth_profile_display=cls_res.display_label,
         is_hybrid=cls_res.is_hybrid,
         is_low_fit=cls_res.is_low_fit,
+        is_short_history=(n < 750),
         min_centroid_distance=cls_res.min_centroid_distance,
         is_high_dividend=cls_res.is_high_dividend,
         profile_reason=cls_res.reason,
