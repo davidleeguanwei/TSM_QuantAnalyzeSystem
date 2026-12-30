@@ -5,7 +5,7 @@ $ErrorActionPreference = "Continue"
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 Set-Location -Path $ProjectRoot
 
-$LogDir = Join-Path $ProjectRoot "logs"
+$LogDir = Join-Path $ProjectRoot "logs\ibkr_paper_rebalance_logs"
 if (-not (Test-Path $LogDir)) {
     New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
 }
