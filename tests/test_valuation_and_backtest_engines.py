@@ -217,8 +217,8 @@ def test_real_market_tickers_end_to_end(symbol: str, market: str, expected_asset
     assert row.t_obs_all is not None and math.isfinite(row.t_obs_all)
     assert row.trend_r2_all is not None and -1.0 <= row.trend_r2_all <= 1.0
     assert row.fair_value is not None and row.fair_value > 0
-    assert row.undervalued_price == round(row.fair_value * 0.85, 2)
-    assert row.overvalued_price == round(row.fair_value * 1.15, 2)
+    assert row.undervalued_price == round(row.fair_value * (1.0 - row.margin_band_pct), 2)
+    assert row.overvalued_price == round(row.fair_value * (1.0 + row.margin_band_pct), 2)
     assert row.valuation_basis_note != ""
 
     if symbol in ("MU", "2603.TW"):

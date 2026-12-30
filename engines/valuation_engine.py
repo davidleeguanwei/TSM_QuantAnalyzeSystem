@@ -233,6 +233,26 @@ LEVERAGED_ETF_NAME_KEYWORDS: Tuple[str, ...] = (
 
 LOW_FIT_DISTANCE_THRESHOLD = 2.5
 
+PROFILE_MARGIN_BANDS: Dict[str, float] = {
+    "債券／固定收益型": 0.08,
+    "防禦牛皮型": 0.10,
+    "高股息型": 0.10,
+    "穩定複利型": 0.15,
+    "高爆發成長型": 0.15,
+    "成熟價值／現金牛型": 0.15,
+    "金融／利率敏感型": 0.15,
+    "區間盤整／無趨勢型": 0.15,
+    "價值陷阱／結構性衰退型": 0.15,
+    "高波動成長型": 0.20,
+    "題材脈衝型": 0.20,
+    "景氣循環型": 0.20,
+}
+
+
+def get_profile_margin_band(profile: str) -> float:
+    """Return volatility-calibrated safety margin band (e.g. 0.08 / 0.10 / 0.15 / 0.20)."""
+    return float(PROFILE_MARGIN_BANDS.get(profile, 0.15))
+
 EQUITY_XBRL_TAGS: Tuple[str, ...] = (
     "StockholdersEquity",
     "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
@@ -330,6 +350,7 @@ class ValuationResult(BaseModel):
     fair_value: Optional[float] = None
     undervalued_price: Optional[float] = None
     overvalued_price: Optional[float] = None
+    margin_band_pct: float = 0.15
     current_price: Optional[float] = None
     premium_discount_pct: Optional[float] = None
     model_name: str = ""
@@ -374,6 +395,7 @@ class StockRankingRow(BaseModel):
     fair_value: Optional[float] = None
     undervalued_price: Optional[float] = None
     overvalued_price: Optional[float] = None
+    margin_band_pct: float = 0.15
     premium_discount_pct: Optional[float] = None
     valuation_model_name: str = ""
     valuation_basis_note: str = ""
@@ -1227,6 +1249,15 @@ def compute_dynamic_fair_value(
             if avg_div > 0 and (ttm_div > avg_div * 1.5 or ttm_div < avg_div * 0.65):
                 eff_div = 0.5 * ttm_div + 0.5 * avg_div
 
+    band = get_profile_margin_band(profile)
+    # Asset-light check: BVPS < 15% of price (implied PBR > 6.7x) -> skip PBR in Sideways / Value Trap
+    is_asset_light_bvps = (
+        snap["bvps"] is not None
+        and snap["bvps"] > 0
+        and current_price > 0
+        and (snap["bvps"] / current_price) < 0.15
+    )
+
     def _finalize(
         fv: Optional[float],
         model_name: str,
@@ -1247,8 +1278,9 @@ def compute_dynamic_fair_value(
         prem_disc = (current_price / fv_r - 1.0) if fv_r > 0 else None
         return ValuationResult(
             fair_value=fv_r,
-            undervalued_price=round(fv_r * 0.85, 2),
-            overvalued_price=round(fv_r * 1.15, 2),
+            undervalued_price=round(fv_r * (1.0 - band), 2),
+            overvalued_price=round(fv_r * (1.0 + band), 2),
+            margin_band_pct=band,
             current_price=round(current_price, 2),
             premium_discount_pct=prem_disc,
             model_name=model_name,
@@ -1271,10 +1303,10 @@ def compute_dynamic_fair_value(
             is_fallback=False,
         )
 
-    # 0A-1. 區間盤整／無趨勢型 (Conservative box mean-reversion: 50% 5Y PBR/PE median + 50% 3Y SMA)
+    # 0A-1. 區間盤整／無趨勢型 (Conservative box mean-reversion; skip PBR for asset-light stocks where BVPS/P < 15%)
     if profile == "區間盤整／無趨勢型":
         sma_3y = float(np.mean(closes_3y)) if len(closes_3y) >= 30 else current_price
-        if snap["bvps"] is not None and snap["bvps"] > 0 and len(multiples["pbr"]) >= 4:
+        if (not is_asset_light_bvps) and snap["bvps"] is not None and snap["bvps"] > 0 and len(multiples["pbr"]) >= 4:
             med_pbr = min(10.0, float(np.median(multiples["pbr"])))
             pbr_fv = snap["bvps"] * med_pbr
             fv = 0.5 * pbr_fv + 0.5 * sma_3y
@@ -1292,9 +1324,24 @@ def compute_dynamic_fair_value(
             return _finalize(
                 fv,
                 model_name="區間盤整保守雙錨（50% 5 年 PE ＋ 50% 3 年均線中軸）",
-                basis_note=f"50% 盈餘錨 [TTM EPS ({snap['ttm_eps']:.2f}) × 5 年 PE ({med_pe:.1f}x) = {pe_fv:.2f}] ＋ 50% 3 年均線中軸 ({sma_3y:.2f})",
+                basis_note=(
+                    f"{'輕資產股跳過 PBR，改採 ' if is_asset_light_bvps else ''}"
+                    f"50% 盈餘錨 [TTM EPS ({snap['ttm_eps']:.2f}) × 5 年 PE ({med_pe:.1f}x) = {pe_fv:.2f}] ＋ 50% 3 年均線中軸 ({sma_3y:.2f})"
+                ),
                 multiple_used=med_pe,
                 metric_used=snap["ttm_eps"],
+            )
+        if snap["ttm_sps"] is not None and snap["ttm_sps"] > 0 and multiples["psr"]:
+            med_psr = min(10.0, float(np.median(multiples["psr"])))
+            psr_fv = snap["ttm_sps"] * med_psr
+            fv = 0.5 * psr_fv + 0.5 * sma_3y
+            return _finalize(
+                fv,
+                model_name="區間盤整輕資產降級（50% 5 年 PSR ＋ 50% 3 年均線中軸）",
+                basis_note=f"輕資產／缺 PE，降級採用 50% 營收錨 [TTM SPS ({snap['ttm_sps']:.2f}) × 5 年 PSR ({med_psr:.2f}x) = {psr_fv:.2f}] ＋ 50% 3 年均線中軸 ({sma_3y:.2f})",
+                multiple_used=med_psr,
+                metric_used=snap["ttm_sps"],
+                is_fallback=True,
             )
         return _finalize(
             sma_3y,
@@ -1586,15 +1633,21 @@ def compute_dynamic_fair_value(
             is_fallback=True,
         )
 
-    # 3. 題材脈衝型
+    # 3. 題材脈衝型 (Capped PSR <= 15x + 30% 3Y trendline buffer to prevent bubble-fade overvaluation)
     if profile == "題材脈衝型":
         if snap["ttm_sps"] is not None and snap["ttm_sps"] > 0 and multiples["psr"]:
-            p75_psr = float(np.percentile(multiples["psr"], 75))
-            fv = snap["ttm_sps"] * p75_psr
+            p75_psr = min(15.0, float(np.percentile(multiples["psr"], 75)))
+            psr_fv = snap["ttm_sps"] * p75_psr
+            fv = (0.7 * psr_fv + 0.3 * trend_3y) if trend_3y is not None else psr_fv
             return _finalize(
                 fv,
-                model_name="5 年 PSR 第 75 百分位（題材動能估值）",
-                basis_note=f"TTM 每股營收 ({snap['ttm_sps']:.2f}) × 過去 5 年 PSR 75% 分位 ({p75_psr:.2f}x)，避開虧損股 PE 失真",
+                model_name="題材動能雙錨估值（70% 5 年 PSR 75分位上限 15x ＋ 30% 3 年趨勢線）",
+                basis_note=(
+                    f"70% 營收動能 [TTM SPS ({snap['ttm_sps']:.2f}) × 5 年 PSR 75% 分位 ({p75_psr:.2f}x，上限 15x) = {psr_fv:.2f}] "
+                    f"＋ 30% 3 年對數趨勢線 ({trend_3y:.2f})"
+                    if trend_3y is not None
+                    else f"TTM 每股營收 ({snap['ttm_sps']:.2f}) × 過去 5 年 PSR 75% 分位 ({p75_psr:.2f}x，上限 15x)"
+                ),
                 multiple_used=p75_psr,
                 metric_used=snap["ttm_sps"],
             )
@@ -1664,19 +1717,20 @@ def compute_dynamic_fair_value(
             is_fallback=True,
         )
 
-    # 5. 景氣循環型 (NEVER uses PE! Dual-Anchor 50% comparable-regime 5Y PBR capped 15x + 50% 3Y Log-Trendline)
+    # 5. 景氣循環型 (NEVER uses PE! De-sloped Dual-Anchor: 50% comparable-regime 5Y PBR capped 15x + 50% 3Y horizontal SMA)
     if profile == "景氣循環型":
+        sma_3y = float(np.mean(closes_3y)) if len(closes_3y) >= 30 else None
         if snap["bvps"] is not None and snap["bvps"] > 0 and len(multiples["pbr"]) >= 4:
             med_pbr = min(15.0, float(np.median(multiples["pbr"])))
             pbr_fv = snap["bvps"] * med_pbr
-            fv = (0.5 * pbr_fv + 0.5 * trend_3y) if trend_3y is not None else pbr_fv
+            fv = (0.5 * pbr_fv + 0.5 * sma_3y) if sma_3y is not None else pbr_fv
             return _finalize(
                 fv,
-                model_name="景氣循環雙錨估值（50% 5 年 PBR ＋ 50% 3 年趨勢線，禁用 PE）",
+                model_name="景氣循環去斜率雙錨（50% 5 年 PBR ＋ 50% 3 年水平均線，禁用 PE）",
                 basis_note=(
                     f"50% 淨值錨 [最新 BVPS ({snap['bvps']:.2f}) × 可比區間 5 年 PBR ({med_pbr:.2f}x) = {pbr_fv:.2f}] "
-                    f"＋ 50% 3 年對數趨勢線 ({trend_3y:.2f})"
-                    if trend_3y is not None
+                    f"＋ 50% 3 年水平均線中軸 ({sma_3y:.2f}，去斜率防週期高點接刀)"
+                    if sma_3y is not None
                     else f"最新每股淨值 BVPS ({snap['bvps']:.2f}) × 過去 5 年 PBR 中位數 ({med_pbr:.2f}x)"
                 ),
                 multiple_used=med_pbr,
@@ -1685,25 +1739,25 @@ def compute_dynamic_fair_value(
         if snap["ttm_sps"] is not None and snap["ttm_sps"] > 0 and multiples["psr"]:
             med_psr = float(np.median(multiples["psr"]))
             psr_fv = snap["ttm_sps"] * med_psr
-            fv = (0.5 * psr_fv + 0.5 * trend_3y) if trend_3y is not None else psr_fv
+            fv = (0.5 * psr_fv + 0.5 * sma_3y) if sma_3y is not None else psr_fv
             return _finalize(
                 fv,
-                model_name="5 年 PSR ＋ 趨勢線（PBR 降級，禁用 PE）",
-                basis_note=f"缺少可比區間 PBR，降級採用 TTM SPS ({snap['ttm_sps']:.2f}) × 5 年 PSR ({med_psr:.2f}x) 與 3 年趨勢線折衷",
+                model_name="5 年 PSR ＋ 3 年水平均線（PBR 降級，禁用 PE）",
+                basis_note=f"缺少可比區間 PBR，降級採用 TTM SPS ({snap['ttm_sps']:.2f}) × 5 年 PSR ({med_psr:.2f}x) 與 3 年水平均線折衷",
                 multiple_used=med_psr,
                 metric_used=snap["ttm_sps"],
                 is_fallback=True,
             )
-        fv = trend_3y or trend_5y
+        fv = sma_3y or _compute_linear_ma_midpoint(closes_5y)
         return _finalize(
             fv,
-            model_name="3 年對數趨勢線中軸（循環股降級，禁用 PE）",
-            basis_note="缺少有效 BVPS / SPS，降級採用 3 年對數趨勢線中軸",
+            model_name="3 年水平均線中軸（循環股降級，禁用 PE）",
+            basis_note="缺少有效 BVPS / SPS，降級採用 3 年水平移動平均中軸",
             is_fallback=True,
         )
 
-    # 6. 價值陷阱／結構性衰退型 (25% margin-of-safety penalty)
-    if snap["bvps"] is not None and snap["bvps"] > 0 and multiples["pbr"]:
+    # 6. 價值陷阱／結構性衰退型 (25% margin-of-safety penalty; skip PBR for asset-light stocks where BVPS/P < 15%)
+    if (not is_asset_light_bvps) and snap["bvps"] is not None and snap["bvps"] > 0 and multiples["pbr"]:
         p25_pbr = float(np.percentile(multiples["pbr"], 25))
         fv = snap["bvps"] * p25_pbr * 0.75
         return _finalize(
@@ -1718,8 +1772,11 @@ def compute_dynamic_fair_value(
         fv = snap["ttm_sps"] * p25_psr * 0.75
         return _finalize(
             fv,
-            model_name="衰退懲罰 PSR 估值（BVPS 降級 × 0.75 折價）",
-            basis_note=f"缺少有效 BVPS，降級採用 TTM SPS ({snap['ttm_sps']:.2f}) × 5 年 PSR 25% 分位 ({p25_psr:.2f}x) × 0.75 懲罰",
+            model_name="衰退懲罰 PSR 估值（× 0.75 折價）",
+            basis_note=(
+                f"{'輕資產股跳過 PBR，' if is_asset_light_bvps else '缺少有效 BVPS，'}"
+                f"改採 TTM SPS ({snap['ttm_sps']:.2f}) × 5 年 PSR 25% 分位 ({p25_psr:.2f}x) × 0.75 安全邊際懲罰"
+            ),
             multiple_used=p25_psr * 0.75,
             metric_used=snap["ttm_sps"],
             is_fallback=True,
@@ -2299,6 +2356,7 @@ def evaluate_ticker_ranking_row(bundle: TickerFundamentalsBundle) -> StockRankin
         fair_value=val_res.fair_value,
         undervalued_price=val_res.undervalued_price,
         overvalued_price=val_res.overvalued_price,
+        margin_band_pct=val_res.margin_band_pct,
         premium_discount_pct=val_res.premium_discount_pct,
         valuation_model_name=val_res.model_name,
         valuation_basis_note=val_res.basis_note,

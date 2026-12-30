@@ -27,6 +27,7 @@ from engines.valuation_engine import (
     TickerFundamentalsBundle,
     evaluate_ticker_ranking_row,
     fetch_ticker_fundamentals_bundle,
+    get_profile_margin_band,
     load_full_ranking_universe,
     load_ranking_snapshot,
     sort_ranking_rows,
@@ -292,7 +293,8 @@ def _render_fair_value_backtest_chart(
 
     fig = go.Figure()
 
-    # Fair value ±15% band (continuous daily dynamic curve)
+    band_pct_int = int(round(get_profile_margin_band(report.profile) * 100))
+    # Fair value tiered safety-margin band (continuous daily dynamic curve)
     if fv_dates:
         fig.add_trace(
             go.Scatter(
@@ -312,7 +314,7 @@ def _render_fair_value_backtest_chart(
                 line=dict(width=0, shape="linear"),
                 fill="tonexty",
                 fillcolor="rgba(37, 99, 235, 0.10)",
-                name="合理估值區間 (±15%)",
+                name=f"合理估值區間 (±{band_pct_int}%)",
                 hoverinfo="skip",
             )
         )
@@ -489,14 +491,16 @@ def _render_ticker_deep_dive(market: MarketType, symbol: str, enable_zh_summary:
             m9.metric("歷年 t_obs / R²", f"{_fmt_num(row.t_obs_all)} / {_fmt_num(row.trend_r2_all)}")
             m10.metric("近一年 t_obs / R²", f"{_fmt_num(row.t_obs_1y)} / {_fmt_num(row.trend_r2_1y)}")
         return
+    band = row.margin_band_pct or get_profile_margin_band(row.growth_profile)
+    band_pct_int = int(round(band * 100))
     prem_disc = row.premium_discount_pct
     if prem_disc is not None:
         prem_val_str = f"{prem_disc * 100:+.1f}%"
-        if prem_disc <= -0.15:
+        if prem_disc <= -band:
             status_delta = "🟢 明顯低估"
         elif prem_disc < 0:
             status_delta = "🟢 折價區間"
-        elif prem_disc <= 0.15:
+        elif prem_disc <= band:
             status_delta = "🟡 合理偏高"
         else:
             status_delta = "🔴 明顯高估"
@@ -508,9 +512,9 @@ def _render_ticker_deep_dive(market: MarketType, symbol: str, enable_zh_summary:
     k1.metric("目前收盤價", _fmt_num(row.current_price))
     k2.metric("動態合理估值 (Fair Value)", _fmt_num(row.fair_value))
     k3.metric(
-        "合理區間 (±15%)",
+        f"合理區間 (±{band_pct_int}%)",
         f"{_fmt_num(row.undervalued_price)}~{_fmt_num(row.overvalued_price)}",
-        delta="低估 0.85x ~ 高估 1.15x",
+        delta=f"低估 {1.0 - band:.2f}x ~ 高估 {1.0 + band:.2f}x",
         delta_color="off",
     )
     k4.metric("目前溢折價狀態", prem_val_str, delta=status_delta, delta_color="off")
