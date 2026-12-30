@@ -52,9 +52,11 @@ GrowthProfileType = Literal[
     "成熟價值／現金牛型",
     "題材脈衝型",
     "防禦牛皮型",
+    "區間盤整／無趨勢型",
     "景氣循環型",
     "金融／利率敏感型",
     "債券／固定收益型",
+    "槓桿／衍生性商品型",
     "高股息型",
     "價值陷阱／結構性衰退型",
 ]
@@ -67,9 +69,11 @@ ALL_GROWTH_PROFILES: Tuple[str, ...] = (
     "成熟價值／現金牛型",
     "題材脈衝型",
     "防禦牛皮型",
+    "區間盤整／無趨勢型",
     "景氣循環型",
     "金融／利率敏感型",
     "債券／固定收益型",
+    "槓桿／衍生性商品型",
     "高股息型",
     "價值陷阱／結構性衰退型",
 )
@@ -170,8 +174,6 @@ HIGH_DIV_ETF_TICKERS = {
     "VYM",
     "HDV",
     "SPYD",
-    "JEPI",
-    "JEPQ",
     "0056.TW",
     "00878.TW",
     "00919.TW",
@@ -179,6 +181,57 @@ HIGH_DIV_ETF_TICKERS = {
     "00929.TW",
     "00940.TW",
 }
+
+LEVERAGED_STRATEGY_ETF_TICKERS = {
+    "TQQQ",
+    "SQQQ",
+    "SOXL",
+    "SOXS",
+    "UPRO",
+    "SPXU",
+    "QLD",
+    "QID",
+    "SSO",
+    "SDS",
+    "TSLL",
+    "NVDL",
+    "NVDS",
+    "CONY",
+    "MSTY",
+    "JEPI",
+    "JEPQ",
+    "QYLD",
+    "XYLD",
+    "RYLD",
+    "00631L.TW",
+    "00632R.TW",
+    "00675L.TW",
+    "00676R.TW",
+    "00680L.TWO",
+    "00681R.TWO",
+    "00664R.TW",
+    "00633L.TW",
+    "00634R.TW",
+    "00670L.TW",
+    "00671R.TW",
+}
+
+LEVERAGED_ETF_NAME_KEYWORDS: Tuple[str, ...] = (
+    "2x",
+    "3x",
+    "ultra ",
+    "ultrapro",
+    "inverse",
+    "leveraged",
+    "covered call",
+    "option income",
+    "正2",
+    "反1",
+    "槓桿",
+    "反向",
+)
+
+LOW_FIT_DISTANCE_THRESHOLD = 2.5
 
 EQUITY_XBRL_TAGS: Tuple[str, ...] = (
     "StockholdersEquity",
@@ -203,6 +256,7 @@ _PROFILE_CENTROIDS: Dict[GrowthProfileType, Tuple[float, float, float, float, fl
     "成熟價值／現金牛型": (1.6, 0.80, 0.6, 0.35, 0.30, 0.7),
     "題材脈衝型": (0.4, 0.25, 3.0, 0.80, 0.40, 2.2),
     "防禦牛皮型": (1.0, 0.85, 0.8, 0.65, 0.12, 1.0),
+    "區間盤整／無趨勢型": (0.0, 0.05, 0.0, 0.05, 0.25, 0.0),
     "景氣循環型": (0.6, 0.20, 0.2, 0.15, 0.38, 0.4),
     "價值陷阱／結構性衰退型": (-2.2, -0.80, -1.5, -0.60, 0.35, -0.8),
 }
@@ -248,7 +302,7 @@ class TickerFundamentalsBundle(BaseModel):
     name: str
     market: MarketType
     sector: str
-    asset_type: Literal["EQUITY", "ETF", "BOND_ETF", "HIGH_DIV_ETF"] = "EQUITY"
+    asset_type: Literal["EQUITY", "ETF", "BOND_ETF", "HIGH_DIV_ETF", "LEVERAGED_ETF"] = "EQUITY"
     business_summary: str = ""
     forward_eps: Optional[float] = None
     forward_eps_growth_pct: Optional[float] = None  # e.g. 25.0 means +25%
@@ -259,10 +313,12 @@ class TickerFundamentalsBundle(BaseModel):
 
 
 class ClassificationResult(BaseModel):
-    """Result of the 6-tier Growth Profile Classification Engine."""
+    """Result of the Growth Profile Classification Engine."""
 
     profile: GrowthProfileType
     is_hybrid: bool = False
+    is_low_fit: bool = False
+    min_centroid_distance: Optional[float] = None
     is_high_dividend: bool = False
     display_label: str
     reason: str
@@ -310,6 +366,8 @@ class StockRankingRow(BaseModel):
     growth_profile: GrowthProfileType = "穩定複利型"
     growth_profile_display: str = "穩定複利型"
     is_hybrid: bool = False
+    is_low_fit: bool = False
+    min_centroid_distance: Optional[float] = None
     is_high_dividend: bool = False
     profile_reason: str = ""
     current_price: Optional[float] = None
@@ -571,14 +629,14 @@ def classify_growth_profile(
     vol_1y = volatility_1y if volatility_1y is not None else 0.25
     sort_1y = sortino_1y if sortino_1y is not None else 0.0
 
-    # Rule 1: 價值陷阱／結構性衰退型 (checked first so dividend traps never pass as 高股息型)
-    if t_all < -1.65 and r2_all < -0.70:
+    # Rule 1: 價值陷阱／結構性衰退型 (checked first; t_1y < 1.0 prevents killing bottom-reversing turnarounds)
+    if t_all < -1.65 and r2_all < -0.70 and t_1y < 1.0:
         return ClassificationResult(
             profile="價值陷阱／結構性衰退型",
             is_hybrid=False,
             is_high_dividend=is_high_div,
             display_label="價值陷阱／結構性衰退型",
-            reason=f"歷年趨勢顯著向下（t_obs_all={t_all:.2f} < -1.65 且 R²={r2_all:.2f} < -0.70）",
+            reason=f"歷年趨勢顯著向下且近一年未反轉（t_obs_all={t_all:.2f} < -1.65、R²={r2_all:.2f} < -0.70、t_obs_1y={t_1y:.2f} < 1.0）",
         )
 
     # Rule 1.5: 債券／固定收益型 (Bond ETFs have distinct rate-driven mean reversion)
@@ -589,6 +647,17 @@ def classify_growth_profile(
             is_high_dividend=False,
             display_label="債券／固定收益型",
             reason=f"債券／固定收益型 ETF（{sector}），利率驅動且採 5 年均線回歸估值",
+        )
+
+    # Rule 1.6: 槓桿／衍生性商品型 (Leveraged / Inverse / Covered-Call Strategy ETFs -> hide fundamental FV)
+    sym_upper_pre = (symbol or "").strip().upper()
+    if asset_type == "LEVERAGED_ETF" or sym_upper_pre in LEVERAGED_STRATEGY_ETF_TICKERS:
+        return ClassificationResult(
+            profile="槓桿／衍生性商品型",
+            is_hybrid=False,
+            is_high_dividend=False,
+            display_label="槓桿／衍生性商品型",
+            reason="槓桿／反向／選擇權策略型 ETF，受每日複利波動率耗損或賣出買權上限影響，不適用基本面合理價公式",
         )
 
     # Rule 2: 景氣循環型 (checked before 高股息型 so one-off cyclical peak dividends stay cyclical)
@@ -742,6 +811,16 @@ def classify_growth_profile(
             reason=f"低波動穩步緩升（t_obs_all={t_all:.2f} 介於 0.5~1.5、R²={r2_all:.2f} > 0.80、波動率={vol_1y*100:.1f}% < 15%）",
         )
 
+    # Rule 6.5: 區間盤整／無趨勢型 (Long-term sideways / range-bound without clear directional slope)
+    if abs(t_all) <= 0.6 and abs(r2_all) <= 0.25 and vol_1y < 0.40:
+        return ClassificationResult(
+            profile="區間盤整／無趨勢型",
+            is_hybrid=False,
+            is_high_dividend=is_high_div,
+            display_label="區間盤整／無趨勢型",
+            reason=f"長期橫盤無顯著多空斜率（|t_obs_all|={abs(t_all):.2f} <= 0.6、|R²|={abs(r2_all):.2f} <= 0.25、波動率={vol_1y*100:.1f}% < 40%）",
+        )
+
     # Fallback: Nearest Euclidean distance among the 6 canonical centroids -> mark 混合特徵
     vec = (t_all, r2_all, t_1y, r2_1y, vol_1y, sort_1y)
     scored_profiles: List[Tuple[float, GrowthProfileType]] = []
@@ -807,6 +886,13 @@ def classify_growth_profile(
             missed.append(f"trend_r2_all={r2_all:.2f} 未達 > 0.80")
         if not (vol_1y < 0.15):
             missed.append(f"volatility_1y={vol_1y*100:.1f}% 未低於 < 15%")
+    elif best_profile == "區間盤整／無趨勢型":
+        if not (abs(t_all) <= 0.6):
+            missed.append(f"|t_obs_all|={abs(t_all):.2f} 超過 0.6")
+        if not (abs(r2_all) <= 0.25):
+            missed.append(f"|trend_r2_all|={abs(r2_all):.2f} 超過 0.25")
+        if not (vol_1y < 0.40):
+            missed.append(f"volatility_1y={vol_1y*100:.1f}% 未低於 < 40%")
     elif best_profile == "景氣循環型":
         missed.append(f"產業（{sector}）非典型循環產業，且近 5 年深回撤反轉次數不足（dd={dd_count}）")
     elif best_profile == "價值陷阱／結構性衰退型":
@@ -816,15 +902,26 @@ def classify_growth_profile(
             missed.append(f"trend_r2_all={r2_all:.2f} 未低於 < -0.70")
 
     missed_text = "、".join(missed) if missed else "部分複合條件未同時達標"
+    is_low_fit = best_dist > LOW_FIT_DISTANCE_THRESHOLD
+    disp_label = (
+        f"{best_profile}（非典型低擬合）" if is_low_fit else f"{best_profile}（混合特徵）"
+    )
+    low_fit_suffix = (
+        f"；⚠️ 最小距離 D={best_dist:.2f} > {LOW_FIT_DISTANCE_THRESHOLD:.1f}（非典型低擬合，合理價僅供參考）"
+        if is_low_fit
+        else ""
+    )
 
     return ClassificationResult(
         profile=best_profile,
         is_hybrid=True,
+        is_low_fit=is_low_fit,
+        min_centroid_distance=round(best_dist, 2),
         is_high_dividend=is_high_div,
-        display_label=f"{best_profile}（混合特徵）",
+        display_label=disp_label,
         reason=(
             f"未完全命中純「{best_profile}」門檻（未符合：{missed_text}）；"
-            f"改採 6 維標準化歐氏距離，最接近「{best_profile}」（D={best_dist:.2f}，次近為「{second_profile}」D={second_dist:.2f}）"
+            f"改採 6 維標準化歐氏距離，最接近「{best_profile}」（D={best_dist:.2f}，次近為「{second_profile}」D={second_dist:.2f}）{low_fit_suffix}"
         ),
     )
 
@@ -1159,6 +1256,51 @@ def compute_dynamic_fair_value(
             multiple_used=round(multiple_used, 2) if multiple_used is not None else None,
             metric_used=round(metric_used, 2) if metric_used is not None else None,
             is_fallback=is_fallback,
+        )
+
+    # 0A-0. 槓桿／衍生性商品型 (Do NOT fabricate a fundamental fair value)
+    if profile == "槓桿／衍生性商品型" or asset_type == "LEVERAGED_ETF":
+        return ValuationResult(
+            fair_value=None,
+            undervalued_price=None,
+            overvalued_price=None,
+            current_price=round(current_price, 2),
+            premium_discount_pct=None,
+            model_name="不適用基本面合理價（槓桿／衍生性商品）",
+            basis_note="槓桿／反向／選擇權策略型 ETF 受每日波動耗損或賣出買權上限影響，不適用基本面合理價公式",
+            is_fallback=False,
+        )
+
+    # 0A-1. 區間盤整／無趨勢型 (Conservative box mean-reversion: 50% 5Y PBR/PE median + 50% 3Y SMA)
+    if profile == "區間盤整／無趨勢型":
+        sma_3y = float(np.mean(closes_3y)) if len(closes_3y) >= 30 else current_price
+        if snap["bvps"] is not None and snap["bvps"] > 0 and len(multiples["pbr"]) >= 4:
+            med_pbr = min(10.0, float(np.median(multiples["pbr"])))
+            pbr_fv = snap["bvps"] * med_pbr
+            fv = 0.5 * pbr_fv + 0.5 * sma_3y
+            return _finalize(
+                fv,
+                model_name="區間盤整保守雙錨（50% 5 年 PBR ＋ 50% 3 年均線中軸）",
+                basis_note=f"50% 淨值錨 [BVPS ({snap['bvps']:.2f}) × 5 年 PBR ({med_pbr:.2f}x) = {pbr_fv:.2f}] ＋ 50% 3 年均線中軸 ({sma_3y:.2f})",
+                multiple_used=med_pbr,
+                metric_used=snap["bvps"],
+            )
+        if eps_usable and multiples["pe"]:
+            med_pe = min(20.0, float(np.median(multiples["pe"])))
+            pe_fv = snap["ttm_eps"] * med_pe
+            fv = 0.5 * pe_fv + 0.5 * sma_3y
+            return _finalize(
+                fv,
+                model_name="區間盤整保守雙錨（50% 5 年 PE ＋ 50% 3 年均線中軸）",
+                basis_note=f"50% 盈餘錨 [TTM EPS ({snap['ttm_eps']:.2f}) × 5 年 PE ({med_pe:.1f}x) = {pe_fv:.2f}] ＋ 50% 3 年均線中軸 ({sma_3y:.2f})",
+                multiple_used=med_pe,
+                metric_used=snap["ttm_eps"],
+            )
+        return _finalize(
+            sma_3y,
+            model_name="3 年箱型均線中軸（區間盤整降級）",
+            basis_note=f"長期橫盤無趨勢且缺少完整財報倍數，採過去 3 年移動平均中軸 ({sma_3y:.2f})",
+            is_fallback=True,
         )
 
     # 0A. 債券／固定收益型 (Rate-regime-adaptive 50% 1Y SMA + 50% 2Y Log-Trendline)
@@ -1827,13 +1969,25 @@ def _ranking_cache_path(symbol: str, market: MarketType, cache_dir: Optional[Pat
     return base / f"{market}_{safe}.json"
 
 
-def _detect_asset_type(symbol: str, quote_type: str, sector: str, trailing_dy: Optional[float]) -> Literal["EQUITY", "ETF", "BOND_ETF", "HIGH_DIV_ETF"]:
+def _detect_asset_type(
+    symbol: str,
+    quote_type: str,
+    sector: str,
+    trailing_dy: Optional[float],
+    name: str = "",
+) -> Literal["EQUITY", "ETF", "BOND_ETF", "HIGH_DIV_ETF", "LEVERAGED_ETF"]:
     sym_u = symbol.strip().upper()
+    name_l = (name or "").lower()
+    is_etf_like = quote_type.upper() == "ETF" or "ETF" in sector.upper()
+    if sym_u in LEVERAGED_STRATEGY_ETF_TICKERS or (
+        is_etf_like and any(kw in name_l for kw in LEVERAGED_ETF_NAME_KEYWORDS)
+    ):
+        return "LEVERAGED_ETF"
     if sym_u in BOND_ETF_TICKERS or "債" in sector:
         return "BOND_ETF"
     if sym_u in HIGH_DIV_ETF_TICKERS or "高息" in sector or "高股息" in sector:
         return "HIGH_DIV_ETF"
-    if quote_type.upper() == "ETF" or "ETF" in sector.upper():
+    if is_etf_like:
         if trailing_dy is not None and trailing_dy >= 0.045:
             return "HIGH_DIV_ETF"
         return "ETF"
@@ -1963,7 +2117,7 @@ def fetch_ticker_fundamentals_bundle(
     # Trailing 12M dividend yield from actual bars
     ttm_div = sum(b.dividend for b in bars[-min(len(bars), TRADING_DAYS_PER_YEAR) :])
     trailing_dy = (ttm_div / bars[-1].close) if (ttm_div > 0 and bars[-1].close > 0) else None
-    asset_type = _detect_asset_type(std_sym, quote_type, sector, trailing_dy)
+    asset_type = _detect_asset_type(std_sym, quote_type, sector, trailing_dy, name=name)
 
     # Fetch PIT quarterly financials (only for equities; ETFs don't have corporate statements)
     quarterly_records: List[QuarterlyFinancialRecord] = []
@@ -2137,6 +2291,8 @@ def evaluate_ticker_ranking_row(bundle: TickerFundamentalsBundle) -> StockRankin
         growth_profile=cls_res.profile,
         growth_profile_display=cls_res.display_label,
         is_hybrid=cls_res.is_hybrid,
+        is_low_fit=cls_res.is_low_fit,
+        min_centroid_distance=cls_res.min_centroid_distance,
         is_high_dividend=cls_res.is_high_dividend,
         profile_reason=cls_res.reason,
         current_price=val_res.current_price,

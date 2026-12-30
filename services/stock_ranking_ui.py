@@ -87,9 +87,11 @@ PROFILE_BADGE_COLORS: Dict[str, str] = {
     "成熟價值／現金牛型": "#b45309",
     "題材脈衝型": "#d97706",
     "防禦牛皮型": "#0284c7",
+    "區間盤整／無趨勢型": "#64748b",
     "景氣循環型": "#ea580c",
     "金融／利率敏感型": "#1d4ed8",
     "債券／固定收益型": "#475569",
+    "槓桿／衍生性商品型": "#9333ea",
     "高股息型": "#0d9488",
     "價值陷阱／結構性衰退型": "#dc2626",
 }
@@ -441,6 +443,11 @@ def _render_ticker_deep_dive(market: MarketType, symbol: str, enable_zh_summary:
             unsafe_allow_html=True,
         )
         st.markdown(f"**📋 成長定位判定依據**：{row.profile_reason}")
+        if row.is_low_fit:
+            dist_txt = f"（D = {row.min_centroid_distance:.2f} > 2.5）" if row.min_centroid_distance is not None else ""
+            st.warning(
+                f"⚠️ **非典型混合特徵（低擬合度{dist_txt}）**：該標的近期走勢結構特殊，與所有核心類型質心皆有顯著距離；下方動態合理估值僅供參考，請務必搭配基本面謹慎判讀。"
+            )
         with st.expander("📖 業務簡介與追蹤說明 (Business Summary)", expanded=True):
             st.write(row.business_summary)
             if not _is_mostly_chinese(row.business_summary):
@@ -462,6 +469,26 @@ def _render_ticker_deep_dive(market: MarketType, symbol: str, enable_zh_summary:
 
     # --- 3.3 動態合理股價與區間 ---
     st.markdown("### 💎 動態合理估值區間")
+    if row.growth_profile == "槓桿／衍生性商品型" or row.asset_type == "LEVERAGED_ETF":
+        st.warning(
+            f"⚠️ **{row.valuation_model_name}**：{row.valuation_basis_note}  \n"
+            "為避免誤導，系統已隱藏此類商品之基本面合理價與 5 年合理價回測曲線。"
+        )
+        render_stock_ranking_guide(key_prefix=f"tab6_deepdive_guide_{row.symbol}")
+        with st.expander("📊 完整 15 項風險與趨勢指標體檢", expanded=True):
+            m1, m2, m3, m4, m5 = st.columns(5)
+            m1.metric("成立時間", row.inception_date or "—", delta=f"已成立 {row.inception_years:.1f} 年" if row.inception_years is not None else None, delta_color="off")
+            m2.metric("歷年 CAGR", _fmt_pct(row.cagr_all))
+            m3.metric("近一年報酬", _fmt_pct(row.return_1y))
+            m4.metric("歷年 MDD", _fmt_pct(row.mdd_all))
+            m5.metric("近一年 MDD", _fmt_pct(row.mdd_1y))
+            m6, m7, m8, m9, m10 = st.columns(5)
+            m6.metric("近一年波動率", _fmt_pct(row.volatility_1y, signed=False))
+            m7.metric("近一年夏普值", _fmt_num(row.sharpe_1y))
+            m8.metric("近一年索提諾", _fmt_num(row.sortino_1y))
+            m9.metric("歷年 t_obs / R²", f"{_fmt_num(row.t_obs_all)} / {_fmt_num(row.trend_r2_all)}")
+            m10.metric("近一年 t_obs / R²", f"{_fmt_num(row.t_obs_1y)} / {_fmt_num(row.trend_r2_1y)}")
+        return
     prem_disc = row.premium_discount_pct
     if prem_disc is not None:
         prem_val_str = f"{prem_disc * 100:+.1f}%"
