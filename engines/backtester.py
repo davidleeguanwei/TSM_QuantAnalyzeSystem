@@ -1407,6 +1407,7 @@ def compute_checkpoint_portfolio_analytics(
     target_annual_vol: float = 0.13,
     composite_score_threshold: float = 65.0,
     idle_cash_sweep: bool = True,
+    use_composite_gate: bool = False,
 ) -> Dict[str, Any]:
     """Compute multi-checkpoint cumulative equity curves, dynamic exposures, Sharpe, MDD, Payoff, PF & IR.
 
@@ -1433,7 +1434,9 @@ def compute_checkpoint_portfolio_analytics(
     rf_annual = 0.015 if market == "TW" else 0.040
     rf_per_period = rf_annual / periods_per_year
 
-    has_zero_quota_composite = any(r.ai_reasoning.startswith("0 額度綜合分數") for r in record_list)
+    has_zero_quota_composite = bool(use_composite_gate) or any(
+        r.ai_reasoning.startswith("0 額度綜合分數") for r in record_list
+    )
     has_ai_eval = (not has_zero_quota_composite) and any(
         r.ai_verdict is not None or bool(r.ai_reasoning) for r in record_list
     )
@@ -1570,7 +1573,7 @@ def compute_checkpoint_portfolio_analytics(
                 is_bear_cp = bool(regime_multipliers_by_date is not None and regime_multipliers_by_date.get(d, 1.0) <= 1e-6)
                 if idle_w_cp > 1e-6 and (len(day_sel) >= 2 or is_bear_cp):
                     # Park idle cash in short-term T-bill ETF using Point-in-Time historical Rf minus 0.10% spread
-                    pit_rf_ann = get_pit_risk_free_rate(d, market, allow_network=False)
+                    pit_rf_ann = get_pit_risk_free_rate(d, market, allow_network=True)
                     sweep_net_period = max(0.0, (pit_rf_ann / periods_per_year) - 0.001)
                     p_ret += idle_w_cp * sweep_net_period
                     day_exit = day_all[0].exit_date if day_all else d
@@ -2138,7 +2141,7 @@ def simulate_intra_period_daily_entries(
                     # Park remaining period cash in short-term T-bill ETF using Point-in-Time Rf (net of 0.10% spread)
                     from services.rf_rate_provider import get_pit_risk_free_rate
 
-                    pit_rf_ann_d = get_pit_risk_free_rate(win_days[0][1], market, allow_network=False)
+                    pit_rf_ann_d = get_pit_risk_free_rate(win_days[0][1], market, allow_network=True)
                     sweep_net_r = max(0.0, (pit_rf_ann_d / periods_per_year) - 0.001)
                     p_ret += idle_w_d * sweep_net_r
                     sweep_exit_idx = min(len(cal_dates) - 1, win_days[0][0] + holding_days)

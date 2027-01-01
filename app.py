@@ -1481,6 +1481,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
             max_single_weight=float(bt_max_single_pct) / 100.0,
             composite_score_threshold=float(meta.get("composite_threshold", 65.0)),
             idle_cash_sweep=bool(bt_use_cash_sweep),
+            use_composite_gate=bool(meta.get("use_composite_gate", False)),
         )
         if analytics.get("strategies"):
             if bt_sizing_mode == "vol_regime":
@@ -1758,14 +1759,17 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                             f"展開檢視「期內每日分批」逐筆進場明細對照（純 7 大關 {len(e_7g)} 筆 / 過 7 大關且 >= 60 {len(e_q)} 筆{comp_hdr}）",
                             expanded=False,
                         ):
+                            def _fmt_dt(fmt_str: str):
+                                return lambda v: "—" if (v is None or (isinstance(v, float) and np.isnan(v))) else fmt_str.format(v)
+
                             dt_fmt: Dict[Any, Any] = {
-                                "量化分": "{:.1f}",
-                                "綜合分數": "{:.1f}",
-                                "配置權重": "{:.1%}",
-                                "進場價": "{:.2f}",
-                                "出場結算價": "{:.2f}",
-                                "扣摩擦淨報酬": "{:+.2%}",
-                                "樣本外對數報酬": "{:+.2%}",
+                                "量化分": _fmt_dt("{:.1f}"),
+                                "綜合分數": _fmt_dt("{:.1f}"),
+                                "配置權重": _fmt_dt("{:.1%}"),
+                                "進場價": _fmt_dt("{:.2f}"),
+                                "出場結算價": _fmt_dt("{:.2f}"),
+                                "扣摩擦淨報酬": _fmt_dt("{:+.2%}"),
+                                "樣本外對數報酬": _fmt_dt("{:+.2%}"),
                             }
                             tab_labels = [
                                 f"純 7 大關明細 ({len(e_7g)} 筆)",
@@ -1943,13 +1947,16 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                     target_rows.append(_sweep_to_row(sw))
             target_rows.sort(key=lambda r: (str(r.get("切點 T0", "")), str(r.get("代號", ""))))
 
+        def _fmt_opt(fmt_str: str):
+            return lambda v: "—" if (v is None or (isinstance(v, float) and np.isnan(v))) else fmt_str.format(v)
+
         bt_df_fmt: Dict[Any, Any] = {
-            "T0 還原價": "{:.2f}",
-            "T1 還原價": "{:.2f}",
-            "扣摩擦淨報酬": "{:+.2%}",
-            "樣本外對數報酬": "{:+.2%}",
-            "量化分數": "{:.2f}",
-            "綜合分數": "{:.2f}",
+            "T0 還原價": _fmt_opt("{:.2f}"),
+            "T1 還原價": _fmt_opt("{:.2f}"),
+            "扣摩擦淨報酬": _fmt_opt("{:+.2%}"),
+            "樣本外對數報酬": _fmt_opt("{:+.2%}"),
+            "量化分數": _fmt_opt("{:.2f}"),
+            "綜合分數": _fmt_opt("{:.2f}"),
         }
         sd_tabs = st.tabs(
             [
