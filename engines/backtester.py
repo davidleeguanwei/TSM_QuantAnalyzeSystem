@@ -2058,6 +2058,7 @@ def simulate_intra_period_daily_entries(
             invested: set[str] = set()
             p_ret = 0.0
             p_entries = 0
+            last_entry_info: Optional[tuple[int, int, str, str]] = None
 
             for day_offset, (entry_cal_idx, t_day) in enumerate(win_days):
                 global_day_idx = s_idx * total_period_days + cum_days_before_period + day_offset + 1
@@ -2101,7 +2102,7 @@ def simulate_intra_period_daily_entries(
                         if q_res.ewma_volatility is not None
                         else q_res.annualized_volatility
                     )
-                    desired_w = min(cap_single, 0.15 / ewma_v) if ewma_v > 1e-6 else cap_single
+                    desired_w = min(cap_single, 0.13 / ewma_v) if ewma_v > 1e-6 else cap_single
                     alloc_w = min(avail, desired_w)
                     if alloc_w <= 1e-6:
                         skipped_budget_count += 1
@@ -2119,6 +2120,7 @@ def simulate_intra_period_daily_entries(
                     avail = max(0.0, avail - alloc_w)
                     invested.add(t_sym)
                     p_entries += 1
+                    last_entry_info = (day_offset + 1, entry_cal_idx, t_day, reg_lbl)
                     trade_simple_rets.append(float(net_r))
 
                     entry_row: Dict[str, Any] = {
@@ -2143,21 +2145,31 @@ def simulate_intra_period_daily_entries(
                 idle_w_d = max(0.0, 1.0 - min(1.0, float(allocated)))
                 t0_cap, t0_reg_lbl = _get_regime_at(win_days[0][1])
                 if idle_w_d > 1e-6 and (p_entries >= 2 or t0_cap <= 1e-6):
-                    # Park remaining period cash in short-term T-bill ETF using Point-in-Time Rf (net of 0.10% spread)
+                    # Park remaining cash for a FULL holding_days (H) starting from the trigger day:
+                    # - BEAR: starts at Day 1 (T0); BULL/SIDEWAYS (>=2 entries): starts at the day the 2nd+ entry settled.
                     from services.rf_rate_provider import get_pit_risk_free_rate
 
-                    pit_rf_ann_d = get_pit_risk_free_rate(win_days[0][1], market, allow_network=True)
+                    if p_entries >= 2 and last_entry_info is not None:
+                        sw_day_num, sw_cal_idx, sw_entry_date, sw_reg_lbl = last_entry_info
+                    else:
+                        sw_day_num, sw_cal_idx, sw_entry_date, sw_reg_lbl = (
+                            1,
+                            win_days[0][0],
+                            win_days[0][1],
+                            t0_reg_lbl,
+                        )
+                    pit_rf_ann_d = get_pit_risk_free_rate(sw_entry_date, market, allow_network=True)
                     sweep_net_r = max(0.0, (pit_rf_ann_d / periods_per_year) - 0.001)
                     p_ret += idle_w_d * sweep_net_r
-                    sweep_exit_idx = min(len(cal_dates) - 1, win_days[0][0] + holding_days)
+                    sweep_exit_idx = min(len(cal_dates) - 1, sw_cal_idx + holding_days)
                     sweep_ticker_lbl = "💵 00864B (短債停泊)" if market == "TW" else "💵 SGOV (短債停泊)"
                     sweep_row: Dict[str, Any] = {
                         "切點期別": d0,
-                        "實際進場日": win_days[0][1],
-                        "期內第幾天": 1,
+                        "實際進場日": sw_entry_date,
+                        "期內第幾天": sw_day_num,
                         "實抱滿H日出場": cal_dates[sweep_exit_idx],
                         "代號": sweep_ticker_lbl,
-                        "當日大盤體制": f"{t0_reg_lbl} (年率{pit_rf_ann_d:.2%})",
+                        "當日大盤體制": f"{sw_reg_lbl} (年率{pit_rf_ann_d:.2%})",
                         "量化分": float("nan"),
                     }
                     if use_composite_gate:

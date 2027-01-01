@@ -1759,18 +1759,23 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                             f"展開檢視「期內每日分批」逐筆進場明細對照（純 7 大關 {len(e_7g)} 筆 / 過 7 大關且 >= 60 {len(e_q)} 筆{comp_hdr}）",
                             expanded=False,
                         ):
-                            def _fmt_dt(fmt_str: str):
-                                return lambda v: "—" if (v is None or (isinstance(v, float) and np.isnan(v))) else fmt_str.format(v)
+                            def _render_dt_df(rows_list: List[Dict[str, Any]], alt_label: str) -> None:
+                                df_tmp = pd.DataFrame(rows_list)
+                                for col_name, fmt_s in [
+                                    ("量化分", "{:.1f}"),
+                                    ("綜合分數", "{:.1f}"),
+                                    ("配置權重", "{:.1%}"),
+                                    ("進場價", "{:.2f}"),
+                                    ("出場結算價", "{:.2f}"),
+                                    ("扣摩擦淨報酬", "{:+.2%}"),
+                                    ("樣本外對數報酬", "{:+.2%}"),
+                                ]:
+                                    if col_name in df_tmp.columns:
+                                        df_tmp[col_name] = df_tmp[col_name].map(
+                                            lambda v, f=fmt_s: "—" if (v is None or (isinstance(v, float) and np.isnan(v))) else f.format(v)
+                                        )
+                                st.dataframe(df_tmp, width="stretch", hide_index=True, alt=alt_label)
 
-                            dt_fmt: Dict[Any, Any] = {
-                                "量化分": _fmt_dt("{:.1f}"),
-                                "綜合分數": _fmt_dt("{:.1f}"),
-                                "配置權重": _fmt_dt("{:.1%}"),
-                                "進場價": _fmt_dt("{:.2f}"),
-                                "出場結算價": _fmt_dt("{:.2f}"),
-                                "扣摩擦淨報酬": _fmt_dt("{:+.2%}"),
-                                "樣本外對數報酬": _fmt_dt("{:+.2%}"),
-                            }
                             tab_labels = [
                                 f"純 7 大關明細 ({len(e_7g)} 筆)",
                                 f"過 7 大關且 >= 60 明細 ({len(e_q)} 筆)",
@@ -1782,28 +1787,13 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                             entry_tabs = st.tabs(tab_labels)
                             with entry_tabs[0]:
                                 if e_7g:
-                                    st.dataframe(
-                                        pd.DataFrame(e_7g).style.format(dt_fmt, na_rep="—"),
-                                        width="stretch",
-                                        hide_index=True,
-                                        alt="期內每日分批純7大關逐筆進場明細",
-                                    )
+                                    _render_dt_df(e_7g, "期內每日分批純7大關逐筆進場明細")
                             with entry_tabs[1]:
                                 if e_q:
-                                    st.dataframe(
-                                        pd.DataFrame(e_q).style.format(dt_fmt, na_rep="—"),
-                                        width="stretch",
-                                        hide_index=True,
-                                        alt="期內每日分批過7大關且達量化門檻逐筆進場明細",
-                                    )
+                                    _render_dt_df(e_q, "期內每日分批過7大關且達量化門檻逐筆進場明細")
                             if e_c and len(entry_tabs) >= 3:
                                 with entry_tabs[2]:
-                                    st.dataframe(
-                                        pd.DataFrame(e_c).style.format(dt_fmt, na_rep="—"),
-                                        width="stretch",
-                                        hide_index=True,
-                                        alt="期內每日分批0額度綜合分數逐筆進場明細",
-                                    )
+                                    _render_dt_df(e_c, "期內每日分批0額度綜合分數逐筆進場明細")
 
     # 4. Individual Trade Records Table (Collapsible + Scrollable + 4 Strategy Sub-Tabs)
     st.subheader("📋 歷史切點樣本外驗證明細（單日切點進場）")
@@ -1974,8 +1964,21 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
         ]:
             with tab_obj:
                 if sub_rows:
+                    df_sd = pd.DataFrame(sub_rows)
+                    for col_name, fmt_s in [
+                        ("T0 還原價", "{:.2f}"),
+                        ("T1 還原價", "{:.2f}"),
+                        ("扣摩擦淨報酬", "{:+.2%}"),
+                        ("樣本外對數報酬", "{:+.2%}"),
+                        ("量化分數", "{:.2f}"),
+                        ("綜合分數", "{:.2f}"),
+                    ]:
+                        if col_name in df_sd.columns:
+                            df_sd[col_name] = df_sd[col_name].map(
+                                lambda v, f=fmt_s: "—" if (v is None or (isinstance(v, float) and np.isnan(v))) else f.format(v)
+                            )
                     st.dataframe(
-                        pd.DataFrame(sub_rows).style.format(bt_df_fmt, na_rep="—"),
+                        df_sd,
                         width="stretch",
                         hide_index=True,
                         height=420,
