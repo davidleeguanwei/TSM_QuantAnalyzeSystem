@@ -675,6 +675,7 @@ def _build_backtest_return_chart(report: BacktestSummaryReport) -> go.Figure:
             y=[item.mean_realized_log_return * 100.0 for item in report.per_date_summary],
             mode="lines+markers",
             line=dict(color="#95a5a6", dash="dash", width=2),
+            hovertemplate="%{y:+.2f}%",
         )
     )
     fig.add_trace(
@@ -684,6 +685,7 @@ def _build_backtest_return_chart(report: BacktestSummaryReport) -> go.Figure:
             y=sg_mean_rets,
             mode="lines+markers",
             line=dict(color="#f39c12", width=2.5),
+            hovertemplate="%{y:+.2f}%",
         )
     )
     fig.add_trace(
@@ -693,6 +695,7 @@ def _build_backtest_return_chart(report: BacktestSummaryReport) -> go.Figure:
             y=[item.quant_only_mean_log_return * 100.0 for item in report.per_date_summary],
             mode="lines+markers",
             line=dict(color="#2e86de", width=2.5),
+            hovertemplate="%{y:+.2f}%",
         )
     )
     if report.hybrid_signals > 0:
@@ -703,6 +706,7 @@ def _build_backtest_return_chart(report: BacktestSummaryReport) -> go.Figure:
                 y=[item.hybrid_mean_log_return * 100.0 for item in report.per_date_summary],
                 mode="lines+markers",
                 line=dict(color="#10ac84", width=3),
+                hovertemplate="%{y:+.2f}%",
             )
         )
     if report.broken_verdict_signals > 0:
@@ -713,6 +717,7 @@ def _build_backtest_return_chart(report: BacktestSummaryReport) -> go.Figure:
                 y=[item.broken_verdict_mean_log_return * 100.0 for item in report.per_date_summary],
                 mode="lines+markers",
                 line=dict(color="#ee5253", dash="dot", width=2.2),
+                hovertemplate="%{y:+.2f}%",
             )
         )
 
@@ -722,6 +727,8 @@ def _build_backtest_return_chart(report: BacktestSummaryReport) -> go.Figure:
         xaxis_title="歷史評估切點 T0",
         xaxis_type="category",
         yaxis_title="平均對數報酬率 (%)",
+        hovermode="x unified",
+        hoverlabel=dict(namelength=-1),
         template="plotly_white",
         height=490,
         margin=dict(t=72, b=175, l=48, r=16),
@@ -760,7 +767,7 @@ def _build_backtest_cumulative_equity_chart(analytics: dict) -> go.Figure:
                     width=2.2 if strat["key"] == "all" else 2.8,
                 ),
                 marker=dict(size=6),
-                hovertemplate="%{x}<br>累積淨值: %{y:.3f}x<extra>" + strat["label"] + "</extra>",
+                hovertemplate="累積淨值: %{y:.3f}x",
             )
         )
     fig.add_hline(y=1.0, line_dash="dot", line_color="#94a3b8", line_width=1)
@@ -769,6 +776,8 @@ def _build_backtest_cumulative_equity_chart(analytics: dict) -> go.Figure:
         xaxis_title="歷史評估切點 T0（按時間順序連乘）",
         yaxis_title="累積淨值倍數 (x)",
         xaxis_type="category",
+        hovermode="x unified",
+        hoverlabel=dict(namelength=-1),
         template="plotly_white",
         height=490,
         margin=dict(t=72, b=175, l=48, r=16),
@@ -1482,7 +1491,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                     else "未投入資金保留為現金（保守計息 `0%`）；"
                 )
                 st.caption(
-                    f"🛡️ **實戰風控加權口徑（單檔上限 `{bt_max_single_pct}%`）**：各切點依過關股之 `min({bt_max_single_pct}%, 15% / EWMA波動)` 配置倉位，"
+                    f"🛡️ **實戰風控加權口徑（單檔上限 `{bt_max_single_pct}%`）**：各切點依過關股之 `min({bt_max_single_pct}%, 13% / EWMA波動)` 配置倉位，"
                     f"並嚴格套用當下大盤體制總預算上限（本期共 `BULL 100%` **{bull_n}** 期 / `SIDEWAYS 50%` **{side_n}** 期 / `BEAR 0%` **{bear_n}** 期），"
                     f"{cash_desc}全市場基準維持 `100%` 等權對照。"
                 )
