@@ -1779,7 +1779,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                             with entry_tabs[0]:
                                 if e_7g:
                                     st.dataframe(
-                                        pd.DataFrame(e_7g).style.format(dt_fmt),
+                                        pd.DataFrame(e_7g).style.format(dt_fmt, na_rep="—"),
                                         width="stretch",
                                         hide_index=True,
                                         alt="期內每日分批純7大關逐筆進場明細",
@@ -1787,7 +1787,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                             with entry_tabs[1]:
                                 if e_q:
                                     st.dataframe(
-                                        pd.DataFrame(e_q).style.format(dt_fmt),
+                                        pd.DataFrame(e_q).style.format(dt_fmt, na_rep="—"),
                                         width="stretch",
                                         hide_index=True,
                                         alt="期內每日分批過7大關且達量化門檻逐筆進場明細",
@@ -1795,7 +1795,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                             if e_c and len(entry_tabs) >= 3:
                                 with entry_tabs[2]:
                                     st.dataframe(
-                                        pd.DataFrame(e_c).style.format(dt_fmt),
+                                        pd.DataFrame(e_c).style.format(dt_fmt, na_rep="—"),
                                         width="stretch",
                                         hide_index=True,
                                         alt="期內每日分批0額度綜合分數逐筆進場明細",
@@ -1911,6 +1911,38 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
                         ):
                             rows_c.append(row)
 
+        sweep_map = analytics.get("sweep_entries_by_key", {}) if isinstance(analytics, dict) else {}
+
+        def _sweep_to_row(sw: Dict[str, Any]) -> Dict[str, Any]:
+            return {
+                "切點 T0": sw["eval_date"],
+                "結算日 T1": sw["exit_date"],
+                "代號": sw["ticker"],
+                "名稱": sw["name"],
+                "T0 還原價": float("nan"),
+                "T1 還原價": float("nan"),
+                "扣摩擦淨報酬": sw["net_return"],
+                "樣本外對數報酬": sw["log_return"],
+                "是否正報酬": "✅ 領息" if sw["net_return"] > 0.0 else "—",
+                "通過 7 大關": "💵 短債停泊",
+                "量化分數": float("nan"),
+                "綜合分數": float("nan"),
+                "評估狀態": f"💵 短債停泊 ({sw['idle_weight']:.0%})",
+                "AI 讀到的新聞篇數": 0,
+                "判斷理由": sw["reason"],
+            }
+
+        c_sweep_key = "composite_no_ai" if use_comp_only else "hybrid"
+        for target_rows, sw_key in [
+            (rows_sg, "seven_gate"),
+            (rows_q, "quant_only"),
+            (rows_c, c_sweep_key),
+        ]:
+            for sw in sweep_map.get(sw_key, []):
+                if sw["eval_date"] in date_filter:
+                    target_rows.append(_sweep_to_row(sw))
+            target_rows.sort(key=lambda r: (str(r.get("切點 T0", "")), str(r.get("代號", ""))))
+
         bt_df_fmt: Dict[Any, Any] = {
             "T0 還原價": "{:.2f}",
             "T1 還原價": "{:.2f}",
@@ -1936,7 +1968,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
             with tab_obj:
                 if sub_rows:
                     st.dataframe(
-                        pd.DataFrame(sub_rows).style.format(bt_df_fmt),
+                        pd.DataFrame(sub_rows).style.format(bt_df_fmt, na_rep="—"),
                         width="stretch",
                         hide_index=True,
                         height=420,

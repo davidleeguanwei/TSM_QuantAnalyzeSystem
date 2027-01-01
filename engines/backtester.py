@@ -1496,6 +1496,10 @@ def compute_checkpoint_portfolio_analytics(
         return float(np.min(drawdowns))
 
     computed: List[Dict[str, Any]] = []
+    sweep_entries_by_key: Dict[str, List[Dict[str, Any]]] = {}
+    sweep_sym_lbl = "💵 00864B (短債停泊)" if market == "TW" else "💵 SGOV (短債停泊)"
+    sweep_name_lbl = "中信美國公債0-1年 (閒置資金停泊)" if market == "TW" else "iShares 0-3M 美國國庫券 (閒置資金停泊)"
+    from services.rf_rate_provider import get_pit_risk_free_rate
     bm_period_returns: Optional[np.ndarray] = None
     bm_cum_return: float = 0.0
     bm_cagr: float = 0.0
@@ -1565,9 +1569,28 @@ def compute_checkpoint_portfolio_analytics(
                 idle_w_cp = max(0.0, 1.0 - cap_exp)
                 is_bear_cp = bool(regime_multipliers_by_date is not None and regime_multipliers_by_date.get(d, 1.0) <= 1e-6)
                 if idle_w_cp > 1e-6 and (len(day_sel) >= 2 or is_bear_cp):
-                    # Park idle cash in SGOV short-term T-bill ETF (~rf minus 0.10% round-trip spread)
-                    sweep_net_period = max(0.0, rf_per_period - 0.001)
+                    # Park idle cash in short-term T-bill ETF using Point-in-Time historical Rf minus 0.10% spread
+                    pit_rf_ann = get_pit_risk_free_rate(d, market, allow_network=False)
+                    sweep_net_period = max(0.0, (pit_rf_ann / periods_per_year) - 0.001)
                     p_ret += idle_w_cp * sweep_net_period
+                    day_exit = day_all[0].exit_date if day_all else d
+                    trigger_lbl = "BEAR 空頭避險" if is_bear_cp else f"持股 {len(day_sel)} 檔餘額停泊"
+                    sweep_entries_by_key.setdefault(key, []).append(
+                        {
+                            "eval_date": d,
+                            "exit_date": day_exit,
+                            "ticker": sweep_sym_lbl,
+                            "name": sweep_name_lbl,
+                            "idle_weight": round(float(idle_w_cp), 4),
+                            "rf_annual": round(float(pit_rf_ann), 5),
+                            "net_return": round(float(sweep_net_period), 5),
+                            "log_return": round(float(np.log(max(1e-9, 1.0 + sweep_net_period))), 5),
+                            "reason": (
+                                f"{trigger_lbl}｜停泊比例 {idle_w_cp:.1%}｜"
+                                f"當時動態年率 {pit_rf_ann:.2%}（扣 0.10% 調度價差，單期淨息 {sweep_net_period:+.2%}）"
+                            ),
+                        }
+                    )
             capital_exposures.append(cap_exp)
             period_returns.append(p_ret)
             eq *= max(1e-6, 1.0 + p_ret)
@@ -1702,6 +1725,7 @@ def compute_checkpoint_portfolio_analytics(
         "dates": dates_with_start,
         "raw_dates": raw_dates,
         "strategies": computed,
+        "sweep_entries_by_key": sweep_entries_by_key,
     }
 
 
@@ -2109,10 +2133,33 @@ def simulate_intra_period_daily_entries(
 
             if idle_cash_sweep:
                 idle_w_d = max(0.0, 1.0 - min(1.0, float(allocated)))
-                t0_cap, _ = _get_regime_at(win_days[0][1])
+                t0_cap, t0_reg_lbl = _get_regime_at(win_days[0][1])
                 if idle_w_d > 1e-6 and (p_entries >= 2 or t0_cap <= 1e-6):
-                    # Park remaining period cash in SGOV short-term T-bill ETF (net of 0.10% round-trip spread)
-                    p_ret += idle_w_d * max(0.0, rf_per_period - 0.001)
+                    # Park remaining period cash in short-term T-bill ETF using Point-in-Time Rf (net of 0.10% spread)
+                    from services.rf_rate_provider import get_pit_risk_free_rate
+
+                    pit_rf_ann_d = get_pit_risk_free_rate(win_days[0][1], market, allow_network=False)
+                    sweep_net_r = max(0.0, (pit_rf_ann_d / periods_per_year) - 0.001)
+                    p_ret += idle_w_d * sweep_net_r
+                    sweep_exit_idx = min(len(cal_dates) - 1, win_days[0][0] + holding_days)
+                    sweep_ticker_lbl = "💵 00864B (短債停泊)" if market == "TW" else "💵 SGOV (短債停泊)"
+                    sweep_row: Dict[str, Any] = {
+                        "切點期別": d0,
+                        "實際進場日": win_days[0][1],
+                        "期內第幾天": 1,
+                        "實抱滿H日出場": cal_dates[sweep_exit_idx],
+                        "代號": sweep_ticker_lbl,
+                        "當日大盤體制": f"{t0_reg_lbl} (年率{pit_rf_ann_d:.2%})",
+                        "量化分": float("nan"),
+                    }
+                    if use_composite_gate:
+                        sweep_row["綜合分數"] = float("nan")
+                    sweep_row["配置權重"] = round(float(idle_w_d), 4)
+                    sweep_row["進場價"] = float("nan")
+                    sweep_row["出場結算價"] = float("nan")
+                    sweep_row["扣摩擦淨報酬"] = round(float(sweep_net_r), 5)
+                    sweep_row["樣本外對數報酬"] = round(float(np.log(max(1e-9, 1.0 + sweep_net_r))), 5)
+                    entries_by_strategy[s_key].append(sweep_row)
             period_returns.append(float(p_ret))
             capital_exposures.append(min(1.0, float(allocated)))
             counts.append(p_entries)
