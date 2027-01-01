@@ -1768,8 +1768,10 @@ def simulate_intra_period_daily_entries(
             for cdir in (bt_cache, wf_cache, settings.CACHE_DIR):
                 b = load_cached_bundle(norm, cache_dir=cdir)
                 if b is not None and len(b.prices) >= 120:
-                    loaded = b
-                    break
+                    earliest_cached = min(p.date for p in b.prices)
+                    if earliest_cached <= earliest_needed_str:
+                        loaded = b
+                        break
             if loaded is None:
                 try:
                     loaded = _fetch_full_history_bundle(
@@ -1789,8 +1791,10 @@ def simulate_intra_period_daily_entries(
         for cdir in (wf_cache, bt_cache, settings.CACHE_DIR):
             b = load_cached_bundle(bm_ticker, cache_dir=cdir)
             if b is not None and len(b.prices) >= 200:
-                bm_bnd = b
-                break
+                earliest_bm_cached = min(p.date for p in b.prices)
+                if earliest_bm_cached <= earliest_needed_str:
+                    bm_bnd = b
+                    break
         if bm_bnd is None:
             try:
                 bm_bnd = _fetch_full_history_bundle(
@@ -1967,9 +1971,11 @@ def simulate_intra_period_daily_entries(
     valid_eval_dates: List[str] = []
     period_windows: Dict[str, List[tuple[int, str]]] = {}
     for d0 in eval_dates:
-        # Locate first trading day >= d0
+        # Locate first trading day >= d0 (guard against jumping years ahead when early history is missing)
         start_i = next((i for i, cd in enumerate(cal_dates) if cd >= d0), None)
         if start_i is None:
+            continue
+        if (date.fromisoformat(cal_dates[start_i]) - date.fromisoformat(d0)).days > 15:
             continue
         end_i = start_i + holding_days
         if end_i >= len(cal_dates):
