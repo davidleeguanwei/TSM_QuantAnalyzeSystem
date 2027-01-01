@@ -316,9 +316,9 @@ def discover_market_top_portfolios(
     friction = FrictionConfig.for_market(market, "STOCK")
     quant_cfg = QuantConfig(
         asset_mode="STOCK",
-        significance_level=0.05,
+        significance_level=0.10,
         max_single_weight=max_single_weight,
-        target_annual_vol=0.15,
+        target_annual_vol=0.13,
         enforce_liquidity_guard=True,
         enforce_fdr=False,
     )
@@ -617,7 +617,8 @@ def discover_market_top_portfolios(
             asset_mode="STOCK",
             holding_days=holding_days,
             rebalance_step_days=21,
-            significance_level=0.05,
+            significance_level=0.10,
+            target_annual_vol=0.13,
             max_single_weight=max_single_weight,
             use_regime_filter=True,
             enforce_liquidity_guard=True,
@@ -786,7 +787,10 @@ def run_full_top100_discovery(
             "composite_threshold": composite_threshold,
             "daily_staggered_entry": daily_staggered_entry,
             "idle_cash_sweep_etf": ("SGOV / 00864B.TWO" if idle_cash_sweep_etf else None),
-            "significance_level": 0.05,
+            "significance_level": 0.10,
+            "target_annual_vol": 0.13,
+            "max_vol_normalized_drawdown": 1.25,
+            "use_dynamic_rf": True,
         },
         "markets": {
             "US": us_res,

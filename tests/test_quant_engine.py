@@ -204,3 +204,59 @@ def test_ewma_vol_and_hac_ttest_math():
     t_hac, p_hac = compute_newey_west_hac_ttest(rets)
     assert t_hac > 1.5
     assert 0.0 <= p_hac < 0.10
+
+
+def test_c2_v13_defaults_consistency():
+    """10. Verify C2_v13 defaults and 21-day holding period are synchronized across engines."""
+    from engines.backtester import BacktestConfig
+    from engines.strict_walk_forward_backtest import WalkForwardConfig
+
+    q_cfg = QuantConfig()
+    assert q_cfg.use_dynamic_rf is True
+    assert q_cfg.significance_level == pytest.approx(0.10)
+    assert q_cfg.max_vol_normalized_drawdown == pytest.approx(1.25)
+    assert q_cfg.target_annual_vol == pytest.approx(0.13)
+    assert q_cfg.max_single_weight == pytest.approx(0.25)
+
+    wf_cfg = WalkForwardConfig(market="TW")
+    assert wf_cfg.holding_days == 21
+    assert wf_cfg.rebalance_step_days == 21
+    assert wf_cfg.significance_level == pytest.approx(0.10)
+    assert wf_cfg.target_annual_vol == pytest.approx(0.13)
+    assert wf_cfg.use_dynamic_rf is True
+    assert wf_cfg.max_vol_normalized_drawdown == pytest.approx(1.25)
+
+    bt_cfg = BacktestConfig(tickers=["2330.TW"], market="TW", evaluation_dates=["2026-01-02"])
+    assert bt_cfg.holding_days == 21
+    assert bt_cfg.significance_level == pytest.approx(0.10)
+
+
+def test_pit_dynamic_rf_provider():
+    """11. Verify strictly Point-in-Time risk-free rate lookups for TW (CBC) and US (^IRX)."""
+    from services.rf_rate_provider import get_latest_rf_info, get_pit_risk_free_rate
+
+    assert get_pit_risk_free_rate("2021-06-01", "TW", allow_network=False) == pytest.approx(0.01125)
+    assert get_pit_risk_free_rate("2024-05-01", "TW", allow_network=False) == pytest.approx(0.02000)
+    assert get_pit_risk_free_rate("2026-12-31", "TW", allow_network=False) == pytest.approx(0.02125)
+
+    us_2021 = get_pit_risk_free_rate("2021-06-01", "US", allow_network=False)
+    us_2024 = get_pit_risk_free_rate("2024-06-03", "US", allow_network=False)
+    assert 0.0 <= us_2021 < 0.01  # Near-zero rate era in 2021
+    assert us_2024 > 0.04         # High-rate era in 2024
+
+    tw_rate, _, tw_dt = get_latest_rf_info("TW", allow_network=False)
+    assert tw_rate == pytest.approx(0.02125)
+    assert tw_dt == "2026-12-18"
+
+
+def test_vol_normalized_drawdown_gate():
+    """12. Verify Gate 5 uses |MDD| / eff_vol <= 1.25 instead of hardcoded -35%."""
+    # Low-vol stock with -28% drawdown (|MDD|/vol > 1.25) should be rejected by Gate 5
+    closes_low_vol = np.concatenate([
+        np.linspace(100.0, 125.0, 120),
+        np.linspace(125.0, 90.0, 20),   # -28% drawdown
+        np.linspace(90.0, 140.0, 120),
+    ])
+    res_low = evaluate_submartingale(_build_bundle_from_closes(closes_low_vol, ticker="LOWVOL"), config=QuantConfig(use_dynamic_rf=False))
+    assert any("波動度標準化回撤" in r for r in res_low.rejection_reasons)
+

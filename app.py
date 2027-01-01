@@ -1462,7 +1462,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
         analytics = compute_checkpoint_portfolio_analytics(
             records=bt_report.records,
             quant_score_threshold=float(meta.get("quant_threshold", 60.0)),
-            holding_days=int(meta.get("holding_days", 126)),
+            holding_days=int(meta.get("holding_days", 21)),
             market=bt_mkt_typed,
             sizing_mode=bt_sizing_mode,
             regime_multipliers_by_date=regime_mult_map,
@@ -2215,11 +2215,20 @@ def main() -> None:
                 p_value_limit = st.slider(
                     "單尾 HAC t 檢定 p-value 上限",
                     min_value=0.01,
-                    max_value=0.10,
-                    value=0.05,
+                    max_value=0.20,
+                    value=0.10,
                     step=0.005,
                     format="%.3f",
+                    help="C2_v13 預設 0.10（90% 信心水準），兼顧趨勢統計顯著性與降低空手率。",
                     key="live_p_value_limit",
+                )
+                from services.rf_rate_provider import get_latest_rf_info
+                _live_rf_us, _live_rf_us_src, _live_rf_us_dt = get_latest_rf_info("US", allow_network=False)
+                _live_rf_tw, _live_rf_tw_src, _live_rf_tw_dt = get_latest_rf_info("TW", allow_network=False)
+                st.caption(
+                    f"📌 動態 $R_f$：美股 **{_live_rf_us:.2%}**（{_live_rf_us_dt}）｜"
+                    f"台股 **{_live_rf_tw:.3%}**（{_live_rf_tw_dt}）｜"
+                    f"回撤標準化 `<=1.25x` ｜ 目標波動 `13%`"
                 )
             with r1_c3:
                 enforce_liq = st.toggle("啟用流動性濾網 (近20日均成交額)", value=True, key="live_enforce_liq")

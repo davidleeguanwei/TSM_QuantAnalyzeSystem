@@ -30,26 +30,40 @@ from services.data_cleaner import (
     check_liquidity_guard,
     compute_adv_20d,
 )
+from services.rf_rate_provider import (
+    DEFAULT_FALLBACK_RF_TW,
+    DEFAULT_FALLBACK_RF_US,
+    get_pit_risk_free_rate,
+)
 
 
 class QuantConfig(BaseModel):
-    """Configurable parameters for dual-track Submartingale / TSMOM screening."""
+    """Configurable parameters for dual-track Submartingale / TSMOM screening (C2_v13)."""
 
     asset_mode: AssetModeType = Field(default="STOCK", description="STOCK (12-1M/6-1M) 或 ETF (3M/6M/12M)")
     trading_days_per_year: int = Field(default=252, ge=1)
-    risk_free_rate_tw: float = Field(default=0.015)
-    risk_free_rate_us: float = Field(default=0.040)
-    significance_level: float = Field(default=0.05, gt=0.0, lt=1.0)
+    use_dynamic_rf: bool = Field(
+        default=True,
+        description="是否啟用 Point-in-Time 動態無風險利率（美股 ^IRX 13週國庫券／台股央行重貼現率）",
+    )
+    risk_free_rate_tw: float = Field(default=DEFAULT_FALLBACK_RF_TW)
+    risk_free_rate_us: float = Field(default=DEFAULT_FALLBACK_RF_US)
+    significance_level: float = Field(default=0.10, gt=0.0, lt=1.0)
     ewma_center_of_mass: float = Field(default=60.0, gt=1.0)
     min_tsm_z: float = Field(default=0.0, description="多尺度標準化動能 Z 分數最低門檻")
     min_annualized_excess_return: float = Field(default=0.02, description="最低年化超額對數報酬門檻")
+    max_vol_normalized_drawdown: Optional[float] = Field(
+        default=1.25,
+        gt=0.0,
+        description="波動度標準化最大回撤上限 (|MDD| / EWMA波動率 <= 1.25)；設為 None 時退回固定 max_allowed_drawdown",
+    )
     max_allowed_drawdown: float = Field(default=-0.35, lt=0.0, gt=-1.0)
     max_downside_vol_spike_ratio: float = Field(
         default=1.6,
         gt=0.0,
         description="近20日負報酬半標準差相對全樣本之最大容許倍數",
     )
-    target_annual_vol: float = Field(default=0.15, gt=0.0)
+    target_annual_vol: float = Field(default=0.13, gt=0.0)
     max_single_weight: float = Field(default=0.25, gt=0.0, le=1.0)
     enforce_liquidity_guard: bool = Field(default=False, description="是否啟用近20日平均成交金額流動性濾網")
     min_adv_tw: float = Field(default=DEFAULT_MIN_ADV_TW, ge=0.0)
@@ -352,7 +366,16 @@ def evaluate_submartingale(
             ),
         )
 
-    rf = cfg.risk_free_rate_tw if bundle.market == "TW" else cfg.risk_free_rate_us
+    if cfg.use_dynamic_rf:
+        as_of_date = sorted_prices[-1].date
+        rf = get_pit_risk_free_rate(
+            as_of_date=as_of_date,
+            market=bundle.market,
+            fallback_tw=cfg.risk_free_rate_tw,
+            fallback_us=cfg.risk_free_rate_us,
+        )
+    else:
+        rf = cfg.risk_free_rate_tw if bundle.market == "TW" else cfg.risk_free_rate_us
     rf_daily = rf / float(cfg.trading_days_per_year)
     excess_returns = log_returns - rf_daily
 
@@ -420,7 +443,14 @@ def evaluate_submartingale(
         mom_lbl = "6M" if cfg.asset_mode == "ETF" else "6-1M"
         rejection_reasons.append(f"中期動能背離 ({mom_lbl} 超額動能 {mom_6:+.1%} <= 0%，疑似見頂反轉)")
 
-    if max_drawdown <= cfg.max_allowed_drawdown:
+    if cfg.max_vol_normalized_drawdown is not None:
+        norm_dd = (abs(max_drawdown) / eff_vol) if eff_vol > 1e-12 else 0.0
+        if norm_dd > cfg.max_vol_normalized_drawdown:
+            rejection_reasons.append(
+                f"歷史下檔風險過高 (波動度標準化回撤 {norm_dd:.2f}x > {cfg.max_vol_normalized_drawdown:.2f}x，"
+                f"MDD={max_drawdown:.1%} / EWMA波動={eff_vol:.1%})"
+            )
+    elif max_drawdown <= cfg.max_allowed_drawdown:
         rejection_reasons.append(
             f"歷史下檔風險過高 (最大回撤 {max_drawdown:.1%} <= {cfg.max_allowed_drawdown:.0%})"
         )

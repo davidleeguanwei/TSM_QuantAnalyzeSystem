@@ -801,10 +801,10 @@ def render_strict_walk_forward_tab() -> None:
         alpha_val = n_col1.number_input(
             "統計顯著水準 α",
             min_value=0.01,
-            max_value=0.10,
-            value=0.05,
+            max_value=0.20,
+            value=0.10,
             step=0.01,
-            help="容忍『誤判純靠運氣為真趨勢』的最大誤報機率上限（預設 0.05 = 95% 信心水準）。同時控制：① 每月選股進場門檻 (hac_p < α、BH-FDR fdr_q < α)；② 回測頂部統計判決門檻 (淨報酬與超額 p-value < α)。",
+            help="容忍『誤判純靠運氣為真趨勢』的最大誤報機率上限（C2_v13 預設 0.10 = 90% 信心水準，大幅降低空手率並提升 OOS 夏普）。同時控制：① 選股進場門檻 (hac_p < α、BH-FDR fdr_q < α)；② 回測頂部統計判決門檻。",
             key="wf_alpha",
         )
         max_single_weight_pct = n_col2.number_input(
@@ -824,6 +824,15 @@ def render_strict_walk_forward_tab() -> None:
             step=5.0,
             disabled=(not use_wf_comp_gate),
             key="wf_composite_threshold",
+        )
+
+        from services.rf_rate_provider import get_latest_rf_info
+        _rf_us, _rf_us_src, _rf_us_dt = get_latest_rf_info("US", allow_network=False)
+        _rf_tw, _rf_tw_src, _rf_tw_dt = get_latest_rf_info("TW", allow_network=False)
+        st.caption(
+            f"📌 現行引擎規格（`C2_v13`）：Point-in-Time 動態無風險利率 $R_f$（美股 **{_rf_us:.2%}** [{_rf_us_src} {_rf_us_dt}] ｜ "
+            f"台股 **{_rf_tw:.3%}** [{_rf_tw_src} {_rf_tw_dt}]）｜"
+            f"第 5 關波動度標準化回撤 `|MDD| / EWMA波動 <= 1.25x` ｜ 目標年化波動 `13%` ｜ 預設持有期 `21` 交易日"
         )
 
         cur_daily = load_watchlist_file(DAILY_WATCHLIST_PATH) if DAILY_WATCHLIST_PATH.exists() else []
@@ -1491,7 +1500,7 @@ def _render_top100_discovery_section() -> None:
                 f"持有期 **{params.get('holding_days', 21)} 交易日**｜"
                 f"單檔上限 **{int(float(params.get('max_single_weight', 0.25)) * 100)}%**｜"
                 f"{comp_txt}｜**{entry_txt}**｜{sweep_txt}｜"
-                f"顯著水準 α = **{params.get('significance_level', 0.05)}**"
+                f"顯著水準 α = **{params.get('significance_level', 0.10)}**"
             )
 
             sub_us, sub_tw = st.tabs(["🇺🇸 美股前 100 大（綠燈／黃燈）", "🇹🇼 台股前 100 大（綠燈／黃燈）"])

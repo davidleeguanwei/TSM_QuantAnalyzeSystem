@@ -169,7 +169,7 @@ class BacktestConfig(BaseModel):
     lookback_days: int = Field(default=DEFAULT_LOOKBACK_DAYS, ge=MIN_TRADING_DAYS)
     history_years: int = Field(default=3, ge=1)
     quant_score_threshold: float = Field(default=DEFAULT_QUANT_THRESHOLD, ge=0.0, le=100.0)
-    significance_level: float = Field(default=0.05, gt=0.0, lt=1.0)
+    significance_level: float = Field(default=0.10, gt=0.0, lt=1.0)
     top_n_per_date: Optional[int] = Field(default=None, ge=1)
 
 
@@ -1404,7 +1404,7 @@ def compute_checkpoint_portfolio_analytics(
     sizing_mode: str = "equal_weight",
     regime_multipliers_by_date: Optional[Dict[str, float]] = None,
     max_single_weight: float = 1.0,
-    target_annual_vol: float = 0.15,
+    target_annual_vol: float = 0.13,
     composite_score_threshold: float = 65.0,
     idle_cash_sweep: bool = True,
 ) -> Dict[str, Any]:
@@ -1712,7 +1712,7 @@ def simulate_intra_period_daily_entries(
     holding_days: int = DEFAULT_HOLDING_DAYS,
     max_single_weight: float = 0.25,
     quant_score_threshold: float = DEFAULT_QUANT_THRESHOLD,
-    significance_level: float = 0.05,
+    significance_level: float = 0.10,
     use_regime_filter: bool = True,
     use_composite_gate: bool = False,
     composite_score_threshold: float = 65.0,

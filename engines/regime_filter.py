@@ -14,6 +14,11 @@ import numpy as np
 from pydantic import BaseModel, Field
 
 from models.schemas import MarketType, PricePoint, QuantCheckResult, RegimeType
+from services.rf_rate_provider import (
+    DEFAULT_FALLBACK_RF_TW,
+    DEFAULT_FALLBACK_RF_US,
+    get_pit_risk_free_rate,
+)
 
 DEFAULT_BENCHMARK_BY_MARKET: Dict[MarketType, str] = {
     "US": "SPY",
@@ -29,8 +34,9 @@ class RegimeConfig(BaseModel):
     vol_window: int = Field(default=20, ge=10)
     high_vol_threshold_us: float = Field(default=0.25, gt=0.0)
     high_vol_threshold_tw: float = Field(default=0.28, gt=0.0)
-    risk_free_rate_us: float = Field(default=0.040)
-    risk_free_rate_tw: float = Field(default=0.015)
+    use_dynamic_rf: bool = Field(default=True)
+    risk_free_rate_us: float = Field(default=DEFAULT_FALLBACK_RF_US)
+    risk_free_rate_tw: float = Field(default=DEFAULT_FALLBACK_RF_TW)
     bull_risk_multiplier: float = Field(default=1.0, ge=0.0, le=1.0)
     sideways_risk_multiplier: float = Field(default=0.5, ge=0.0, le=1.0)
     bear_risk_multiplier: float = Field(default=0.0, ge=0.0, le=1.0)
@@ -89,7 +95,15 @@ def classify_market_regime(
     close_vs_ma200_pct = float((last_close - ma200) / ma200) if ma200 > 0.0 else 0.0
 
     # 2. 12-month excess log momentum (or available window)
-    rf = cfg.risk_free_rate_tw if market == "TW" else cfg.risk_free_rate_us
+    if cfg.use_dynamic_rf:
+        rf = get_pit_risk_free_rate(
+            as_of_date=last_date,
+            market=market,
+            fallback_tw=cfg.risk_free_rate_tw,
+            fallback_us=cfg.risk_free_rate_us,
+        )
+    else:
+        rf = cfg.risk_free_rate_tw if market == "TW" else cfg.risk_free_rate_us
     mom_len = min(cfg.momentum_window, len(closes) - 1)
     raw_mom = float(np.log(last_close / closes[-1 - mom_len]))
     excess_mom_12m = raw_mom - rf * (mom_len / 252.0)
@@ -144,7 +158,7 @@ def classify_market_regime(
 def allocate_vol_scaled_weights(
     candidates: Sequence[QuantCheckResult],
     regime_state: Optional[MarketRegimeState] = None,
-    target_annual_vol: float = 0.15,
+    target_annual_vol: float = 0.13,
     max_single_weight: float = 0.25,
 ) -> Dict[str, float]:
     """Allocate long-only volatility-scaled portfolio weights bounded by regime risk budget.

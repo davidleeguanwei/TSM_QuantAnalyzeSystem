@@ -88,12 +88,18 @@ class WalkForwardConfig(BaseModel):
     asset_mode: AssetModeType = Field(default="STOCK")
     lookback_trading_days: int = Field(default=252, ge=60)
     rebalance_step_days: int = Field(default=21, ge=5, description="再平衡步長（預設 21 交易日 ≈ 1 個月）")
-    holding_days: int = Field(default=63, ge=5, description="單一梯次持有期（預設 63 交易日 ≈ 3 個月）")
+    holding_days: int = Field(default=21, ge=5, description="單一梯次持有期（預設 21 交易日 ≈ 1 個月）")
     is_split_ratio: float = Field(default=0.5, gt=0.1, lt=0.9, description="樣本內 (IS) 時間比例，其餘為樣本外 (OOS)")
-    significance_level: float = Field(default=0.05, gt=0.0, lt=1.0)
+    significance_level: float = Field(default=0.10, gt=0.0, lt=1.0)
     min_tsm_z: float = Field(default=0.0)
     max_single_weight: float = Field(default=0.25, gt=0.0, le=1.0)
-    target_annual_vol: float = Field(default=0.15, gt=0.0)
+    target_annual_vol: float = Field(default=0.13, gt=0.0)
+    use_dynamic_rf: bool = Field(default=True, description="啟用 Point-in-Time 動態無風險利率")
+    max_vol_normalized_drawdown: Optional[float] = Field(
+        default=1.25,
+        gt=0.0,
+        description="波動度標準化最大回撤上限 (|MDD| / EWMA波動率 <= 1.25)",
+    )
     use_regime_filter: bool = Field(default=True)
     enforce_liquidity_guard: bool = Field(default=True)
     enforce_fdr: bool = Field(default=False)
@@ -450,8 +456,10 @@ def run_strict_walk_forward_backtest(
 
     quant_cfg = QuantConfig(
         asset_mode=config.asset_mode,
+        use_dynamic_rf=config.use_dynamic_rf,
         significance_level=config.significance_level,
         min_tsm_z=config.min_tsm_z,
+        max_vol_normalized_drawdown=config.max_vol_normalized_drawdown,
         max_single_weight=config.max_single_weight,
         target_annual_vol=config.target_annual_vol,
         enforce_liquidity_guard=config.enforce_liquidity_guard,
