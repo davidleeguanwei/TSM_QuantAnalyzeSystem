@@ -1607,10 +1607,15 @@ def compute_checkpoint_portfolio_analytics(
         cagr = float(equity_curve[-1] ** (1.0 / total_years) - 1.0) if (total_years > 0.0 and equity_curve[-1] > 0.0) else 0.0
 
         sharpe: Optional[float] = None
-        if num_dates >= 2:
-            std_p = float(np.std(p_arr, ddof=1))
-            if std_p > 1e-12:
-                sharpe = float(((float(np.mean(p_arr)) - rf_per_period) / std_p) * np.sqrt(periods_per_year))
+        if num_dates >= 2 and len(matched_trades) > 0:
+            rf_vec = np.asarray(
+                [get_pit_risk_free_rate(d_i, market, allow_network=True) / periods_per_year for d_i in raw_dates],
+                dtype=float,
+            )
+            ex_arr = p_arr - rf_vec
+            std_ex = float(np.std(ex_arr, ddof=1))
+            if std_ex * np.sqrt(periods_per_year) > 0.005:
+                sharpe = float((float(np.mean(ex_arr)) / std_ex) * np.sqrt(periods_per_year))
 
         calmar_ratio: Optional[float] = None
         if len(matched_trades) > 0:
@@ -2178,10 +2183,20 @@ def simulate_intra_period_daily_entries(
         cagr = float(equity_curve[-1] ** (1.0 / total_years) - 1.0) if (total_years > 0.0 and equity_curve[-1] > 0.0) else 0.0
 
         sharpe: Optional[float] = None
-        if num_dates >= 2:
-            std_p = float(np.std(p_arr, ddof=1))
-            if std_p > 1e-12:
-                sharpe = float(((float(np.mean(p_arr)) - rf_per_period) / std_p) * np.sqrt(periods_per_year))
+        if num_dates >= 2 and len(trade_simple_rets) > 0:
+            from services.rf_rate_provider import get_pit_risk_free_rate
+
+            rf_vec_d = np.asarray(
+                [
+                    get_pit_risk_free_rate(period_windows[d_i][0][1], market, allow_network=True) / periods_per_year
+                    for d_i in valid_eval_dates
+                ],
+                dtype=float,
+            )
+            ex_arr_d = p_arr - rf_vec_d
+            std_ex_d = float(np.std(ex_arr_d, ddof=1))
+            if std_ex_d * np.sqrt(periods_per_year) > 0.005:
+                sharpe = float((float(np.mean(ex_arr_d)) / std_ex_d) * np.sqrt(periods_per_year))
 
         calmar_ratio: Optional[float] = None
         if trade_simple_rets:
