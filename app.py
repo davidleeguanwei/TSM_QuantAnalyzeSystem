@@ -93,17 +93,20 @@ def _compute_cutoff_regime_multipliers(
     bm_ticker = DEFAULT_BENCHMARK_BY_MARKET[mkt]
     bm_bundle: Optional[StockRawBundle] = None
     earliest = min(cutoff_dates)
+    earliest_dt = date.fromisoformat(earliest)
+    required_bm_start = (earliest_dt - timedelta(days=380)).isoformat()
     for cdir in (settings.CACHE_DIR / "strict_wf_history", settings.CACHE_DIR):
         b = load_cached_bundle(bm_ticker, cache_dir=cdir)
-        if b is not None and len(b.prices) >= 260 and b.prices[0].date <= earliest:
+        if b is not None and len(b.prices) >= 260 and b.prices[0].date <= required_bm_start:
             bm_bundle = b
             break
     if bm_bundle is None:
         try:
             fetcher = fetch_tw_stock if mkt == "TW" else fetch_us_stock
+            needed_days = max(3 * 365 + 120, (_taipei_today() - earliest_dt).days + 420)
             bm_bundle = fetcher(
                 ticker=bm_ticker,
-                lookback_days=3 * 365 + 120,
+                lookback_days=needed_days,
                 fetch_news=False,
                 use_cache=False,
                 cache_dir=settings.CACHE_DIR / "strict_wf_history",
@@ -1111,7 +1114,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
             st.date_input(
                 "補充自訂切點（日曆點選，避免手打輸入錯誤）",
                 value=taipei_today,
-                min_value=date(2015, 1, 1),
+                min_value=date(1970, 1, 1),
                 max_value=taipei_today,
                 key="bt_custom_date_picker",
             )
@@ -1124,7 +1127,7 @@ def _render_backtest_tab(default_market_code: str, p_value_limit: float) -> None
             )
         st.caption(
             "📅 **最早可追溯切點提示**："
-            "① **純量化回測**：只要該股當時上市滿 1 年（且 `T0 + H` 交易日已發生），理論上可追溯至 **10 年以上**；"
+            "① **純量化回測**：已解除最前時間限制（可測 2000 網泡、2008 金融危機等歷史股災），只要該股與基準指數當時已上市滿 1 年（且 `T0 + H` 交易日已發生）即可執行；"
             "② **啟用 AI 盲測（Tavily 新聞）**：官方無硬性上限，但實務上 **美股約 2023 年起、台股約 2024 年起** 歷史新聞索引較完整，"
             "過早期易因抓不到新聞而自動觸發「⚪ 無新聞（中性維持）」。"
         )

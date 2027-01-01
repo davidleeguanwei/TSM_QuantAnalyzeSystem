@@ -22,8 +22,26 @@ from models.schemas import MarketType
 logger = logging.getLogger(__name__)
 
 # Official Taiwan Central Bank (CBC) Rediscount Rate effective dates (sorted ascending)
-# Source: https://www.cbc.gov.tw/
+# Source: https://www.cbc.gov.tw/ (2007-2026)
 TW_CBC_REDISCOUNT_SCHEDULE: List[Tuple[str, float]] = [
+    ("2007-12-21", 0.03375),
+    ("2008-03-28", 0.03500),
+    ("2008-06-27", 0.03625),
+    ("2008-09-26", 0.03500),
+    ("2008-10-09", 0.03250),
+    ("2008-10-30", 0.03000),
+    ("2008-11-10", 0.02750),
+    ("2008-12-12", 0.02000),
+    ("2009-01-08", 0.01500),
+    ("2009-02-19", 0.01250),
+    ("2010-06-25", 0.01375),
+    ("2010-10-01", 0.01500),
+    ("2010-12-31", 0.01625),
+    ("2011-04-01", 0.01750),
+    ("2011-07-01", 0.01875),
+    ("2015-09-25", 0.01750),
+    ("2015-12-18", 0.01625),
+    ("2016-03-25", 0.01500),
     ("2016-07-01", 0.01375),
     ("2020-03-20", 0.01125),
     ("2022-03-18", 0.01375),
@@ -64,7 +82,8 @@ def _load_us_irx_series(allow_network: bool = True) -> Tuple[List[str], List[flo
             cached_dates = list(raw.get("dates", []))
             cached_rates = [float(x) for x in raw.get("rates", [])]
             if cached_dates and len(cached_dates) == len(cached_rates):
-                cache_fresh = (now - mtime) < _CACHE_TTL_SECONDS
+                has_long_history = cached_dates[0] <= "2000-01-31"
+                cache_fresh = has_long_history and ((now - mtime) < _CACHE_TTL_SECONDS)
         except Exception as exc:
             logger.debug("Failed to read cached ^IRX file: %s", exc)
 
@@ -76,7 +95,7 @@ def _load_us_irx_series(allow_network: bool = True) -> Tuple[List[str], List[flo
         try:
             import yfinance as yf
 
-            df = yf.download("^IRX", start="2018-01-01", progress=False, auto_adjust=False)
+            df = yf.download("^IRX", start="1990-01-01", progress=False, auto_adjust=False)
             if df is not None and not df.empty:
                 close_col = df["Close"]
                 if hasattr(close_col, "columns"):
