@@ -50,7 +50,7 @@ from services.us_fetcher import fetch_us_stock
 
 ALLOWED_PAPER_PORTS: Tuple[int, ...] = (7497, 4002)
 DEFAULT_TOP100_REPORT_PATH = BASE_DIR / "data" / "reports" / "top100_discovery_latest.json"
-DEFAULT_WATCHLIST_PATH = BASE_DIR / "configs" / "daily_watchlist.txt"
+DEFAULT_WATCHLIST_PATH = BASE_DIR / "configs" / "us_top50_watchlist.txt"
 DEFAULT_STATE_PATH = BASE_DIR / "data" / "paper_rebalance_state.json"
 
 ActionType = Literal["SELL_EXIT", "HOLD_ROLLOVER", "BUY_NEW", "BUY_DCA", "BUY_SWEEP", "SELL_SWEEP"]
@@ -171,7 +171,10 @@ def assert_paper_account_safe(port: int, account_id: str) -> None:
         )
 
 
-def load_watchlist_tickers(watchlist_path: Path = DEFAULT_WATCHLIST_PATH) -> List[str]:
+def load_watchlist_tickers(
+    watchlist_path: Path = DEFAULT_WATCHLIST_PATH,
+    us_only: bool = True,
+) -> List[str]:
     if not watchlist_path.exists():
         return []
     tickers: List[str] = []
@@ -180,6 +183,8 @@ def load_watchlist_tickers(watchlist_path: Path = DEFAULT_WATCHLIST_PATH) -> Lis
         if not cleaned or cleaned.startswith("#"):
             continue
         sym = cleaned.split()[0].upper()
+        if us_only and (sym.endswith(".TW") or sym.endswith(".TWO") or sym[0].isdigit()):
+            continue
         if sym not in tickers:
             tickers.append(sym)
     return tickers
@@ -280,7 +285,7 @@ def build_paper_rebalance_plan(
     holding_days: int = 21,
     min_quant_score: float = 60.0,
     max_single_weight: float = 0.25,
-    target_vol: float = 0.15,
+    target_vol: float = 0.13,
     min_holdings_to_stop: int = 2,
     compound_profits: bool = True,
     dca_split_ratio: float = 0.0,
@@ -1153,14 +1158,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     run_dt = date.fromisoformat(args.as_of) if args.as_of else date.today()
     state = load_rebalance_state(DEFAULT_STATE_PATH)
-    current_wl = load_watchlist_tickers(DEFAULT_WATCHLIST_PATH)
+    current_wl = load_watchlist_tickers(DEFAULT_WATCHLIST_PATH, us_only=True)
 
-    # Preview watchlist rotation first so we fetch market data for both held & rotated tickers
-    wl_action_preview, resolved_wl = (
-        check_watchlist_health_and_rotation(current_wl, DEFAULT_TOP100_REPORT_PATH, market="US")
-        if state.last_watchlist_review_month != run_dt.isoformat()[:7]
-        else ("ALREADY_REVIEWED_THIS_MONTH", current_wl)
-    )
+    # Use dynamic US Top-50 universe directly (maintained by services/top_universe_sync.py);
+    # do NOT rotate back to legacy 8-stock discovery pools or overwrite daily_watchlist.txt.
+    wl_action_preview = "KEEP_DYNAMIC_US_TOP50"
+    resolved_wl = current_wl
     all_needed_tickers = list(dict.fromkeys(list(resolved_wl) + list(state.positions.keys())))
     if not all_needed_tickers:
         print("觀察清單與現有持倉皆為空，無法執行掃描。")
