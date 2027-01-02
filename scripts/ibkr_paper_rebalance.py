@@ -1151,7 +1151,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--max-weight", type=float, default=0.25, help="單檔權重上限（預設 0.25 = 25%%）")
     parser.add_argument("--no-compound", action="store_true", help="停用獲利複利滾入下期（預設啟用複利）")
     parser.add_argument("--ai-shadow", action="store_true", help="選配：啟用 AI 影子模式新聞記錄（預設關閉，0 Tavily / 0 Gemini 消耗）")
-    parser.add_argument("--use-composite-gate", action="store_true", help="選配：啟用綜合分數門檻（量化 50%% + 基本面 P1/P3/P4 50%%）")
+    parser.add_argument("--use-composite-gate", action="store_true", help="相容旗標（綜合分數門檻已預設開啟）")
+    parser.add_argument("--no-composite-gate", action="store_true", help="停用 0 額度綜合分數門檻（預設啟用 >= 65.0）")
     parser.add_argument("--composite-threshold", type=float, default=65.0, help="0 額度綜合分數門檻值（預設 65.0）")
     parser.add_argument("--as-of", default=None, help="指定執行日期 YYYY-MM-DD（預設今天）")
     args = parser.parse_args(argv)
@@ -1183,7 +1184,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             if sw_b.prices:
                 latest_prices[_sw_need] = float(sw_b.prices[-1].close)
 
-    if args.use_composite_gate:
+    if not args.no_composite_gate:
         from services.fundamental_fetcher import (
             compute_deterministic_composite_score,
             fetch_point_in_time_fundamentals,
