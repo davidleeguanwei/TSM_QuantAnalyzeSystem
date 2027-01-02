@@ -1,9 +1,10 @@
 name: TW Paper Trading Auto-Rebalance (Yuanta Fee Standard, 50/50 0050 vs C2_v13)
 
 on:
-  # Runs Mon-Fri at 14:15 Asia/Taipei (06:15 UTC) after TWSE market close so real daily OHLC is finalized
-  schedule:
-    - cron: '15 6 * * 1-5'
+  # Triggered precisely at 09:30 Mon-Fri (Asia/Taipei) via external cron-job.org -> workflow_dispatch API
+  # (GitHub native `schedule` disabled to avoid queue delays & duplicate runs)
+  # schedule:
+  #   - cron: '30 1 * * 1-5'
   workflow_dispatch:
     inputs:
       monthly_twd:

@@ -616,18 +616,27 @@ def fetch_tw_live_inputs(
     tickers: Sequence[str],
     run_date: date,
 ) -> Tuple[List[QuantCheckResult], Dict[str, float], MarketRegimeState]:
-    """Fetch TW benchmark (0050.TW) regime & latest TW stock histories for C2_v13 evaluation."""
+    """Fetch TW benchmark (0050.TW) regime & latest TW stock histories for C2_v13 evaluation.
+
+    At 09:30 Taipei intraday execution:
+      - Signals & regime strictly use completed prior trading days (`p.date < run_iso`) to avoid
+        unclosed intraday bar distortion (matching T0 close signal -> T0+1 open execution).
+      - Fill prices use today's live open/latest price when available (falling back to latest close).
+    """
+    run_iso = run_date.isoformat()
     bm_bundle = fetch_tw_stock(ticker="0050.TW", lookback_days=420, fetch_news=False, use_cache=False)
+    bm_closed_pts = [p for p in bm_bundle.prices if p.date < run_iso] or bm_bundle.prices
     regime_state = classify_market_regime(
-        benchmark_prices=bm_bundle.prices,
+        benchmark_prices=bm_closed_pts,
         market="TW",
         benchmark_ticker="0050.TW",
-        as_of_date=run_date.isoformat(),
+        as_of_date=bm_closed_pts[-1].date if bm_closed_pts else run_iso,
     )
 
     latest_prices: Dict[str, float] = {}
     if bm_bundle.prices:
-        latest_prices["0050.TW"] = float(bm_bundle.prices[-1].open or bm_bundle.prices[-1].close)
+        last_bm = bm_bundle.prices[-1]
+        latest_prices["0050.TW"] = float(last_bm.open if last_bm.date == run_iso and last_bm.open > 0 else last_bm.close)
 
     bundles = []
     for sym in tickers:
@@ -635,9 +644,11 @@ def fetch_tw_live_inputs(
         try:
             b = fetch_tw_stock(ticker=ns, lookback_days=420, fetch_news=False, use_cache=False)
             if b.prices:
-                latest_prices[ns] = float(b.prices[-1].open or b.prices[-1].close)
-                if len(b.prices) >= 60 and not is_tw_etf(ns):
-                    bundles.append(b)
+                last_p = b.prices[-1]
+                latest_prices[ns] = float(last_p.open if last_p.date == run_iso and last_p.open > 0 else last_p.close)
+                closed_pts = [p for p in b.prices if p.date < run_iso] or b.prices
+                if len(closed_pts) >= 60 and not is_tw_etf(ns):
+                    bundles.append(b.model_copy(update={"prices": closed_pts}))
         except Exception:
             continue
 
