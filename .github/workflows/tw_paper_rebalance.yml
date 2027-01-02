@@ -1,0 +1,74 @@
+name: TW Paper Trading Auto-Rebalance (Yuanta Fee Standard, 50/50 0050 vs C2_v13)
+
+on:
+  # Runs Mon-Fri at 14:15 Asia/Taipei (06:15 UTC) after TWSE market close so real daily OHLC is finalized
+  schedule:
+    - cron: '15 6 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      monthly_twd:
+        description: 'Monthly total simulated budget in TWD (split 50/50 between 0050 DCA & C2_v13)'
+        required: true
+        default: '50000'
+        type: string
+      commission_discount:
+        description: 'Broker electronic commission discount (0.60 = Yuanta standard 6折)'
+        required: true
+        default: '0.60'
+        type: string
+      force_payday:
+        description: 'Force trigger payday deposit today (useful for initial launch)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  tw-paper-rebalance:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run TW Automated Paper Trading Rebalance (Yuanta Standard)
+        env:
+          FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
+        run: |
+          BUDGET="${{ inputs.monthly_twd || '50000' }}"
+          DISC="${{ inputs.commission_discount || '0.60' }}"
+          FORCE_FLAG=""
+          if [ "${{ inputs.force_payday }}" = "true" ]; then
+            FORCE_FLAG="--force-payday"
+          fi
+          python scripts/tw_paper_rebalance.py \
+            --execute \
+            --monthly-twd "$BUDGET" \
+            --dca-split-ratio 0.50 \
+            --dca-ticker 0050.TW \
+            --cash-sweep-ticker 00864B.TWO \
+            --commission-discount "$DISC" \
+            $FORCE_FLAG
+
+      - name: Commit & Push Updated TW Paper Ledger & State
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/tw_paper_ledger.json data/tw_paper_rebalance_state.json || true
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(tw-paper): update TW automated paper trading ledger"
+            git pull --rebase -X theirs origin main || true
+            git push
+          fi

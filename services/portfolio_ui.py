@@ -38,6 +38,7 @@ from services.portfolio_store import (
     DEFAULT_LEDGER_PATH,
     DEFAULT_STRATEGY_TAGS,
     PAPER_LEDGER_PATH,
+    TW_PAPER_LEDGER_PATH,
     BrokerFeeProfile,
     LedgerValidationError,
     add_ledger_event,
@@ -265,10 +266,16 @@ def _render_ledger_management_section(
     is_paper: bool = False,
 ) -> List[HistoricalLedgerEvent]:
     """Render single-event entry form, CSV batch import/export, and ledger table."""
-    ledger_rel_path = "data/paper_ledger.json" if is_paper else "data/historical_ledger.json"
-    ledger_label = "模擬交易帳本" if is_paper else "真實歷史帳本"
+    ledger_rel_path = (
+        f"data/{ledger_path.name}" if is_paper else "data/historical_ledger.json"
+    )
+    ledger_label = (
+        "台股模擬交易帳本"
+        if (is_paper and ledger_path.name == "tw_paper_ledger.json")
+        else ("美股模擬交易帳本" if is_paper else "真實歷史帳本")
+    )
     record_label = "模擬交易紀錄" if is_paper else "真實歷史紀錄"
-    file_stem = "paper_ledger" if is_paper else "historical_ledger"
+    file_stem = ledger_path.stem if is_paper else "historical_ledger"
     report_state_key = f"{state_prefix}_portfolio_report"
     comp_state_key = f"{state_prefix}_strategy_comparison"
 
@@ -683,13 +690,18 @@ def _render_portfolio_workspace(
     key_prefix: str,
     state_prefix: str,
     is_paper: bool = False,
+    paper_market: str = "US",
 ) -> None:
-    """Render a self-contained historical portfolio analytics workspace for either Real or Paper ledger."""
+    """Render a self-contained historical portfolio analytics workspace for Real, US Paper, or TW Paper ledger."""
     report_state_key = f"{state_prefix}_portfolio_report"
     holdings_state_key = f"{state_prefix}_holdings_quant"
     comp_state_key = f"{state_prefix}_strategy_comparison"
     scope_state_key = f"{state_prefix}_active_scope_label"
-    export_stem = "paper_portfolio_report" if is_paper else "historical_portfolio_report"
+    export_stem = (
+        "tw_paper_portfolio_report"
+        if (is_paper and paper_market == "TW")
+        else ("paper_portfolio_report" if is_paper else "historical_portfolio_report")
+    )
 
     if report_state_key not in st.session_state:
         st.session_state[report_state_key] = None
@@ -700,21 +712,29 @@ def _render_portfolio_workspace(
     if scope_state_key not in st.session_state:
         st.session_state[scope_state_key] = "全部合併 (整體資產)"
 
-    if is_paper:
+    if is_paper and paper_market == "TW":
         st.info(
-            "此子分頁讀取獨立的模擬交易帳本 `data/paper_ledger.json`，與您的真實歷史帳本 "
+            "此子分頁讀取獨立的台股模擬交易帳本 `data/tw_paper_ledger.json`（與真實歷史帳本及美股模擬帳本完全隔離）。"
+            "每月模擬預算 NT$50,000（50% `0050.TW` 定期定額元大手續費 NT$1 vs. 50% 台股前 100 大 `C2_v13`＋`00864B.TWO` 短債停泊，"
+            "採元大電子 6 折手續費、零股低消 NT$1、個股 0.3% 證交稅與開盤滑價），由 GitHub Actions `tw_paper_rebalance.yml` 自動維護。",
+            title="🇹🇼 台股模擬交易投資績效追蹤（元大費率 50/50 對決）",
+        )
+    elif is_paper:
+        st.info(
+            "此子分頁讀取獨立的美股模擬交易帳本 `data/paper_ledger.json`，與您的真實歷史帳本 "
             "`data/historical_ledger.json` 完全隔離、互不干擾。系統採用完全相同的 TWR、XIRR、MDD "
             "與行為歸因引擎進行結算；可透過排程腳本 `scripts/ibkr_paper_rebalance.py` 自動同步 IBKR Paper "
             "成交紀錄，亦可在此手動新增／匯入模擬交易紀錄。",
-            title="🧪 IBKR 模擬交易投資績效追蹤（Paper Trading）",
+            title="🇺🇸 美股 IBKR 模擬交易投資績效追蹤（Paper Trading）",
         )
 
     with st.container(border=True):
         c1, c2, c3, c4 = st.columns([1.2, 1.0, 1.0, 1.1], vertical_alignment="bottom")
+        _default_bm_idx = 2 if (is_paper and paper_market == "TW") else (1 if is_paper else 0)
         bm_preset = c1.selectbox(
             "同期對照大盤基準",
             options=["VOO", "SPY", "0050.TW", "自訂代號"],
-            index=1 if is_paper else 0,
+            index=_default_bm_idx,
             key=f"{key_prefix}_bm_preset",
         )
         if bm_preset == "自訂代號":
@@ -1170,17 +1190,18 @@ def _render_portfolio_workspace(
 
 
 def render_historical_portfolio_tab() -> None:
-    """Render the standalone '📊 歷史投資績效分析' Streamlit tab with Real & Paper sub-tabs."""
+    """Render the standalone '📊 歷史投資績效分析' Streamlit tab with Real, US Paper & TW Paper sub-tabs."""
     st.subheader("📊 歷史投資績效分析與歸因（Historical Portfolio Analytics & Attribution）")
     st.caption(
-        "針對真實交易帳本與 IBKR 模擬交易帳本分別進行精準歷史結算：嚴格採用未還原收盤價 (Close) "
-        "搭配移動平均成本法、基金淨值法 TWR 與 scipy brentq XIRR 雙軌歸因，兩份帳本完全獨立互不干擾。"
+        "針對真實交易帳本、美股 IBKR 模擬帳本與台股元大費率模擬帳本分別進行精準歷史結算：嚴格採用未還原收盤價 (Close) "
+        "搭配移動平均成本法、基金淨值法 TWR 與 scipy brentq XIRR 雙軌歸因，三份帳本完全獨立互不干擾。"
     )
 
-    sub_real, sub_paper = st.tabs(
+    sub_real, sub_us_paper, sub_tw_paper = st.tabs(
         [
             "💼 真實歷史投資績效",
-            "🧪 模擬交易投資績效（Paper Trading）",
+            "🇺🇸 美股模擬交易（IBKR Paper）",
+            "🇹🇼 台股模擬交易（50/50 0050 vs C2_v13）",
         ]
     )
     with sub_real:
@@ -1190,10 +1211,19 @@ def render_historical_portfolio_tab() -> None:
             state_prefix="hist",
             is_paper=False,
         )
-    with sub_paper:
+    with sub_us_paper:
         _render_portfolio_workspace(
             ledger_path=PAPER_LEDGER_PATH,
             key_prefix="paper_hp",
             state_prefix="paper_hist",
             is_paper=True,
+            paper_market="US",
+        )
+    with sub_tw_paper:
+        _render_portfolio_workspace(
+            ledger_path=TW_PAPER_LEDGER_PATH,
+            key_prefix="tw_paper_hp",
+            state_prefix="tw_paper_hist",
+            is_paper=True,
+            paper_market="TW",
         )

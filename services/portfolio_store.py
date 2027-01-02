@@ -35,6 +35,7 @@ from services.raw_dividend_fetcher import normalize_dca_ticker
 
 DEFAULT_LEDGER_PATH = BASE_DIR / "data" / "historical_ledger.json"
 PAPER_LEDGER_PATH = BASE_DIR / "data" / "paper_ledger.json"
+TW_PAPER_LEDGER_PATH = BASE_DIR / "data" / "tw_paper_ledger.json"
 
 BrokerFeeProfile = Literal["YUANTA_STANDARD", "YUANTA_DCA"]
 
@@ -697,6 +698,14 @@ def save_ledger(
                 rel_path="data/paper_ledger.json",
                 content_text=content_text,
                 commit_message=f"chore(paper-ledger): sync paper trading ledger ({len(final_events)} events)",
+            )
+        elif resolved_path == TW_PAPER_LEDGER_PATH.resolve():
+            from services.watchlist_sync import sync_repo_file_to_github
+
+            sync_repo_file_to_github(
+                rel_path="data/tw_paper_ledger.json",
+                content_text=content_text,
+                commit_message=f"chore(tw-paper-ledger): sync TW paper trading ledger ({len(final_events)} events)",
             )
     except Exception:
         pass
