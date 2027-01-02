@@ -50,6 +50,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Sync Latest US Top-50 & TW Top-100 Watchlists
+        run: |
+          python -m services.top_universe_sync || true
+
       - name: Run Daily Mixed Watchlist Scan & Telegram Notification
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -81,6 +85,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add data/reports/
+          git add configs/us_top50_watchlist.txt configs/tw_top100_watchlist.txt configs/daily_watchlist.txt || true
           if [ -f data/active_tranches.json ]; then
             git add data/active_tranches.json
           fi
