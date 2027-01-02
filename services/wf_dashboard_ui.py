@@ -363,9 +363,11 @@ def _read_ledger_idle_and_sweep_twd(
     if not path.exists():
         return 0.0, 0.0, 0
     try:
-        events = sort_ledger_events(load_ledger(path))
+        all_events = sort_ledger_events(load_ledger(path))
     except Exception:
         return 0.0, 0.0, 0
+    # Strictly isolate "主動下鞅策略" events so DCA / legacy long-term holdings never leak in
+    events = [ev for ev in all_events if (ev.strategy_tag or "").strip() == "主動下鞅策略"]
     if not events:
         return 0.0, 0.0, 0
 
@@ -477,11 +479,13 @@ def _render_idle_capital_allocator(
             st.session_state[sweep_key] = float(s_twd)
             src_lbl = "模擬帳本" if chosen_src == "paper" else "真實帳本"
             if n_ev == 0:
-                st.session_state[msg_key] = f"ℹ️ {src_lbl} 目前無交易紀錄（已帶入 NT$0）。"
+                st.session_state[msg_key] = (
+                    f"ℹ️ {src_lbl} 目前無標記為 `主動下鞅策略` 的交易紀錄（已隔離排除其他策略，帶入 NT$0）。"
+                )
             else:
                 st.session_state[msg_key] = (
-                    f"✅ 已唯讀同步 {src_lbl}（共 {n_ev} 筆事件）：帳上現金結餘 **NT${c_twd:,.0f}**、"
-                    f"現有 `{sweep_etf_lbl}` 短債市值 **NT${s_twd:,.0f}**（可再手動微調）。"
+                    f"✅ 已唯讀同步 {src_lbl}【僅限 `主動下鞅策略` 共 {n_ev} 筆事件】：帳上現金結餘 **NT${c_twd:,.0f}**、"
+                    f"現有 `{sweep_etf_lbl}` 短債市值 **NT${s_twd:,.0f}**（已排除 DCA 與既有長期部位，可再手動微調）。"
                 )
 
         # Row 0: Ledger one-click read-only sync & allocation mode
@@ -496,7 +500,7 @@ def _render_idle_capital_allocator(
             "🔄 一鍵帶入帳本現金與短債",
             width="stretch",
             on_click=_on_sync_from_ledger,
-            help="純唯讀計算帳本目前未投入現金（含賣股已實現獲利與股息）以及現有短債持倉市值，絕不修改帳本檔案。",
+            help="純唯讀計算帳本中【僅限「主動下鞅策略」標籤】之未投入現金（含賣股已實現獲利與股息）以及現有短債持倉市值，嚴格排除核心被動 DCA 與既有長期部位，絕不修改帳本檔案。",
             key=f"live_sync_ledger_btn_{market}",
         )
         mode_choice = top_c3.segmented_control(
