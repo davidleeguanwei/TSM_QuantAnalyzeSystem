@@ -1,0 +1,27 @@
+{
+  "current_period_month": "2027-01",
+  "period_payday_deposited": true,
+  "period_scan_stopped": true,
+  "settled_cash_twd": 16.24,
+  "last_dca_executed_month": "2027-01",
+  "dca_pending_cash_twd": 62.4,
+  "sweep_ticker": "00864B.TWO",
+  "sweep_shares": 264,
+  "sweep_avg_price_twd": 47.9,
+  "positions": {
+    "2412.TW": {
+      "ticker": "2412.TW",
+      "entry_date": "2027-01-02",
+      "shares": 35,
+      "avg_price_twd": 174.67,
+      "period_month": "2027-01"
+    },
+    "2603.TW": {
+      "ticker": "2603.TW",
+      "entry_date": "2027-01-02",
+      "shares": 23,
+      "avg_price_twd": 269.77,
+      "period_month": "2027-01"
+    }
+  }
+}
