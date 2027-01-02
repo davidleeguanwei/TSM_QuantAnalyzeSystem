@@ -677,6 +677,76 @@ _WF_DIAGNOSTICS_AND_STRESS_MD = r"""
     - **策略 B（隱藏地雷結構）**：`Skew = -1.8`、`Kurt = 14.0` → **嚴重負偏 ＋ 極端肥尾**，代表平常靠小賺撐高夏普、實則暗藏隨時可能單週暴跌的黑天鵝風險，DSR 分母會大幅膨脹並直接壓低其通過信心，提醒投資人切勿只因高夏普就盲目重倉。
 """
 
+_WF_END_TO_END_PIPELINE_MD = r"""
+本分頁統整本系統從 **「原始資料清洗 → 特徵工程與因子體檢 → 嚴格 PIT Walk-Forward 回測 → 日後策略迭代優化 → 實盤落地」** 的完整量化研發管線（100% 對齊本機生產程式碼，絕無黑箱跳步）：
+
+---
+
+##### 階段 1｜原始資料擷取與 3 層資料清洗（Data Ingestion & Cleaning）
+任何回測若建立在髒資料或前視洩漏上，結果皆不可信。本系統在資料進入模型前強制通過 **3 層清洗管線**：
+
+1. **量價 K 線清洗層（`services/data_cleaner.py`）**：
+   - **無效值剔除與排序去重**（`sanitize_price_points`）：刪除 `NaN / Inf / <= 0` 之異常開盤或收盤價，按日期去重遞增排序、負成交量歸零。
+   - **OHLC 邏輯不變量修復**（`_enforce_ohlc_invariants`）：強制保證每根 K 線滿足 `High >= max(Open, Close, Low)` 與 `Low <= min(Open, Close, High)`。
+   - **孤立 V 型錯價（Bad Tick）偵測修復**：僅在「單日暴衝／暴跌 `>= 50%` **且** 隔日立刻彈回前收 `±15%` 內」時才以前後兩日均值插值修復；亦修復「開盤胖手指偏離 `>= 50%` 但當日收盤正常」的錯價，保護 `T+1` 開盤成交回測；**真實崩盤或財報跳空則完整保留不誤修**。
+   - **台股一字漲跌停鎖死標記**（`clean_and_enrich_prices`）：偵測 `High ≈ Low` 且漲跌幅 `>= 9.5%` 的一字鎖死日，防止回測在現實中買不到／賣不掉的日子假裝成交。
+   - **流動性下限濾網**（`compute_adv_20d`、`check_liquidity_guard`）：以近 20 日均成交金額（`Close × Volume`）濾除低於台股 `NT$5,000 萬`／美股 `US$500 萬` 之低流動性標的。
+2. **財報與企業行為清洗層（`services/fundamental_fetcher.py`、`engines/valuation_engine.py`）**：
+   - **嚴格 Point-in-Time 公告日對齊**：美股串接官方 **SEC EDGAR Company Facts XBRL API**，嚴格過濾 `filed <= eval_date`（絕不用會計季底日偷看未來財報）；台股採保守緩衝 `quarter_end + 45 天 <= eval_date`。
+   - **拆股／反拆股跨季單位還原**：美股 SEC 每股數據於年度拆季（`Q4 = FY - 9M`）**之前**即依 `split_events` 與各筆 `filed_date` 完成單位統一（修復 `BKNG 25:1`、`KLAC 10:1`、`NOW 5:1`、`GE 1:8 反拆` 跨季假斷崖）；台股亦自動修復 Yahoo Finance 隔夜未還原拆股／減資跳空（如 `0050.TW`）。
+   - **結構斷點與還原殖利率修正**：偵測重大併購致每股淨值（BVPS）跳升逾 `2.2x`（如 `AMD` 併購 Xilinx）時自動排除併購前不可比 PBR；高息股反轉修正還原股價對歷史殖利率的虛高膨脹，並對單年暴衝逾 3 年均值 `1.5x` 之一次性股利做 50/50 平滑。
+3. **非結構化新聞文本清洗層（`engines/ai_evaluator.py`）**：
+   - **6 層盲測去識別化遮罩**：歷史新聞送入 LLM 評審前，全面遮罩公司名、代號、跨語系別名、年份與股價數字（替換為 `目標公司 (ASSET_XX)`、`[YEAR]`、`[PRICE]`），防止預訓練模型憑記憶洩漏未來股價；若全為純主觀股評雜訊則強制歸回中性分。
+
+---
+
+##### 階段 2｜特徵工程與雙重因子診斷（Feature Engineering & Diagnostics）
+所有特徵皆在切點 `<= T0` 內嚴格計算，分為 **4 大功能群組**，並先經過「**單因子體檢 ＋ 共線性診斷**」確立各自角色：
+
+1. **4 大量價與統計特徵群組（`engines/quant_filter.py`、`engines/regime_filter.py`）**：
+   - **超額動能群組**：`hac_t_stat`（Newey-West HAC 單尾 $t$ 值）、`tsm_z_score`（`6-1M / 12-1M` 波動標準化動能 Z）、`ann_excess_ret`（扣無風險利率年化超額報酬）。
+   - **趨勢平滑群組**：`trend_r2`（有號對數價格線性回歸 $R^2$）、`pos_win_60d`（滾動 60 日正超額比例）。
+   - **非對稱下檔防禦**：`max_drawdown`（波動度標準化最大回撤 `|MDD| / σ_EWMA`）、`downside_vol_spike_ratio`（近 20 日 vs 全年負報酬半標準差突增倍數）。
+   - **波動控倉與體制閘門**：`ewma_volatility`（60 日指數加權波動率反比權重）與大盤 `MA200` 體制濾網（`BULL / SIDEWAYS / BEAR`）。
+2. **單因子有效性體檢（Rank IC / ICIR / Q1–Q5 分層測試）**：
+   - 每月依單因子將百大標的平分 5 組（`Q1` 最低 20% ～ `Q5` 最高 20%），追蹤下月報酬價差 `Q5 − Q1`：
+     - **真 Alpha 選股因子**：如台股 `trend_r2`（Mean Rank IC `+0.0724`、ICIR `+0.345`、`p = 0.0103`、`Q5 − Q1 = +2.16%/月`）與 `pos_win_60d`、`hac_t_stat`，呈單調遞增。
+     - **純風控／控倉因子**：如 `max_drawdown`（`Q5 − Q1 = -0.59%`）與 `neg_ewma_vol`（`Q5 − Q1 = -2.80%`），實證其角色是壓低回撤與分配權重，而非拉高選股門檻去反淘汰領漲股。
+3. **斯皮爾曼共線性診斷（防重複計分）**：
+   - 透過斯皮爾曼等級相關矩陣實測出 5 個動能／趨勢因子間相關係數高達 `r = 0.86 ～ 0.97`（高度冗餘），因此**停止無意義的權重微調**，並確立後續研究應鎖定與 K 線**正交（低相關）**之跨維度新特徵。
+
+---
+
+##### 階段 3｜嚴格 Point-in-Time Walk-Forward 回測與多層統計驗收
+1. **零前視回測執行引擎（`engines/strict_walk_forward_backtest.py`）**：
+   - **執行時序**：特徵與訊號嚴格僅使用 `<= T0` 收盤資料；進場於 **`T0+1` 開盤價**成交、持有 `21` 交易日後於 **`T0+1+21` 開盤價**結算或無縫續抱（重疊權重免重複扣費）。
+   - **跨期切分與真實摩擦**：扣除 1 年暖機期後採 **`60% 樣本內 (IS) / 40% 樣本外 (OOS)`** 切分，實扣台美股手續費、證交稅與雙邊滑價，未投入資金自動停泊極短債（`SGOV / 00864B`），並套用單檔 `25%` 上限與目標波動控倉。
+2. **多維度統計與穩健度驗收（`engines/portfolio_diagnostics.py`）**：
+   - **顯著性守門員**：Newey-West (1987) HAC 單尾 $t$ 檢定（校正序列相關與波動群聚），要求 `OOS 淨報酬 p < α` 成立。
+   - **風險調整報酬三兄弟**：同時檢視 **夏普值（Sharpe，總波動）**、**索提諾（Sortino，下行波動）** 與 **卡瑪比率（Calmar = CAGR ÷ |MDD|，最慘套牢回本效率）**。
+   - **零過擬合體檢**：皮爾遜相關矩陣 ＋ PCA 等效獨立押注數 $N_{\text{eff,bets}}$、1,000 次 21 日 Block Bootstrap 壓力測試、3×3 參數高原敏感度檢驗，以及納入偏態／峰度懲罰與等效獨立試驗數 $N_{\text{eff,trials}}$ 之 **DSR 校正夏普**。
+
+---
+
+##### 階段 4｜日後策略優化與反過擬合研發閉環（Iterative Optimization Loop）
+為避免越改越過擬合，所有新特徵或規則優化皆必須走嚴格的 **4 步證偽閉環**：
+
+1. **步驟 1 — 提出具經濟直覺之正交假說**：優先研究與現有量價動能低相關的文獻或跨維度因子（如量價結構、相對大盤加速度、盈餘驚喜或基本面催化劑），先固定文獻標準門檻，**嚴禁先做參數網格窮舉（Grid Search）**。
+2. **步驟 2 — 隔離區獨立實作（零污染生產程式）**：於本機 `experiments/` 目錄撰寫獨立實驗腳本，透過記憶體內 Wrapper 注入 Tab 2 嚴格回測引擎跑雙市場對照，**絕不直接修改正式 Tab 1 / Tab 2 / Tab 5 程式碼**。
+3. **步驟 3 — 雙市場嚴格 A/B 三條件審查**：候選因子必須於美、台股雙市場同步對照 Baseline，確認在**年化超額報酬、統計顯著性（p-value）與回撤控制（MDD / 夏普）**三項標準皆具實質改善才進入人工複核；未達標即果斷淘汰並記錄於研究日報（`logs/daily_feature_research_logs/`）供日後承接脈絡。
+   - *實戰證偽案例*：曾以雙市場嚴格 A/B 實測文獻因子 **FIP 連續資訊動能（`ID <= -0.05`）** 與 **波動收縮比（`VCR <= 1.25`）**，結果發現與現有 HAC／下行波動濾網重疊且誤殺財報跳空主升股，遂直接淘汰不微調門檻；亦曾實測「獨立估值均值回歸策略」，因美股跑輸 SPY 而果斷棄用。
+4. **步驟 4 — 人工複核與單元測試防回歸**：唯獨通過嚴格 A/B 驗證與經濟邏輯檢核的升級，才併入正式引擎，並同步補齊 `pytest` 單元測試與更新說明指南。
+
+---
+
+##### 階段 5｜實戰落地架構（統一機構級標的池 ＋ 核心衛星分工）
+1. **統一實戰標的池（經 A/B 實測績效最佳，消除選池過擬合）**：
+   - 不再追逐歷史後照鏡頻繁更換自訂小名單，現已正式統一採用經 A/B 驗證表現最佳的兩大機構級流動性母體：**🇺🇸 美股前 50 大（US Top-50）** 與 **🇹🇼 台股前 100 大（TW Top-100）**（由 `services/top_universe_sync.py` 維護更新）。
+2. **核心－衛星雙軌實戰分工**：
+   - **衛星部位（Satellite，主動波段輪動）**：以 Tab 1 / Tab 2「7 大關下鞅動能策略 ＋ 大盤體制降倉 ＋ 短債停泊」紀律執行，並搭配 **IBKR Gateway Paper API** 自動化模擬再平衡與月度日誌驗證理論與實盤落差。
+   - **核心部位（Core，長期持有輔助）**：善用 Tab 6「13 大成長定位 ＋ 逐日動態合理估值」辨識標的股性、避開嚴重高估追高，並在優質複利／成長股回落至低估折價區時分批建立長期核心部位。
+"""
+
 
 def render_walk_forward_guide(
     title: str = "📖 Walk-Forward 買賣策略規則、統計判決與全表欄位精準解讀指南（點擊展開）",
@@ -684,7 +754,7 @@ def render_walk_forward_guide(
 ) -> None:
     """Render customized metric guide for Tab 2 (Strict Walk-Forward Verification)."""
     with st.expander(title, expanded=False, key=f"{key_prefix}_expander"):
-        t_rules, t_bench, t_verdict, t_metrics, t_regime, t_attr, t_diag = st.tabs(
+        t_rules, t_bench, t_verdict, t_metrics, t_regime, t_attr, t_diag, t_pipe = st.tabs(
             [
                 "⚙️ 買賣策略與交易規則",
                 "🏆 實戰標的池與 ETF／基金對照",
@@ -693,6 +763,7 @@ def render_walk_forward_guide(
                 "🌐 表 2 市場體制與策略動作",
                 "🎯 表 3 歸因因子與交易明細",
                 "🔬 分散度健檢與壓力測試",
+                "🏗️ 資料清洗、特徵與優化全流程",
             ]
         )
         with t_rules:
@@ -711,6 +782,8 @@ def render_walk_forward_guide(
             st.markdown(_WF_ATTRIBUTION_AND_FACTORS_MD)
         with t_diag:
             st.markdown(_WF_DIAGNOSTICS_AND_STRESS_MD)
+        with t_pipe:
+            st.markdown(_WF_END_TO_END_PIPELINE_MD)
 
 
 def render_historical_portfolio_guide(
