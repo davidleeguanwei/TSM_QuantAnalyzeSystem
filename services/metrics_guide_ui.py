@@ -657,8 +657,8 @@ _WF_DIAGNOSTICS_AND_STRESS_MD = r"""
 
 | 指標 | 白話定義與實戰意義 | 計算公式 | 健康度判讀基準 |
 | :--- | :--- | :--- | :--- |
-| **偏態 (`Skewness`, $\hat{\gamma}_3$)** | 衡量報酬分布「往左歪還是往右歪」的不對稱程度（三次方會保留正負號）。 | $\hat{\gamma}_3 = E\!\left[\left(\dfrac{r - \mu}{\sigma}\right)^3\right]$ | **`> 0`（正偏，佳）**：小賠大賺（趨勢策略理想型態）；**`≈ 0`**：左右對稱；**`< 0`（負偏，警訊）**：平常小賺、偶爾暴跌（左尾風險）。 |
-| **峰度 (`Kurtosis`, $\hat{\gamma}_4$)** | 衡量極端暴漲暴跌（**肥尾／黑天鵝**）出現頻率有多高（四次方會大幅放大極端離群值）。 | $\hat{\gamma}_4 = E\!\left[\left(\dfrac{r - \mu}{\sigma}\right)^4\right]$ | 本系統以常態分布 **`3.0`** 為基準（`fisher=False`）：**`≈ 3.0`** 尾部溫和；**`> 3.0`（如 `6 ～ 15`）** 代表極端黑天鵝頻率遠高於常態預期。 |
+| **偏態** (`Skewness`, $\hat{\gamma}_3$) | 衡量報酬分布「往左歪還是往右歪」的不對稱程度（三次方保留正負號）。 | $\hat{\gamma}_3 = E\!\left[\left(\dfrac{r - \mu}{\sigma}\right)^3\right]$ | 大於 0（正偏，佳）：小賠大賺；約等於 0：左右對稱；小於 0（負偏，警訊）：平常小賺、偶爾暴跌。 |
+| **峰度** (`Kurtosis`, $\hat{\gamma}_4$) | 衡量極端暴漲暴跌（肥尾／黑天鵝）出現頻率有多高（四次方放大離群值）。 | $\hat{\gamma}_4 = E\!\left[\left(\dfrac{r - \mu}{\sigma}\right)^4\right]$ | 本系統基準為 3.0（`fisher=False`）：約 3.0 屬常態溫和；顯著大於 3.0（如 6～15）代表肥尾黑天鵝頻繁。 |
 
 - **兩者如何代入 DSR 公式懲罰不健康策略？**（對應 `engines/portfolio_diagnostics.py`）：
   $$Z_{\text{DSR}} = \frac{(\widehat{SR}_d - SR_{0,d})\sqrt{T - 1}}{\sqrt{1 - \hat{\gamma}_3 \widehat{SR}_d + \dfrac{\hat{\gamma}_4 - 1}{4}\widehat{SR}_d^2}} \quad \Longrightarrow \quad \text{DSR 機率} = \Phi(Z_{\text{DSR}})$$
