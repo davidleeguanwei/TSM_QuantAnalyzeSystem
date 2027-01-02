@@ -127,3 +127,12 @@ def test_tw_paper_50_50_plan_and_ledger_isolation(tmp_path: Path) -> None:
     assert len(events) >= 5  # 2 deposits + 1 DCA buy + 2 active buys + 1 sweep buy
     assert updated.sweep_shares > 0
     assert len(updated.positions) == 2
+
+
+def test_weekend_guard_skips_execution() -> None:
+    from scripts.tw_paper_rebalance import main as tw_main
+
+    # 2027-01-02 is Saturday -> must return 0 immediately without touching network or ledger
+    rc = tw_main(["--as-of", "2027-01-02"])
+    assert rc == 0
+

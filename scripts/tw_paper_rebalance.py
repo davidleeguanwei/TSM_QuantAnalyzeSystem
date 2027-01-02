@@ -613,16 +613,62 @@ def record_tw_plan_to_ledger(
     return plan.next_state
 
 
+def _fetch_unadjusted_today_open_prices(tickers: Sequence[str], run_iso: str) -> Tuple[bool, Dict[str, float]]:
+    """Verify TWSE is open on `run_iso` via 0050.TW and return unadjusted live Open prices.
+
+    Returns (is_twse_open_today, {normalized_ticker: unadjusted_open_twd}).
+    """
+    import pandas as pd
+    import yfinance as yf
+
+    norm_list = list(dict.fromkeys([normalize_tw_ticker(t) for t in tickers if t] + ["0050.TW"]))
+    try:
+        df = yf.download(norm_list, period="5d", auto_adjust=False, progress=False, group_by="ticker")
+    except Exception:
+        return False, {}
+    if df is None or df.empty:
+        return False, {}
+
+    open_map: Dict[str, float] = {}
+    is_open = False
+    for sym in norm_list:
+        try:
+            sub = df[sym] if isinstance(df.columns, pd.MultiIndex) and sym in df.columns.get_level_values(0) else df
+            if sub is None or sub.empty or "Open" not in sub.columns:
+                continue
+            sub = sub.dropna(subset=["Open"])
+            if sub.empty:
+                continue
+            idx_dates = pd.to_datetime(sub.index).strftime("%Y-%m-%d")
+            matches = sub[idx_dates == run_iso]
+            if not matches.empty:
+                op = float(matches["Open"].iloc[-1])
+                if op > 0.0:
+                    open_map[sym] = op
+                    if sym == "0050.TW":
+                        is_open = True
+            else:
+                # Keep latest unadjusted close as fallback for held positions if a single stock had delayed bar
+                cl = float(sub["Close"].iloc[-1]) if "Close" in sub.columns else float(sub["Open"].iloc[-1])
+                if cl > 0.0:
+                    open_map[sym] = cl
+        except Exception:
+            continue
+    return is_open, open_map
+
+
 def fetch_tw_live_inputs(
     tickers: Sequence[str],
     run_date: date,
+    unadj_open_map: Optional[Dict[str, float]] = None,
 ) -> Tuple[List[QuantCheckResult], Dict[str, float], MarketRegimeState]:
     """Fetch TW benchmark (0050.TW) regime & latest TW stock histories for C2_v13 evaluation.
 
     At 09:30 Taipei intraday execution:
       - Signals & regime strictly use completed prior trading days (`p.date < run_iso`) to avoid
         unclosed intraday bar distortion (matching T0 close signal -> T0+1 open execution).
-      - Fill prices use today's live open/latest price when available (falling back to latest close).
+      - Fill prices use today's unadjusted live Open (`unadj_open_map`) to match Tab 3's
+        unadjusted close accounting basis cleanly.
     """
     run_iso = run_date.isoformat()
     bm_bundle = fetch_tw_stock(ticker="0050.TW", lookback_days=420, fetch_news=False, use_cache=False)
@@ -634,10 +680,9 @@ def fetch_tw_live_inputs(
         as_of_date=bm_closed_pts[-1].date if bm_closed_pts else run_iso,
     )
 
-    latest_prices: Dict[str, float] = {}
-    if bm_bundle.prices:
-        last_bm = bm_bundle.prices[-1]
-        latest_prices["0050.TW"] = float(last_bm.open if last_bm.date == run_iso and last_bm.open > 0 else last_bm.close)
+    latest_prices: Dict[str, float] = dict(unadj_open_map or {})
+    if "0050.TW" not in latest_prices and bm_bundle.prices:
+        latest_prices["0050.TW"] = float(bm_bundle.prices[-1].close)
 
     bundles = []
     for sym in tickers:
@@ -645,8 +690,8 @@ def fetch_tw_live_inputs(
         try:
             b = fetch_tw_stock(ticker=ns, lookback_days=420, fetch_news=False, use_cache=False)
             if b.prices:
-                last_p = b.prices[-1]
-                latest_prices[ns] = float(last_p.open if last_p.date == run_iso and last_p.open > 0 else last_p.close)
+                if ns not in latest_prices:
+                    latest_prices[ns] = float(b.prices[-1].close)
                 closed_pts = [p for p in b.prices if p.date < run_iso] or b.prices
                 if len(closed_pts) >= 60 and not is_tw_etf(ns):
                     bundles.append(b.model_copy(update={"prices": closed_pts}))
@@ -776,11 +821,34 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
 
     run_dt = date.fromisoformat(args.as_of) if args.as_of else date.today()
+    run_iso = run_dt.isoformat()
+
+    # Trading-day guard #1: block Saturday / Sunday
+    if run_dt.weekday() >= 5:
+        msg = f"⏸️ 本日 ({run_iso}) 為週末休市日，略過台股模擬交易。"
+        print(msg)
+        summary_path = os.getenv("GITHUB_STEP_SUMMARY", "").strip()
+        if summary_path:
+            with open(summary_path, "a", encoding="utf-8") as fh:
+                fh.write(f"## 🇹🇼 台股自動模擬交易日報 ({run_iso})\n\n{msg}\n")
+        return 0
+
     state = load_tw_state(DEFAULT_TW_STATE_PATH)
     wl = load_tw_watchlist(DEFAULT_TW_WATCHLIST_PATH)
     need_fetch = list(dict.fromkeys(wl + list(state.positions.keys()) + [args.dca_ticker, args.cash_sweep_ticker]))
 
-    quant_results, latest_prices, regime_state = fetch_tw_live_inputs(need_fetch, run_dt)
+    # Trading-day guard #2: verify TWSE is actually open today via 0050.TW live unadjusted bar
+    is_twse_open, unadj_open_map = _fetch_unadjusted_today_open_prices(need_fetch, run_iso)
+    if not is_twse_open:
+        msg = f"⏸️ 本日 ({run_iso}) 台股休市（0050.TW 無當日開盤報價），略過模擬交易。"
+        print(msg)
+        summary_path = os.getenv("GITHUB_STEP_SUMMARY", "").strip()
+        if summary_path:
+            with open(summary_path, "a", encoding="utf-8") as fh:
+                fh.write(f"## 🇹🇼 台股自動模擬交易日報 ({run_iso})\n\n{msg}\n")
+        return 0
+
+    quant_results, latest_prices, regime_state = fetch_tw_live_inputs(need_fetch, run_dt, unadj_open_map=unadj_open_map)
     plan = build_tw_paper_rebalance_plan(
         run_date=run_dt,
         state=state,
