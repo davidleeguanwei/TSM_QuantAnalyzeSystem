@@ -146,27 +146,41 @@ def _get_top100_best_tickers(market_code: str) -> tuple[List[str], str]:
     return [], gen_at
 
 
+def _is_tw_ticker_symbol(sym: str) -> bool:
+    s = sym.strip().upper()
+    return bool(s) and (s.endswith(".TW") or s.endswith(".TWO") or s[0].isdigit())
+
+
 def _load_default_watchlist_str(market_choice: str) -> str:
+    daily_path = BASE_DIR / "configs" / "daily_watchlist.txt"
+    daily_all = load_watchlist_file(daily_path) if daily_path.exists() else []
+    tw_daily = [t for t in daily_all if _is_tw_ticker_symbol(t)]
+    us_daily = [t for t in daily_all if not _is_tw_ticker_symbol(t)]
+
     if market_choice == "TW":
-        best_tw, _ = _get_top100_best_tickers("TW")
-        if best_tw:
-            return ", ".join(best_tw)
+        if tw_daily:
+            return ", ".join(tw_daily)
+        tw_top100 = BASE_DIR / "configs" / "tw_top100_watchlist.txt"
+        if tw_top100.exists():
+            return ", ".join(load_watchlist_file(tw_top100))
         if TW_WATCHLIST_PATH.exists():
             return ", ".join(load_watchlist_file(TW_WATCHLIST_PATH))
         return ""
     if market_choice == "US":
-        best_us, _ = _get_top100_best_tickers("US")
-        if best_us:
-            return ", ".join(best_us)
+        if us_daily:
+            return ", ".join(us_daily)
+        us_top50 = BASE_DIR / "configs" / "us_top50_watchlist.txt"
+        if us_top50.exists():
+            return ", ".join(load_watchlist_file(us_top50))
         if US_WATCHLIST_PATH.exists():
             return ", ".join(load_watchlist_file(US_WATCHLIST_PATH))
         return ""
-    # Dual-market (ALL): combine latest Top-100 #1 TW + #1 US best portfolios
-    best_tw, _ = _get_top100_best_tickers("TW")
-    best_us, _ = _get_top100_best_tickers("US")
-    tw = best_tw if best_tw else (load_watchlist_file(TW_WATCHLIST_PATH)[:5] if TW_WATCHLIST_PATH.exists() else [])
-    us = best_us if best_us else (load_watchlist_file(US_WATCHLIST_PATH)[:5] if US_WATCHLIST_PATH.exists() else [])
-    return ", ".join(list(dict.fromkeys(tw + us)))
+    # Dual-market (ALL): full daily watchlist (US Top-50 + TW Top-100)
+    if daily_all:
+        return ", ".join(list(dict.fromkeys(daily_all)))
+    tw = load_watchlist_file(TW_WATCHLIST_PATH) if TW_WATCHLIST_PATH.exists() else []
+    us = load_watchlist_file(US_WATCHLIST_PATH) if US_WATCHLIST_PATH.exists() else []
+    return ", ".join(list(dict.fromkeys(us + tw)))
 
 
 def _find_cached_bundle_for_ticker(ticker: str) -> Optional[StockRawBundle]:
@@ -2360,9 +2374,13 @@ def main() -> None:
                     height=115,
                     key=f"live_watchlist_{market_code}",
                 )
-                _, _gen_at = _get_top100_best_tickers("US" if market_code == "US" else "TW")
-                if _gen_at:
-                    st.caption(f"📌 預設已自動套用最新百大權值股探勘第 1 名組合（報表更新：`{_gen_at}`）")
+                _wl_cnt = len(parse_watchlist_text(default_watchlist))
+                _wl_label = (
+                    "台股前 100 大"
+                    if market_code == "TW"
+                    else ("美股前 50 大" if market_code == "US" else "美股前 50 大＋台股前 100 大")
+                )
+                st.caption(f"📌 預設已自動載入每日觀察清單（{_wl_label}，共 `{_wl_cnt}` 檔｜來源：`configs/daily_watchlist.txt`）")
             with wl_c2:
                 uploaded = st.file_uploader(
                     "或匯入自訂名單 (.txt / .csv)",
