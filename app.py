@@ -2498,7 +2498,48 @@ def main() -> None:
         reports: List[FinalStockReport] = st.session_state["reports"]
         quant_results: List[QuantCheckResult] = st.session_state["quant_results"]
 
-        _render_live_screening_tab(reports, quant_results)
+        # Sync 0-quota deterministic composite score (50% quant + 50% P1/P3/P4 fundamentals)
+        # into Tab 1 leaderboard & KPI cards when composite gate is enabled in pure-quant mode,
+        # so the top leaderboard matches the bottom idle-capital allocator 100%.
+        display_reports: List[FinalStockReport] = list(reports)
+        if live_use_comp_top and not enable_ai_live and display_reports:
+            from services.fundamental_fetcher import (
+                compute_deterministic_composite_score,
+                fetch_point_in_time_fundamentals,
+            )
+
+            _today_iso = date.today().isoformat()
+            _comp_th_val = float(st.session_state.get("live_composite_th_top", 65.0))
+            _comp_cache: Dict[tuple, float] = st.session_state.setdefault("_live_comp_score_cache", {})
+            _synced_reports: List[FinalStockReport] = []
+            for _r in display_reports:
+                _ckey = (_r.ticker, _r.market, round(float(_r.quant.quant_score), 4), _today_iso)
+                if _ckey not in _comp_cache:
+                    _b_obj = _find_cached_bundle_for_ticker(_r.ticker)
+                    _pit_f = getattr(_b_obj, "fundamentals", None) if _b_obj is not None else None
+                    if _pit_f is None:
+                        try:
+                            _pit_f = fetch_point_in_time_fundamentals(
+                                ticker=_r.ticker,
+                                market=_r.market,
+                                eval_date=_today_iso,
+                                prices_df=(_b_obj.prices if _b_obj is not None else None),
+                            )
+                        except Exception:
+                            _pit_f = None
+                    _c_res = compute_deterministic_composite_score(
+                        quant_score=float(_r.quant.quant_score),
+                        fundamentals=_pit_f,
+                        threshold=_comp_th_val,
+                    )
+                    _comp_cache[_ckey] = round(float(_c_res.composite_score), 2)
+                _synced_reports.append(
+                    _r.model_copy(update={"final_composite_score": _comp_cache[_ckey]})
+                )
+            _synced_reports.sort(key=lambda _x: _x.final_composite_score, reverse=True)
+            display_reports = _synced_reports
+
+        _render_live_screening_tab(display_reports, quant_results)
         _raw_mode = st.session_state.get("asset_mode", "AUTO")
         _resolved_mode = (
             _raw_mode
@@ -2507,14 +2548,14 @@ def main() -> None:
         )
         render_live_detailed_analysis_report(
             quant_results=quant_results,
-            reports=reports,
+            reports=display_reports,
             market=market_code,
             asset_mode=_resolved_mode,
             regime_state=st.session_state.get("regime_state"),
         )
         render_strategy_tranche_panel(
             quant_results=quant_results,
-            reports=reports,
+            reports=display_reports,
             market_code=market_code,
             asset_mode=_resolved_mode,
             regime_state=st.session_state.get("regime_state"),
