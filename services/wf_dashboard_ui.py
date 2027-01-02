@@ -346,50 +346,109 @@ def _build_plateau_heatmap_figure(plateau: ParameterPlateauReport) -> go.Figure:
     return fig
 
 
+def _read_ledger_idle_and_sweep_twd(
+    market: str,
+    ledger_source: str,
+    fx_rate_usd_to_twd: float,
+) -> tuple[float, float, int]:
+    """Read-only fast replay of Tab 3 ledger to extract deployable cash (TWD) and short-bond sweep value (TWD)."""
+    from services.portfolio_store import (
+        DEFAULT_LEDGER_PATH,
+        PAPER_LEDGER_PATH,
+        load_ledger,
+        sort_ledger_events,
+    )
+
+    path = PAPER_LEDGER_PATH if ledger_source == "paper" else DEFAULT_LEDGER_PATH
+    if not path.exists():
+        return 0.0, 0.0, 0
+    try:
+        events = sort_ledger_events(load_ledger(path))
+    except Exception:
+        return 0.0, 0.0, 0
+    if not events:
+        return 0.0, 0.0, 0
+
+    sweep_prefixes = ("00864B",) if market == "TW" else ("SGOV",)
+    cash_twd = 0.0
+    sweep_shares = 0.0
+    sweep_last_px_local = 0.0
+    sweep_ticker_found: Optional[str] = None
+
+    for ev in events:
+        fx_ev = float(ev.fx_rate_to_twd) if ev.fx_rate_to_twd and ev.fx_rate_to_twd > 0.0 else (
+            1.0 if ev.currency == "TWD" else fx_rate_usd_to_twd
+        )
+        t_up = (ev.ticker or "").strip().upper()
+        is_sweep = any(t_up.startswith(pref) for pref in sweep_prefixes)
+        if ev.event_type == "DEPOSIT":
+            cash_twd += float(ev.cash_amount) * fx_ev
+        elif ev.event_type == "WITHDRAW":
+            cash_twd -= float(ev.cash_amount) * fx_ev
+        elif ev.event_type == "INCOME":
+            cash_twd += (float(ev.cash_amount) - float(ev.fee) - float(ev.tax)) * fx_ev
+        elif ev.event_type == "DIVIDEND":
+            gross = float(ev.cash_amount) if float(ev.cash_amount) > 0.0 else float(ev.shares) * float(ev.price)
+            cash_twd += (gross - float(ev.fee) - float(ev.tax)) * fx_ev
+        elif ev.event_type == "BUY":
+            cash_twd -= (float(ev.shares) * float(ev.price) + float(ev.fee) + float(ev.tax)) * fx_ev
+            if is_sweep:
+                sweep_shares += float(ev.shares)
+                if float(ev.price) > 0.0:
+                    sweep_last_px_local = float(ev.price)
+                sweep_ticker_found = t_up
+        elif ev.event_type == "SELL":
+            cash_twd += (float(ev.shares) * float(ev.price) - float(ev.fee) - float(ev.tax)) * fx_ev
+            if is_sweep:
+                sweep_shares = max(0.0, sweep_shares - float(ev.shares))
+                if float(ev.price) > 0.0:
+                    sweep_last_px_local = float(ev.price)
+                sweep_ticker_found = t_up
+        elif ev.event_type == "STOCK_SPLIT" and is_sweep and float(ev.shares) > 0.0:
+            sweep_shares *= float(ev.shares)
+            if sweep_last_px_local > 0.0:
+                sweep_last_px_local /= float(ev.shares)
+
+    sweep_val_twd = 0.0
+    if sweep_shares > 1e-6:
+        latest_px = sweep_last_px_local
+        lookup_sym = sweep_ticker_found or ("00864B.TWO" if market == "TW" else "SGOV")
+        for cdir in (settings.CACHE_DIR / "strict_wf_history", settings.CACHE_DIR):
+            b = load_cached_bundle(lookup_sym, cache_dir=cdir)
+            if b is not None and b.prices:
+                latest_px = float(b.prices[-1].close)
+                break
+        if latest_px > 0.0:
+            sweep_fx = 1.0 if market == "TW" else fx_rate_usd_to_twd
+            sweep_val_twd = sweep_shares * latest_px * sweep_fx
+
+    return max(0.0, round(cash_twd, 0)), max(0.0, round(sweep_val_twd, 0)), len(events)
+
+
 def _render_idle_capital_allocator(
     quant_results: List[QuantCheckResult],
     reports: List[FinalStockReport],
     market: str,
     regime_state: Optional[MarketRegimeState] = None,
 ) -> None:
-    """Interactive calculator: enter idle capital to auto-compute per-ticker buy amounts & shares."""
+    """Interactive calculator: 3-bucket capital pool (fresh + rollover + prior sweep) & net sweep guidance."""
     passed_any = [q for q in quant_results if q.is_statistically_submartingale]
+    is_tw = market == "TW"
+    sweep_etf_lbl = "00864B" if is_tw else "SGOV"
+
     with st.container(border=True):
-        st.markdown("#### 💰 當期閒置資金自動分配試算")
+        st.markdown("#### 💰 當期主動資金池與短債調度自動試算")
         if regime_state is not None and regime_state.regime == "BEAR":
             st.warning(
-                "目前大盤處於 **BEAR（空頭防禦）**，系統風險預算為 `0%`，建議本期保留 100% 現金暫不新開倉。",
-                title="空頭防禦保留現金",
+                f"目前大盤處於 **BEAR（空頭防禦）**，主動買股風險預算為 `0%`，建議暫不新開倉，並將帳上閒置現金全額停泊於短債 **`{sweep_etf_lbl}`** 避險領息。",
+                title="空頭防禦停泊短債",
             )
             return
         if not passed_any:
-            st.info("今日觀察清單尚無通過 7 大關的標的，本期建議保留 100% 閒置資金。")
+            st.info("今日觀察清單尚無通過 7 大關的標的，本期建議保留 100% 閒置資金待機。")
             return
 
-        is_tw = market == "TW"
-
-        c_in1, c_in2 = st.columns([1.2, 1.8], vertical_alignment="bottom")
-        idle_cap_twd = c_in1.number_input(
-            "輸入當期主動策略可投資資金（TWD / NT$）",
-            min_value=0.0,
-            value=25_000.0,
-            step=5_000.0,
-            format="%.0f",
-            key=f"live_idle_capital_twd_v2_{market}",
-        )
-        mode_choice = c_in2.segmented_control(
-            "資金分配模式",
-            options=["vol_target", "full_invest"],
-            default="vol_target",
-            format_func=lambda m: (
-                "依系統建議權重（保留餘額為現金）" if m == "vol_target" else "100% 等比滿額分配至過關股"
-            ),
-            key=f"live_alloc_mode_{market}",
-        )
-        eff_mode = mode_choice or "vol_target"
-
         fx_rate = 1.0
-        effective_cap = idle_cap_twd
         if not is_tw:
             try:
                 fx_rate = float(get_fx_rate_to_twd("USD", date.today().isoformat()))
@@ -397,10 +456,105 @@ def _render_idle_capital_allocator(
                     fx_rate = 32.0
             except Exception:
                 fx_rate = 32.0
-            effective_cap = round(idle_cap_twd / fx_rate, 2)
+
+        fresh_key = f"live_fresh_capital_twd_{market}"
+        roll_key = f"live_rollover_cash_twd_{market}"
+        sweep_key = f"live_prior_sweep_twd_{market}"
+        src_key = f"live_ledger_src_{market}"
+        msg_key = f"live_ledger_sync_msg_{market}"
+
+        if fresh_key not in st.session_state:
+            st.session_state[fresh_key] = 25_000.0
+        if roll_key not in st.session_state:
+            st.session_state[roll_key] = 0.0
+        if sweep_key not in st.session_state:
+            st.session_state[sweep_key] = 0.0
+
+        def _on_sync_from_ledger() -> None:
+            chosen_src = str(st.session_state.get(src_key, "real"))
+            c_twd, s_twd, n_ev = _read_ledger_idle_and_sweep_twd(market, chosen_src, fx_rate)
+            st.session_state[roll_key] = float(c_twd)
+            st.session_state[sweep_key] = float(s_twd)
+            src_lbl = "模擬帳本" if chosen_src == "paper" else "真實帳本"
+            if n_ev == 0:
+                st.session_state[msg_key] = f"ℹ️ {src_lbl} 目前無交易紀錄（已帶入 NT$0）。"
+            else:
+                st.session_state[msg_key] = (
+                    f"✅ 已唯讀同步 {src_lbl}（共 {n_ev} 筆事件）：帳上現金結餘 **NT${c_twd:,.0f}**、"
+                    f"現有 `{sweep_etf_lbl}` 短債市值 **NT${s_twd:,.0f}**（可再手動微調）。"
+                )
+
+        # Row 0: Ledger one-click read-only sync & allocation mode
+        top_c1, top_c2, top_c3 = st.columns([1.05, 1.05, 1.7], vertical_alignment="bottom")
+        top_c1.selectbox(
+            "帳本唯讀帶入來源",
+            options=["real", "paper"],
+            format_func=lambda x: "📘 真實帳本 (Tab 3)" if x == "real" else "🧪 模擬帳本 (Paper)",
+            key=src_key,
+        )
+        top_c2.button(
+            "🔄 一鍵帶入帳本現金與短債",
+            width="stretch",
+            on_click=_on_sync_from_ledger,
+            help="純唯讀計算帳本目前未投入現金（含賣股已實現獲利與股息）以及現有短債持倉市值，絕不修改帳本檔案。",
+            key=f"live_sync_ledger_btn_{market}",
+        )
+        mode_choice = top_c3.segmented_control(
+            "資金分配模式",
+            options=["vol_target", "full_invest"],
+            default="vol_target",
+            format_func=lambda m: (
+                "依系統建議權重（餘額停泊/留現）" if m == "vol_target" else "100% 等比滿額分配至過關股"
+            ),
+            key=f"live_alloc_mode_{market}",
+        )
+        eff_mode = mode_choice or "vol_target"
+
+        if st.session_state.get(msg_key):
+            st.caption(str(st.session_state[msg_key]))
+
+        # Row 1: 3-bucket transparent capital pool
+        cap_c1, cap_c2, cap_c3 = st.columns(3)
+        fresh_twd = cap_c1.number_input(
+            "① 本期新投入預算 (TWD)",
+            min_value=0.0,
+            step=5_000.0,
+            format="%.0f",
+            key=fresh_key,
+            help="本期新發薪或新撥入主動策略的增量預算。",
+        )
+        rollover_twd = cap_c2.number_input(
+            "② 前期結餘＋已實現回收 (TWD)",
+            min_value=0.0,
+            step=1_000.0,
+            format="%.0f",
+            key=roll_key,
+            help="前期未投入現金、到期賣股回收本金與已實現獲利、股息。",
+        )
+        prior_sweep_twd = cap_c3.number_input(
+            f"③ 前期停泊短債額度 ({sweep_etf_lbl} TWD)",
+            min_value=0.0,
+            step=1_000.0,
+            format="%.0f",
+            key=sweep_key,
+            help=f"前期已停泊在 {sweep_etf_lbl} 短債、本期買股若現金不足時可隨時賣出調度的市值。",
+        )
+
+        hand_cash_twd = float(fresh_twd) + float(rollover_twd)
+        idle_cap_twd = hand_cash_twd + float(prior_sweep_twd)
+        effective_cap = idle_cap_twd if is_tw else round(idle_cap_twd / fx_rate, 2)
+        hand_cash_eff = hand_cash_twd if is_tw else round(hand_cash_twd / fx_rate, 2)
+        prior_sweep_eff = float(prior_sweep_twd) if is_tw else round(float(prior_sweep_twd) / fx_rate, 2)
+
+        if is_tw:
             st.caption(
-                f"💱 今日參考匯率：`1 USD ≈ {fx_rate:.2f} TWD`｜"
-                f"輸入總閒置資金 **`NT${idle_cap_twd:,.0f}`** 自動換算約合 **`US${effective_cap:,.2f}`**"
+                f"💼 **本期總可調度主動資金：`NT${idle_cap_twd:,.0f}`**"
+                f"（手邊現金 `NT${hand_cash_twd:,.0f}` ＋ 可調度 `{sweep_etf_lbl}` 短債 `NT${prior_sweep_twd:,.0f}`）"
+            )
+        else:
+            st.caption(
+                f"💼 **本期總可調度主動資金：`NT${idle_cap_twd:,.0f}` ≈ `US${effective_cap:,.2f}`**"
+                f"（匯率 `1 USD ≈ {fx_rate:.2f} TWD`｜手邊現金 `US${hand_cash_eff:,.2f}` ＋ 可調度 `SGOV` `US${prior_sweep_eff:,.2f}`）"
             )
 
         # Read Tab 1 top-panel 0-quota deterministic Composite Score setting (single source of truth)
@@ -488,17 +642,20 @@ def _render_idle_capital_allocator(
             delta_color="off",
         )
         use_live_cash_sweep = bool(st.session_state.get("live_idle_cash_sweep_top", True))
-        sweep_etf_lbl = "00864B" if is_tw else "SGOV"
         min_sweep_cash = 1000.0 if is_tw else 20.0
         can_sweep_now = (
             use_live_cash_sweep
             and plan.remaining_cash >= min_sweep_cash
             and (len(plan.rows) >= 2 or (regime_state is not None and regime_state.regime == "BEAR"))
         )
+        cash_shortfall = max(0.0, plan.total_allocated_amount - hand_cash_eff)
+        cash_surplus = max(0.0, hand_cash_eff - plan.total_allocated_amount)
+        need_sell_sweep = min(prior_sweep_eff, cash_shortfall)
+
         m2.metric(
-            "保留現金（未投入餘額）" if not can_sweep_now else f"閒置資金停泊建議 ({sweep_etf_lbl})",
+            "保留現金（未投入餘額）" if not can_sweep_now else f"停泊後短債目標總額 ({sweep_etf_lbl})",
             fmt_money(plan.remaining_cash),
-            f"比例 {plan.remaining_cash_pct:.1%}"
+            f"佔總池 {plan.remaining_cash_pct:.1%}"
             + (
                 f"（停泊 {sweep_etf_lbl} 短債）"
                 if (is_tw and can_sweep_now)
@@ -506,7 +663,7 @@ def _render_idle_capital_allocator(
                     ""
                     if is_tw
                     else (
-                        f"（約 NT${rem_twd_eq:,.0f}，停泊 SGOV 領月息）"
+                        f"（約 NT${rem_twd_eq:,.0f}，停泊 SGOV）"
                         if can_sweep_now
                         else f"（約 NT${rem_twd_eq:,.0f}，保留現金）"
                     )
@@ -521,19 +678,32 @@ def _render_idle_capital_allocator(
             delta_color="off",
         )
 
-        if can_sweep_now:
-            if is_tw:
-                st.success(
-                    f"💵 **台股閒置資金可調度停泊建議（已達 {len(plan.rows)} 檔）**：本期剩餘現金 "
-                    f"**{fmt_money(plan.remaining_cash)}**（佔 `{plan.remaining_cash_pct:.1%}`）"
-                    "建議暫泊於 **`00864B`（中信美國公債 0-1 年，台版 SGOV，不配息累積淨值、免證交稅免換匯）**；下期主動策略需買股時隨時賣出調度。"
-                )
-            else:
-                st.success(
-                    f"💵 **美股閒置資金可調度停泊建議（已達 {len(plan.rows)} 檔）**：本期剩餘現金 "
-                    f"**{fmt_money(plan.remaining_cash)}**（約 **NT${rem_twd_eq:,.0f}**，佔 `{plan.remaining_cash_pct:.1%}`）"
-                    "建議暫泊於 **`SGOV`（0～3 個月美國短天期國庫券 ETF，月配息）** 領息；下期若主動策略需買股時再隨時賣出調度。"
-                )
+        # Actionable net short-bond sweep / unsweep guidance
+        if need_sell_sweep > 1e-6:
+            remain_sweep_after = max(0.0, prior_sweep_eff - need_sell_sweep)
+            st.warning(
+                f"📤 **短債贖回調度指引（賣出 `{sweep_etf_lbl}` 補齊買股資金）**："
+                f"本期預計買股 **{fmt_money(plan.total_allocated_amount)}**，超過手邊現金 **{fmt_money(hand_cash_eff)}**；"
+                f"建議先**賣出 {fmt_money(need_sell_sweep)} 的 `{sweep_etf_lbl}`** 調度買股（賣出後剩餘 `{sweep_etf_lbl}` 停泊額度 **{fmt_money(remain_sweep_after)}**）。"
+            )
+        elif can_sweep_now and cash_surplus >= min_sweep_cash:
+            total_sweep_after = prior_sweep_eff + cash_surplus
+            prior_note = f"（連同前期 `{sweep_etf_lbl}` {fmt_money(prior_sweep_eff)}，停泊總額將達 **{fmt_money(total_sweep_after)}**）" if prior_sweep_eff > 1e-6 else ""
+            etf_desc = (
+                "中信美國公債 0-1 年，台版 SGOV，不配息累積淨值、免證交稅免換匯"
+                if is_tw
+                else "0～3 個月美國短天期國庫券 ETF，月配息"
+            )
+            st.success(
+                f"📥 **短債加碼停泊建議（已達 {len(plan.rows)} 檔）**：買股後手邊尚餘現金 **{fmt_money(cash_surplus)}**，"
+                f"建議加碼停泊於 **`{sweep_etf_lbl}`（{etf_desc}）**{prior_note}；下期主動策略需買股時隨時賣出調度。"
+            )
+        elif use_live_cash_sweep and cash_surplus > 1e-6 and len(plan.rows) < 2:
+            prior_note = f"（前期 `{sweep_etf_lbl}` {fmt_money(prior_sweep_eff)} 維持續抱）" if prior_sweep_eff > 1e-6 else ""
+            st.info(
+                f"💵 **暫留現金待機**：買股後手邊尚餘現金 **{fmt_money(cash_surplus)}**，因目前僅買進 `{len(plan.rows)}` 檔（未達 2 檔且非空頭），"
+                f"建議暫留現金等待期內新達標標的，避免短線進出短債多付價差{prior_note}。"
+            )
 
         alloc_rows = []
         for row in plan.rows:
