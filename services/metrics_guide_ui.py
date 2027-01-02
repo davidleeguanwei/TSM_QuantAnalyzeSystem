@@ -660,11 +660,14 @@ _WF_DIAGNOSTICS_AND_STRESS_MD = r"""
 | **偏態** (`Skewness`, $\hat{\gamma}_3$) | 衡量報酬分布「往左歪還是往右歪」的不對稱程度（三次方保留正負號）。 | $\hat{\gamma}_3 = E\!\left[\left(\dfrac{r - \mu}{\sigma}\right)^3\right]$ | 大於 0（正偏，佳）：小賠大賺；約等於 0：左右對稱；小於 0（負偏，警訊）：平常小賺、偶爾暴跌。 |
 | **峰度** (`Kurtosis`, $\hat{\gamma}_4$) | 衡量極端暴漲暴跌（肥尾／黑天鵝）出現頻率有多高（四次方放大離群值）。 | $\hat{\gamma}_4 = E\!\left[\left(\dfrac{r - \mu}{\sigma}\right)^4\right]$ | 本系統基準為 3.0（`fisher=False`）：約 3.0 屬常態溫和；顯著大於 3.0（如 6～15）代表肥尾黑天鵝頻繁。 |
 
-- **完整兩步 DSR 公式（$N_{\text{eff}}$ 與偏態／峰度如何連動？）**（對應 `engines/portfolio_diagnostics.py`）：
-  1. **步驟 1 — 先由等效獨立自由度 $N_{\text{eff}}$ 算出運氣門檻日夏普 $SR_{0,d}$**（搜尋越多組、門檻越高）：
+- **完整三步 DSR 公式（從 $N_{\text{eff}}$ 到偏態／峰度與最終機率）**（對應 `engines/top100_discovery.py` 與 `engines/portfolio_diagnostics.py`）：
+  1. **步驟 1 — 計算等效獨立自由度 $N_{\text{eff}}$**：
+     $$N_{\text{eff}} = \max\!\Big(2,\; \min\big(N_{\text{raw}},\; K_{\text{active}}\big)\Big)$$
+     其中 $N_{\text{raw}}$ 為 Beam Search 評估過的不重複組合總數（例：`40,996` 組），$K_{\text{active}}$ 為 5 年內至少曾觸發過 1 次 7 大關訊號的有效標的檔數（例：`82` 檔；因所有組合皆由這 $K_{\text{active}}$ 檔標的線性組合而成，線性代數上最多僅具 $K_{\text{active}}$ 個獨立維度，故 $N_{\text{eff}} = \max(2, \min(40{,}996, 82)) = 82$）。
+  2. **步驟 2 — 由 $N_{\text{eff}}$ 算出運氣門檻日夏普 $SR_{0,d}$**（搜尋越多組、門檻越高）：
      $$SR_{0,d} = \frac{1}{\sqrt{T - 1}} \left[ (1 - \gamma)\,\Phi^{-1}\!\left(1 - \frac{1}{N_{\text{eff}}}\right) + \gamma\,\Phi^{-1}\!\left(1 - \frac{1}{N_{\text{eff}} \cdot e}\right) \right]$$
      其中 $\gamma \approx 0.5772$（歐拉－馬斯刻若尼常數）、$e \approx 2.7183$、$\Phi^{-1}(\cdot)$ 為標準常態反函數（`scipy.stats.norm.ppf`）。
-  2. **步驟 2 — 分子扣除門檻 $SR_{0,d}$、分母納入偏態與峰度懲罰，換算 DSR 機率**：
+  3. **步驟 3 — 分子扣除門檻 $SR_{0,d}$、分母納入偏態與峰度懲罰，換算 DSR 機率**：
      $$Z_{\text{DSR}} = \frac{(\widehat{SR}_d - SR_{0,d})\sqrt{T - 1}}{\sqrt{1 - \hat{\gamma}_3 \widehat{SR}_d + \dfrac{\hat{\gamma}_4 - 1}{4}\widehat{SR}_d^2}} \quad \Longrightarrow \quad \text{DSR 機率} = \Phi(Z_{\text{DSR}})$$
   - **$\Phi(\cdot)$ 怎麼換算成機率？**：$\Phi(z) = \dfrac{1}{\sqrt{2\pi}} \int_{-\infty}^{z} e^{-x^2/2}\,dx$（其中 $x$ 僅為橫軸積分位置變數）為**標準常態累積分布函數**（程式呼叫 `scipy.stats.norm.cdf(z)` 計算鐘形曲線下 $z$ 以左的面積百分比）。快速對照：$Z = 0 \to 50.0\%$、$Z = +1.00 \to 84.1\%$、$Z = +1.645 \to \mathbf{95.0\%}$（🟢 嚴格通過門檻）、$Z = +2.00 \to 97.7\%$。
   - **直覺看分子與分母**：$N_{\text{eff}}$ 越大會拉高門檻 $SR_{0,d}$ 使分子縮小；而 **負偏態（$\hat{\gamma}_3 < 0$，使 $-\hat{\gamma}_3 \widehat{SR}_d > 0$）** 或 **極端肥尾（$\hat{\gamma}_4 \gg 3$）** 則會把分母撐大 → 兩者皆會讓 $Z_{\text{DSR}}$ 變小並自動扣低 DSR 信心機率。反之，健康的正偏態（$\hat{\gamma}_3 > 0$）會縮小分母、獲得較高統計信心。
