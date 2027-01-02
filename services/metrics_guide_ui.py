@@ -662,6 +662,7 @@ _WF_DIAGNOSTICS_AND_STRESS_MD = r"""
 
 - **兩者如何代入 DSR 公式懲罰不健康策略？**（對應 `engines/portfolio_diagnostics.py`）：
   $$Z_{\text{DSR}} = \frac{(\widehat{SR}_d - SR_{0,d})\sqrt{T - 1}}{\sqrt{1 - \hat{\gamma}_3 \widehat{SR}_d + \dfrac{\hat{\gamma}_4 - 1}{4}\widehat{SR}_d^2}} \quad \Longrightarrow \quad \text{DSR 機率} = \Phi(Z_{\text{DSR}})$$
+  - **$\Phi(\cdot)$ 怎麼換算成機率？**：$\Phi(z) = \dfrac{1}{\sqrt{2\pi}} \int_{-\infty}^{z} e^{-t^2/2}\,dt$ 為**標準常態累積分布函數**（程式呼叫 `scipy.stats.norm.cdf(z)` 計算鐘形曲線下 $z$ 以左的面積百分比）。快速對照：$Z = 0 \to 50.0\%$、$Z = +1.00 \to 84.1\%$、$Z = +1.645 \to \mathbf{95.0\%}$（🟢 嚴格通過門檻）、$Z = +2.00 \to 97.7\%$。
   - **直覺看分母**：當策略出現 **負偏態（$\hat{\gamma}_3 < 0$，使 $-\hat{\gamma}_3 \widehat{SR}_d > 0$）** 或 **極端肥尾（$\hat{\gamma}_4 \gg 3$）** 時，**分母會被撐大 → $Z_{\text{DSR}}$ 縮小 → 最終 DSR 信心機率被自動往下扣分**；反之，若為健康的正偏態（$\hat{\gamma}_3 > 0$），分母縮小、反而能獲得較高的統計信心。
 - **📌 實戰對照範例（為什麼兩套夏普一樣的策略，健康度天差地遠？）**：
   - 假設 **A、B 兩套策略**的 5 年實測都是**年化報酬 `+12%`、年化波動 `15%`**（年化夏普皆為 `0.80`，單看夏普完全分不出高下）：
