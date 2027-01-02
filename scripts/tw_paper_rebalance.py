@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import sys
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
@@ -666,9 +667,104 @@ def fetch_tw_live_inputs(
     return quant_results, latest_prices, regime_state
 
 
+def format_tw_paper_summary_md(plan: TwRebalancePlan, mode_lbl: str) -> str:
+    """Format a clean Markdown summary for GitHub Actions Job Summary."""
+    lines = [
+        f"## 🇹🇼 台股自動模擬交易日報 ({plan.run_date})",
+        "",
+        f"- **執行模式**：`{mode_lbl}`",
+        f"- **大盤體制 (`0050.TW`)**：`{plan.regime_state.regime}`（風險預算 `{plan.regime_state.risk_multiplier * 100:.0f}%`）",
+        f"- **結算後主動現金**：`NT${plan.next_state.settled_cash_twd:,.0f}` ｜ **主動持股**：`{len(plan.next_state.positions)}` 檔 ｜ **短債停泊 (`00864B`)**：`{plan.next_state.sweep_shares:,d}` 股",
+        "",
+    ]
+    if plan.notes:
+        for n in plan.notes:
+            lines.append(f"> {n}")
+        lines.append("")
+
+    if not plan.orders:
+        lines.append("本日無買賣／續抱動作（靜音不推播 Telegram）。")
+    else:
+        lines.extend(
+            [
+                "| 動作 | 代號 | 股數 | 模擬成交價 | 總金額 (TWD) | 手續費 / 稅 | 策略分組 | 說明 |",
+                "| :--- | :--- | ---: | ---: | ---: | ---: | :--- | :--- |",
+            ]
+        )
+        for o in plan.orders:
+            lines.append(
+                f"| `{o.action}` | `{o.ticker}` | {o.shares:,d} | NT${o.exec_price_twd:,.2f} | "
+                f"NT${o.est_amount_twd:,.0f} | {o.commission_twd:.0f} / {o.tax_twd:.0f} | {o.strategy_tag} | {o.reason} |"
+            )
+    return "\n".join(lines) + "\n"
+
+
+def send_tw_paper_telegram_alert(plan: TwRebalancePlan) -> bool:
+    """Send concise Telegram notification ONLY when actual orders or payday deposits occurred."""
+    has_activity = bool(plan.orders) or plan.dca_fresh_deposit_twd > 0.0 or plan.active_fresh_deposit_twd > 0.0
+    if not has_activity:
+        return False
+
+    from config import settings
+    import httpx
+
+    bot_token = (settings.TELEGRAM_BOT_TOKEN or os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
+    chat_id = (settings.TELEGRAM_CHAT_ID or os.getenv("TELEGRAM_CHAT_ID") or "").strip()
+    if not bot_token or not chat_id:
+        return False
+
+    lines = [
+        f"🇹🇼 【台股模擬交易成交通知】({plan.run_date})",
+        f"大盤體制 (0050.TW)：{plan.regime_state.regime}（風險預算 {plan.regime_state.risk_multiplier * 100:.0f}%）",
+        "",
+    ]
+    if plan.dca_fresh_deposit_twd > 0.0 or plan.active_fresh_deposit_twd > 0.0:
+        lines.append(
+            f"💰 發薪日入金：核心 0050 NT${plan.dca_fresh_deposit_twd:,.0f} ＋ 主動 C2_v13 NT${plan.active_fresh_deposit_twd:,.0f}"
+        )
+    for o in plan.orders:
+        icon = {"BUY_DCA": "🟢", "BUY_NEW": "🟢", "BUY_SWEEP": "💵", "SELL_EXIT": "🔴", "SELL_SWEEP": "💵", "HOLD_ROLLOVER": "🔄"}.get(
+            o.action, "•"
+        )
+        lines.append(
+            f"{icon} [{o.action}] {o.ticker} {o.shares:,d}股 @ NT${o.exec_price_twd:,.2f} "
+            f"(NT${o.est_amount_twd:,.0f}｜費{o.commission_twd:.0f}/稅{o.tax_twd:.0f})"
+        )
+    lines.extend(
+        [
+            "",
+            f"📊 結算：主動現金 NT${plan.next_state.settled_cash_twd:,.0f}｜持股 {len(plan.next_state.positions)} 檔｜00864B {plan.next_state.sweep_shares:,d} 股",
+        ]
+    )
+
+    payload: Dict[str, object] = {
+        "chat_id": chat_id,
+        "text": "\n".join(lines),
+        "disable_web_page_preview": True,
+    }
+    app_url = (settings.APP_PUBLIC_URL or os.getenv("APP_PUBLIC_URL") or "").strip().rstrip("/")
+    if app_url:
+        payload["reply_markup"] = {
+            "inline_keyboard": [[{"text": "📊 開啟系統查看台股模擬帳本", "url": app_url}]]
+        }
+
+    try:
+        resp = httpx.post(
+            f"https://api.telegram.org/bot{bot_token}/sendMessage",
+            json=payload,
+            timeout=15.0,
+        )
+        resp.raise_for_status()
+        return True
+    except Exception as exc:
+        print(f"⚠️ Telegram 推播失敗（不影響模擬帳本存檔）：{exc}")
+        return False
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Taiwan Stock Automated Paper Trading Rebalancer (Yuanta Fees)")
     parser.add_argument("--execute", action="store_true", help="執行模擬成交並寫入 data/tw_paper_ledger.json（預設 Dry-Run）")
+    parser.add_argument("--notify", action="store_true", help="有實際交易／續抱／入金時推播 Telegram 通知（無動作日自動靜音）")
     parser.add_argument("--monthly-twd", type=float, default=50000.0, help="每月模擬總預算（預設 NT$50,000）")
     parser.add_argument("--dca-split-ratio", type=float, default=0.50, help="核心被動 DCA 比例（預設 0.50）")
     parser.add_argument("--dca-ticker", default="0050.TW", help="核心被動 DCA 標的（預設 0050.TW）")
@@ -722,6 +818,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             f"\n✅ 已寫入 `{TW_PAPER_LEDGER_PATH.name}`（累計 {ev_cnt} 筆紀錄）｜"
             f"主動剩餘現金 NT${updated.settled_cash_twd:,.0f}｜持倉 {len(updated.positions)} 檔｜短債 {updated.sweep_shares} 股"
         )
+
+    summary_path = os.getenv("GITHUB_STEP_SUMMARY", "").strip()
+    if summary_path:
+        try:
+            with open(summary_path, "a", encoding="utf-8") as fh:
+                fh.write(format_tw_paper_summary_md(plan, mode_lbl))
+        except Exception as exc:
+            print(f"⚠️ 寫入 GITHUB_STEP_SUMMARY 失敗：{exc}")
+
+    if args.notify:
+        sent = send_tw_paper_telegram_alert(plan)
+        if sent:
+            print("📨 已發送台股模擬交易 Telegram 通知。")
+        elif not plan.orders and plan.dca_fresh_deposit_twd <= 0 and plan.active_fresh_deposit_twd <= 0:
+            print("🔕 本日無交易動作，略過 Telegram 推播。")
     return 0
 
 

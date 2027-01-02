@@ -47,6 +47,9 @@ jobs:
       - name: Run TW Automated Paper Trading Rebalance (Yuanta Standard)
         env:
           FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          APP_PUBLIC_URL: ${{ secrets.APP_PUBLIC_URL }}
         run: |
           BUDGET="${{ inputs.monthly_twd || '50000' }}"
           DISC="${{ inputs.commission_discount || '0.60' }}"
@@ -56,6 +59,7 @@ jobs:
           fi
           python scripts/tw_paper_rebalance.py \
             --execute \
+            --notify \
             --monthly-twd "$BUDGET" \
             --dca-split-ratio 0.50 \
             --dca-ticker 0050.TW \
